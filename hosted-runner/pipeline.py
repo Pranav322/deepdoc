@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-def build_deepdoc_yaml(name: str) -> str:
+def build_deepdoc_yaml(name: str, site_url: str = "") -> str:
     """The .deepdoc.yaml written into every cloned repo.
 
     The model is chosen by environment (set on the ECS task definition), so
@@ -39,6 +39,8 @@ def build_deepdoc_yaml(name: str) -> str:
         "output_dir: docs",
         "site_dir: site",
         "",
+        # The address the site is served at; gives every page a canonical URL plus a sitemap.
+        *(["site:", f"  url: {site_url}", ""] if site_url else []),
         "llm:",
         f"  provider: {provider}",
         f"  model: {model}",
@@ -360,7 +362,7 @@ def run_generation(
         )
         _run(["git", "clone", "--depth", "1", clone_url, str(repo_dir)], cwd=job_dir, log=log, redact=github_token)
 
-        (repo_dir / ".deepdoc.yaml").write_text(build_deepdoc_yaml(repo))
+        (repo_dir / ".deepdoc.yaml").write_text(build_deepdoc_yaml(repo, site_url=f"https://cloud.deepdoc.tech/{owner}/{repo}"))
 
         est_cost, est_tokens = preflight_estimate(repo_dir)
         log.append(f"preflight: ~{est_tokens:,} source tokens, estimated cost ~${est_cost:.2f} (cap ${MAX_USD:.2f})")

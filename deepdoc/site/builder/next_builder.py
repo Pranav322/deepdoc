@@ -14,6 +14,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from ...v2_models import DocPlan
 
@@ -295,6 +296,29 @@ def resolve_labels(cfg: dict[str, Any]) -> dict[str, dict[str, str]]:
                 f"({', '.join(_UI_LABELS + _CALLOUT_LABELS)}) — ignored."
             )
     return {"ui": ui, "callouts": callouts}
+
+
+def resolve_site_url(cfg: dict[str, Any]) -> str:
+    """The configured public URL, normalised without a trailing slash, or ``""``.
+
+    Only an absolute http(s) URL is accepted. Anything else warns and is treated as unset,
+    because a relative or malformed value would publish wrong canonical URLs and sitemap
+    entries, which is worse than publishing none.
+    """
+    raw = str((cfg.get("site") or {}).get("url") or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urlparse(raw)
+    except ValueError:  # e.g. "https://[broken" raises "Invalid IPv6 URL"
+        parsed = None
+    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.query or parsed.fragment:
+        _warn(
+            f"site.url: {raw!r} is not an absolute http(s) URL without a query or fragment — "
+            "skipping canonical URLs, sitemap and robots."
+        )
+        return ""
+    return raw.rstrip("/")
 
 
 def resolve_chrome(cfg: dict[str, Any], repo_url: str | None = None) -> dict[str, Any]:
@@ -645,6 +669,7 @@ def _write_deepdoc_config(
         "chrome": resolve_chrome(cfg, repo["url"]),
         "brand": brand_asset_urls(repo_root or site_dir.parent, cfg),
         "repo": repo,
+        "site_url": resolve_site_url(cfg),
         "labels": resolve_labels(cfg),
         "chatbot": {
             "enabled": chatbot_enabled,

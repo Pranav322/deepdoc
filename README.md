@@ -71,7 +71,7 @@ Endpoint, runtime and call-graph analysis cover:
 | Go | `net/http` and common routers |
 | Vue | Components and symbols |
 
-Java supports symbol extraction and direct Spring controller mappings with literal paths. Rust and C# support declarations, imports and source ranges. C# ASP.NET routes, Rust framework routes, and Java/C#/Rust call graphs and runtime discovery remain outside current coverage. DeepDoc prints a warning when it finds source it cannot analyse.
+Java supports symbol extraction and direct Spring controller mappings with literal paths. Java has a call extractor with known coverage gaps, including missed local method calls. Rust and C# support declarations, imports and source ranges. C# ASP.NET routes, Rust framework routes, and C#/Rust call graphs and Java/C#/Rust runtime discovery remain outside current coverage. DeepDoc prints a warning when it finds source it cannot analyse.
 
 ## Chatbot
 

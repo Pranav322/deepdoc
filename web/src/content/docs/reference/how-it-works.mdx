@@ -107,9 +107,6 @@ can plan differently, so the old plan is no longer comparable.
 
 ## Language support
 
-Python, JavaScript, TypeScript, Go, PHP and Vue are parsed for call graphs and
-routes. Other languages are still read and documented, but without the same
-structural understanding — the planner has less to work with, so grouping leans
-more on file layout.
+Python, JavaScript, TypeScript, Go and PHP have framework-specific route and call extraction. Vue supports component symbols, imports and selected runtime evidence, with known gaps in multi-script symbols, source ranges and local calls. Files in unsupported languages contribute inventory context when they pass the scan filters.
 
-Java supports direct Spring controller mappings with literal paths. Rust and C# support declaration and import extraction with source ranges. ASP.NET routing, Rust framework routing, and Java/C#/Rust call graphs and runtime discovery remain outside current coverage.
+Java supports direct Spring controller mappings with literal paths. Java has a call extractor with known coverage gaps, including missed local method calls. Rust and C# support declaration and import extraction with source ranges. ASP.NET routing, Rust framework routing, and C#/Rust call graphs and Java/C#/Rust runtime discovery remain outside current coverage.

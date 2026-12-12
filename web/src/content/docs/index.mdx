@@ -40,4 +40,4 @@ DeepDoc reads a codebase and writes the documentation site you would have writte
 
 Endpoint, runtime and call-graph analysis cover Python (Django, Django REST Framework, FastAPI, Falcon), JavaScript and TypeScript (Express, Fastify, NestJS), PHP (Laravel) and Go. Vue components are parsed for symbols. Other languages may parse but are not fully supported, and DeepDoc prints a warning when it finds source it cannot analyse.
 
-Java supports direct Spring controller mappings with literal paths. Rust and C# support declaration and import extraction with source ranges. ASP.NET routing, Rust framework routing, and Java/C#/Rust call graphs and runtime discovery remain outside current coverage.
+Java supports direct Spring controller mappings with literal paths. Java has a call extractor with known coverage gaps, including missed local method calls. Rust and C# support declaration and import extraction with source ranges. ASP.NET routing, Rust framework routing, and C#/Rust call graphs and Java/C#/Rust runtime discovery remain outside current coverage.

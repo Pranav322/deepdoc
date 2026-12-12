@@ -137,13 +137,17 @@ def _mapping(name, annotation, imports):
                 path = _java_string(_text(literal))
                 if path is None:
                     continue
-                # Ant-style wildcards are patterns, not literal routes: skip them
-                # rather than emit ``/api/*/items``.
+                # Ant-style wildcards are patterns, not literal routes. A single
+                # trailing ``/*`` is kept so a type-level prefix can combine the
+                # way AntPathMatcher does; anything else with ``*`` is skipped.
+                wildcard_ok = "*" not in path or (
+                    path.count("*") == 1 and path.endswith("/*")
+                )
                 if (
                     path.isprintable()
                     and "${" not in path
                     and "#{" not in path
-                    and "*" not in path
+                    and wildcard_ok
                 ):
                     paths.append(path)
             if not values:
@@ -157,8 +161,17 @@ def _mapping(name, annotation, imports):
     return paths, methods
 
 
-def _combine_path(base: str, path: str) -> str:
+def _combine_path(base: str, path: str) -> str | None:
+    """Join type- and method-level paths like Spring's AntPathMatcher.
+
+    ``/api/*`` + ``/items`` is ``/api/items``. A result that still contains a
+    wildcard is a pattern, not a concrete route, so it is dropped (None).
+    """
+    if path and base.endswith("/*"):
+        base = base[:-2]
     combined = base.rstrip("/") + "/" + path.lstrip("/") if path else base
+    if "*" in combined:
+        return None
     return "/" + combined.lstrip("/")
 
 
@@ -198,8 +211,11 @@ def detect_spring(context: RouteResolverContext) -> list[APIEndpoint]:
                 # Spring combines type- and method-level HTTP methods by union.
                 verbs = dict.fromkeys(class_methods + methods or ["ANY"])
                 for method, base, path in product(verbs, bases, paths):
+                    full_path = _combine_path(base, path)
+                    if full_path is None:
+                        continue
                     endpoints.append(APIEndpoint(
-                        method=method, path=_combine_path(base, path),
+                        method=method, path=full_path,
                         handler=_text(member.child_by_field_name("name")),
                         file=str(context.path), line=ann.start_point.row + 1,
                     ))

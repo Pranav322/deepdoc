@@ -98,17 +98,20 @@ def test_spring_request_method_with_spaces_around_dot():
     assert _routes("Api.java", src, "java") == {("POST", "/x")}
 
 
-def test_spring_wildcard_prefix_is_not_concatenated_literally():
+def test_spring_trailing_wildcard_prefix_combines_like_antpathmatcher():
     src = _SPRING_HEAD + (
         "@RestController\n@RequestMapping(\"/api/*\")\nclass Api {\n"
         "    @GetMapping(\"/items\") void items() {}\n"
+        "}\n"
+        "@RestController\n@RequestMapping(\"/only/*\")\nclass Bare {\n"
+        "    @GetMapping void bare() {}\n"
         "}\n"
         "@RestController\nclass Ok {\n"
         "    @GetMapping(\"/files/**\") void files() {}\n"
         "    @GetMapping(\"/fine\") void fine() {}\n"
         "}\n"
     )
-    assert _routes("Api.java", src, "java") == {("GET", "/fine")}
+    assert _routes("Api.java", src, "java") == {("GET", "/api/items"), ("GET", "/fine")}
 
 
 # 4. Django include(arg=...) ---------------------------------------------------

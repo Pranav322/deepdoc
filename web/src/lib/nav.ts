@@ -16,12 +16,14 @@ export const PYPI = "https://pypi.org/project/deepdoc/";
 
 export const headerLinks: NavLink[] = [
   { label: "Docs", href: "/docs/" },
+  { label: "Examples", href: "/examples/" },
   { label: "Changelog", href: "/changelog/" },
   { label: "GitHub", href: GITHUB, external: true, optional: true },
 ];
 
 export const footerLinks: NavLink[] = [
   { label: "Docs", href: "/docs/" },
+  { label: "Examples", href: "/examples/" },
   { label: "Changelog", href: "/changelog/" },
   { label: "Cloud", href: CLOUD, external: true },
   { label: "GitHub", href: GITHUB, external: true },

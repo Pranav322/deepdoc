@@ -24,6 +24,6 @@ export const GET: APIRoute = async () => {
     }
     lines.push("");
   }
-  lines.push("## Optional", "", `- [Changelog](${SITE}/changelog/): release notes`, "");
+  lines.push("## Optional", "", `- [Examples](${SITE}/examples/): real sites generated from public repositories`, `- [Changelog](${SITE}/changelog/): release notes`, "");
   return new Response(lines.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 };

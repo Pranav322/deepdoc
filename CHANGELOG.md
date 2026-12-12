@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+### Generated sites
+
+- New `site.url` setting. When set, every generated page gets a canonical URL and Open Graph/Twitter tags, and the site publishes `/sitemap.xml` and `/robots.txt`. Left empty, none of that is emitted; DeepDoc never guesses a public URL. An invalid value warns and is treated as unset.
+
 ## [0.7.0] - 2026-12-12
 
 ### Scanner coverage

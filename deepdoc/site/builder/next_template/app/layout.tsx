@@ -2,14 +2,18 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { RootProvider } from 'fumadocs-ui/provider';
 import { getConfig } from '@/lib/config';
+import { siteUrl } from '@/lib/seo';
 import MermaidRunner from '@/app/components/mermaid-runner';
 import './globals.css';
 
 export function generateMetadata(): Metadata {
   const cfg = getConfig();
   const favicon = cfg.brand?.favicon;
+  const base = siteUrl();
   return {
     title: { default: cfg.project_name, template: `%s — ${cfg.project_name}` },
+    // Social tags only when we know the public address; see lib/seo.ts.
+    ...(base ? { openGraph: { siteName: cfg.project_name, type: 'website' as const }, twitter: { card: 'summary' as const } } : {}),
     ...(favicon ? { icons: { icon: favicon } } : {}),
   };
 }

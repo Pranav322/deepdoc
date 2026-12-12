@@ -184,6 +184,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # existing .deepdoc.yaml renders exactly as before.
     "site": {
         "repo_url": "",  # e.g. https://github.com/acme/widgets — adds a repo link
+        # Public address the site will be served at, e.g. https://docs.acme.com or
+        # https://host.example/owner/repo. When set, every page gets a canonical URL and
+        # social tags, and the site publishes /sitemap.xml and /robots.txt. Empty means none
+        # of that is emitted: a URL is never guessed.
+        "url": "",
         "edit_branch": "main",  # branch used by the "edit this page" link
         "edit_path_prefix": "",  # path inside the repo the docs live under
         "favicon": "",  # repo-relative image, copied into <site_dir>/public/

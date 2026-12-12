@@ -13,12 +13,14 @@ import Bento from "../components/home/Bento.astro";
 import Pipeline from "../components/home/Pipeline.astro";
 import WaysIn from "../components/home/WaysIn.astro";
 import Stacks from "../components/home/Stacks.astro";
+import Faq from "../components/home/Faq.astro";
 import { CLOUD, GITHUB } from "../lib/nav";
+import { homeGraph } from "../lib/seo";
 
 const headline = "Documentation that keeps pace with your".split(" ");
 ---
 
-<Layout>
+<Layout schema={[homeGraph()]}>
   <Header />
 
   <main>
@@ -28,7 +30,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
       <div class="wrap hero-inner">
         <p class="rise eyebrow" style="--d:0"><span class="px"></span>Open source · MIT · Not backed by YC</p>
         <h1 class="display hero-title">
-          {headline.map((w, i) => <span class="w" style={`--i:${i}`}>{w}</span>)}<span class="w em-serif" style={`--i:${headline.length}`}>codebase.</span>
+          {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif" style={`--i:${headline.length}`}>codebase.</span>
         </h1>
         <p class="rise lede hero-lede" style="--d:2">
           DeepDoc reads your repository and writes a docs site with a chatbot that cites real files,
@@ -56,6 +58,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
     <Pipeline />
     <WaysIn />
     <Stacks />
+    <Faq />
 
     <!-- Closing: paintable, like the hero. -->
     <section class="closing">
@@ -67,7 +70,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
             Generate docs for a repo
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </a>
-          <a class="btn secondary" href="/docs">Read the docs</a>
+          <a class="btn secondary" href="/docs/">Read the docs</a>
         </div>
       </div>
     </section>
@@ -81,7 +84,8 @@ const headline = "Documentation that keeps pace with your".split(" ");
   .hero { position: relative; overflow: hidden; padding: 96px 0 64px; border-bottom: 1px solid var(--line); }
   .hero-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
   .hero-title { margin-top: 20px; max-width: 860px; font-size: clamp(2.5rem, 6.2vw, 4.75rem); }
-  .hero-title .w { display: inline-block; margin-right: 0.24em; }
+  /* Words are separated by real spaces, so the heading reads as a sentence to crawlers and screen readers. */
+  .hero-title .w { display: inline-block; }
 
   /* The hero entrance is pure CSS on purpose. It used to wait for the Motion
      bundle, so the grid painted first and the text arrived late. Now it plays
@@ -92,7 +96,6 @@ const headline = "Documentation that keeps pace with your".split(" ");
   .hero .pixel-field { animation: fade 1.2s var(--ease) both; }
   @keyframes hero-word { from { opacity: 0; transform: translateY(0.45em); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
   @keyframes hero-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
-  .hero-title .w:last-child { margin-right: 0; }
   .hero-lede { margin-top: 22px; max-width: 580px; }
   .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 32px; }
   .hero-meta { margin-top: 22px; font-size: 13px; }

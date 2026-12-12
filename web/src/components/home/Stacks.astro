@@ -4,8 +4,19 @@
  * times so the loop is seamless; the copies are hidden from assistive tech. With
  * reduced motion the rows wrap and stand still.
  */
-const rowA = ["Python", "Django", "Django REST Framework", "FastAPI", "Falcon", "Go", "net/http"];
-const rowB = ["TypeScript", "JavaScript", "Express", "Fastify", "NestJS", "PHP", "Laravel", "Vue", "OpenAPI"];
+// Each stack links to its guide, so the homepage hands authority to the pages people search for.
+const py = "/docs/guides/python/", js = "/docs/guides/javascript/";
+const rowA = [
+  { name: "Python", href: py }, { name: "Django", href: py }, { name: "Django REST Framework", href: py },
+  { name: "FastAPI", href: py }, { name: "Falcon", href: py },
+  { name: "Go", href: "/docs/guides/go/" }, { name: "net/http", href: "/docs/guides/go/" },
+];
+const rowB = [
+  { name: "TypeScript", href: js }, { name: "JavaScript", href: js }, { name: "Express", href: js },
+  { name: "Fastify", href: js }, { name: "NestJS", href: js },
+  { name: "PHP", href: "/docs/guides/laravel/" }, { name: "Laravel", href: "/docs/guides/laravel/" },
+  { name: "Vue" }, { name: "OpenAPI" },
+];
 ---
 
 <section class="block ruled stacks-block" id="stacks">
@@ -22,7 +33,9 @@ const rowB = ["TypeScript", "JavaScript", "Express", "Fastify", "NestJS", "PHP",
         <div class="mq-track">
           {[0, 1, 2, 3].map((copy) => (
             <ul aria-hidden={copy > 0 ? "true" : undefined}>
-              {row.map((name) => <li>{name}</li>)}
+              {row.map((item) => (
+                <li>{item.href ? <a href={item.href} tabindex={copy > 0 ? -1 : undefined}>{item.name}</a> : item.name}</li>
+              ))}
             </ul>
           ))}
         </div>
@@ -54,7 +67,11 @@ const rowB = ["TypeScript", "JavaScript", "Express", "Fastify", "NestJS", "PHP",
     font-size: clamp(1rem, 1.6vw, 1.25rem); font-weight: 500; letter-spacing: -0.02em; color: var(--ink-muted);
     transition: color 0.2s var(--ease), border-color 0.2s var(--ease);
   }
+  .mq li { position: relative; }
+  .mq li a { color: inherit; text-decoration: none; }
+  .mq li a::after { content: ""; position: absolute; inset: 0; border-radius: 999px; }
   .mq li:hover { color: var(--ink); border-color: var(--accent-line); }
+  .mq li a:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* Four copies per row, sliding by exactly one: seamless on any screen width. */
   @keyframes mq-slide { to { transform: translateX(-25%); } }
   .stack-note { margin-top: 36px; font-size: 13px; max-width: 560px; }

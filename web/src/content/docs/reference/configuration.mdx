@@ -1,6 +1,6 @@
 ---
 title: Configuration
-description: Every key in .deepdoc.yaml, with its default.
+description: Every key in .deepdoc.yaml with its default value, what it controls, and the commands that read or write it.
 ---
 
 `deepdoc init` writes a complete `.deepdoc.yaml`. Every key is optional — an
@@ -98,6 +98,7 @@ Each has its own guide — [colours](/docs/theming/colours),
 
 <TypeTable type={{
   'site.repo_url': { type: 'string', default: '""', description: 'Repo link and edit-page base. Falls back to your git origin remote.' },
+  'site.url': { type: 'string', default: '""', description: 'Public address the site is served at, for example https://docs.acme.com. Adds canonical and social tags to every page and publishes /sitemap.xml and /robots.txt. Left empty, none of that is emitted.' },
   'site.edit_branch': { type: 'string', default: 'main', description: 'Branch for edit links.' },
   'site.edit_path_prefix': { type: 'string', default: '""', description: 'Path inside the repo the docs live under.' },
   'site.logo': { type: 'string', default: '""', description: 'Repo-relative image; replaces the project name in the navbar.' },

@@ -1,0 +1,37 @@
+---
+title: Document a JavaScript or TypeScript codebase
+description: Generate a docs site for Express, Fastify, NestJS or Next.js App Router projects, with routes and call flow found from your source.
+---
+
+DeepDoc analyses **Express, Fastify, NestJS and Next.js (App Router)** projects, in JavaScript or TypeScript. Routes and call flow come from your source code; a model then writes the pages from that evidence.
+
+## Generate the docs
+
+```bash
+pip install deepdoc
+deepdoc init --provider openai
+export OPENAI_API_KEY=sk-...
+deepdoc generate
+deepdoc serve
+```
+
+DeepDoc itself is a Python tool, but it reads any repository on disk, so your project does not need Python. Node.js 18 or newer is needed to build the docs site. See [Quickstart](/docs/quickstart).
+
+## What it finds
+
+- **Express and Fastify.** Route registrations, including chained calls, which stop at the end of their expression so one chain is not mistaken for the next statement.
+- **NestJS.** `@Controller` prefixes combined with handler decorators. A repository-wide `app.setGlobalPrefix(...)` is applied only when exactly one unambiguous call exists; with several or conditional calls the prefix is left unresolved rather than guessed. `@UseGuards` and `@UseInterceptors` are recorded as edges in the call graph.
+- **Next.js App Router.** Route handlers in the App Router are detected.
+- **Call graph.** Imports are followed, including aliases and multi-hop re-exports, with cycle protection. Member calls resolve only with explicit evidence.
+
+## Keep it current
+
+```bash
+deepdoc update
+```
+
+Only the pages affected by your diff are regenerated. See [Keeping docs fresh](/docs/keeping-docs-fresh) for the CI workflow and [What it costs](/docs/costs) for which commands call a model.
+
+## Limits
+
+Nuxt is not supported, and Vue is parsed for components and symbols rather than as a backend route target. Routes registered in ways that cannot be resolved statically may be missing from endpoint pages.

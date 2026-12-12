@@ -17,7 +17,7 @@ from click.testing import CliRunner
 
 from deepdoc import cli
 from deepdoc.config import DEFAULT_CONFIG
-from deepdoc.site.builder.next_builder import resolve_chrome, resolve_theme
+from deepdoc.site.builder.next_builder import resolve_chrome, resolve_site_url, resolve_theme
 
 
 def _cfg(**site) -> dict:
@@ -359,3 +359,80 @@ def test_edit_link_survives_when_the_url_was_detected(capsys):
     cfg = _cfg(repo_url="", chrome={"edit_link": True})
     assert resolve_chrome(cfg, "https://github.com/acme/widgets")["edit_link"] is True
     assert capsys.readouterr().out == ""
+
+
+# ── site.url (canonical URLs, sitemap, robots) ────────────────────────────────
+
+
+def test_site_url_defaults_to_unset_and_is_silent(capsys):
+    assert resolve_site_url(deepcopy(DEFAULT_CONFIG)) == ""
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://docs.acme.com", "https://docs.acme.com"),
+        ("https://docs.acme.com/", "https://docs.acme.com"),
+        ("https://host.example/owner/repo/", "https://host.example/owner/repo"),
+        ("  http://localhost:3000  ", "http://localhost:3000"),
+    ],
+)
+def test_site_url_is_normalised_without_trailing_slash(raw, expected):
+    assert resolve_site_url(_cfg(url=raw)) == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["docs.acme.com", "/owner/repo", "ftp://docs.acme.com", "https://", "https://a.com/?x=1", "https://a.com/#top", "https://[broken",
+     "https://a.com/#", "https://a.com/?", "https://a.com:bad/docs", "https://bad host/docs"]
+)
+def test_invalid_site_url_warns_and_is_treated_as_unset(raw, capsys):
+    """A guessed or malformed URL would publish wrong canonicals, so it is dropped, never fixed up."""
+    assert resolve_site_url(_cfg(url=raw)) == ""
+    assert "site.url" in capsys.readouterr().out
+
+
+def test_site_url_reaches_the_generated_config_and_template_ships_seo_routes(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from deepdoc.site.builder.next_builder import build_next_from_plan
+
+    out = tmp_path / "deepdoc-docs"
+    out.mkdir()
+    (out / "index.md").write_text("---\ntitle: Home\n---\n# Home\n")
+    plan = SimpleNamespace(nav_structure={}, pages=[])
+    cfg = _cfg(url="https://docs.acme.com/")
+    cfg["output_dir"] = "deepdoc-docs"
+    build_next_from_plan(tmp_path, out, cfg, plan)
+
+    site = tmp_path / str(cfg.get("site_dir") or "deepdoc-site")
+    assert json.loads((site / "deepdoc.config.json").read_text())["site_url"] == "https://docs.acme.com"
+    # Static export: both metadata routes must be forced static or `next build` fails.
+    for route in ("app/sitemap.ts", "app/robots.ts"):
+        assert "force-static" in (site / route).read_text()
+
+
+def test_seo_routes_are_not_shipped_without_a_site_url_and_stale_copies_are_removed(tmp_path):
+    from types import SimpleNamespace
+
+    from deepdoc.site.builder.next_builder import build_next_from_plan
+
+    out = tmp_path / "deepdoc-docs"
+    out.mkdir()
+    (out / "index.md").write_text("---\ntitle: Home\n---\n# Home\n")
+    plan = SimpleNamespace(nav_structure={}, pages=[])
+
+    with_url = _cfg(url="https://docs.acme.com")
+    with_url["output_dir"] = "deepdoc-docs"
+    build_next_from_plan(tmp_path, out, with_url, plan)
+    site = tmp_path / str(with_url.get("site_dir") or "deepdoc-site")
+    assert (site / "app/sitemap.ts").exists() and (site / "app/robots.ts").exists()
+
+    # The URL is later removed: "none of that is emitted" must hold, including leftovers.
+    no_url = _cfg(url="")
+    no_url["output_dir"] = "deepdoc-docs"
+    build_next_from_plan(tmp_path, out, no_url, plan)
+    assert not (site / "app/sitemap.ts").exists()
+    assert not (site / "app/robots.ts").exists()
+    assert (site / "lib/seo.ts").exists()  # layout/page import it either way

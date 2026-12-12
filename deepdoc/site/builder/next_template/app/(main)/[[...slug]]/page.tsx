@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { DocsPage, DocsBody } from 'fumadocs-ui/page';
 import { getAllSlugs, getPage } from '@/lib/docs';
 import { getConfig } from '@/lib/config';
+import { pageUrl } from '@/lib/seo';
 
 interface Props {
   params: Promise<{ slug?: string[] }>;
@@ -17,7 +18,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const page = await getPage(slug ?? []);
   if (!page) return {};
-  return { title: page.title, description: page.description };
+  const url = pageUrl(slug ?? []);
+  return {
+    title: page.title,
+    description: page.description,
+    // Only with a configured site.url: otherwise there is no honest absolute URL to state.
+    ...(url
+      ? {
+          alternates: { canonical: url },
+          // Next replaces (not merges) openGraph per segment, so siteName from the layout is repeated here.
+          openGraph: { url, title: page.title, description: page.description, siteName: getConfig().project_name, type: 'article' as const },
+        }
+      : {}),
+  };
 }
 
 export default async function DocPage({ params }: Props) {

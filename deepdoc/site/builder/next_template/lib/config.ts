@@ -34,6 +34,8 @@ export interface DeepDocConfig {
   };
   brand: { logo?: string; logo_dark?: string; favicon?: string };
   repo: { url: string; owner: string; name: string; branch: string; path_prefix: string };
+  /** Absolute public URL without a trailing slash, or "" when `site.url` is unset. */
+  site_url: string;
   labels: { ui: Record<string, string>; callouts: Record<string, string> };
   chatbot: { enabled: boolean; backend_url: string };
   generated_at: string;

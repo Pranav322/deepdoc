@@ -17,7 +17,8 @@ const path = Astro.url.pathname;
     <nav class="site-nav" aria-label="Primary">
       {
         headerLinks.map((item) => {
-          const current = !item.external && (path === item.href || path.startsWith(item.href + "/"));
+          const base = item.href.replace(/\/$/, "");
+          const current = !item.external && (path.replace(/\/$/, "") === base || path.startsWith(base + "/"));
           return (
             <a
               href={item.href}

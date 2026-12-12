@@ -12,7 +12,8 @@
     "astro": "astro",
     "images": "node scripts/build-images.mjs",
     "test:hosted": "node scripts/test-hosted-client.mjs",
-    "test:tokens": "node scripts/test-hosted-tokens.mjs"
+    "test:tokens": "node scripts/test-hosted-tokens.mjs",
+    "test:seo": "node scripts/seo-check.mjs"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.4",

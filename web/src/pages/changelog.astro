@@ -1,32 +1,16 @@
 ---
 export const prerender = true;
-import { createMarkdownProcessor } from "@astrojs/markdown-remark";
 import Layout from "../layouts/Layout.astro";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import { GITHUB } from "../lib/nav";
-// The repository's CHANGELOG.md is the one source. This page renders its most
-// recent releases at build time; the full history stays on GitHub.
-import source from "../../../CHANGELOG.md?raw";
-
-const SHOWN = 6;
-const parts = source.split(/^## /m).slice(1);
-const releases = parts
-  .map((chunk) => {
-    const [heading, ...rest] = chunk.split("\n");
-    const m = heading.match(/^\[([^\]]+)\]\s*-\s*(\d{4}-\d{2}-\d{2})/);
-    return m ? { version: m[1], date: m[2], body: rest.join("\n").trim() } : null;
-  })
-  .filter((r): r is { version: string; date: string; body: string } => !!r && r.body.length > 0)
-  .slice(0, SHOWN);
-
-const md = await createMarkdownProcessor();
-const rendered = await Promise.all(
-  releases.map(async (r) => ({ ...r, html: (await md.render(r.body.replace(/^### /gm, "#### "))).code }))
-);
+import { loadReleases, RELEASES_SHOWN } from "../lib/releases";
+// The repository's CHANGELOG.md is the one source (see lib/releases.ts). This page renders its
+// most recent releases at build time; the full history stays on GitHub.
+const rendered = await loadReleases(RELEASES_SHOWN);
 ---
 
-<Layout title="Changelog · DeepDoc" description="What changed in each DeepDoc release.">
+<Layout title="Changelog · DeepDoc" description="Release notes for DeepDoc, the documentation generator: new features, fixes and upgrade notes for every version.">
   <Header />
   <main class="wrap changelog">
     <p class="eyebrow">Changelog</p>
@@ -36,7 +20,7 @@ const rendered = await Promise.all(
     <div class="releases">
       {
         rendered.map((r) => (
-          <article class="release">
+          <article class="release" id={`v${r.version}`}>
             <div class="release-meta">
               <h2 class="mono">{r.version}</h2>
               <time class="faint mono" datetime={r.date}>{r.date}</time>

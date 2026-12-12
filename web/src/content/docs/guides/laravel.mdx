@@ -1,0 +1,36 @@
+---
+title: Document a Laravel codebase
+description: Generate a docs site for a Laravel application, with grouped and prefixed routes and scheduled work found from your source.
+---
+
+DeepDoc has route and runtime analysis for **Laravel**. It reads your route files and application code locally, then asks a model to write pages about what it found.
+
+## Generate the docs
+
+```bash
+pip install deepdoc
+deepdoc init --provider anthropic
+export ANTHROPIC_API_KEY=sk-ant-...
+deepdoc generate
+deepdoc serve
+```
+
+PHP is not required to run DeepDoc, only to run your own application. Any [provider](/docs/providers) LiteLLM supports works, including a local model through Ollama.
+
+## What it finds
+
+- **Route groups.** Both `Route::group(['prefix' => ...], fn)` and the fluent `Route::prefix('...')->group(fn)` style are recognised, so prefixes are applied to the routes inside them.
+- **Scheduled work.** Schedule registrations are read in source order, including closure callbacks, and become part of the background jobs documentation.
+- **Call graph.** Controllers, services and the calls between them are traced, so a page can explain a request from route to database rather than list files.
+
+## Keep it current
+
+```bash
+deepdoc update
+```
+
+`update` regenerates only the pages your commits touched. See [Keeping docs fresh](/docs/keeping-docs-fresh).
+
+## Limits
+
+Laravel is the only PHP framework with route detection. Other PHP code is parsed and documented, but endpoint pages are guaranteed only for Laravel.

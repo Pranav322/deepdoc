@@ -1,37 +1,41 @@
 ---
+import "../styles/fonts.css";
 import "../styles/site.css";
+import { SITE_NAME, DEFAULT_TITLE, DEFAULT_DESCRIPTION, DEFAULT_IMAGE, DEFAULT_IMAGE_ALT } from "../lib/seo";
 
 export interface Props {
   title?: string;
   description?: string;
   /** Path or URL to the social card image (defaults to the site OG image). */
   image?: string;
+  /** Describes the image for the people who cannot see it. Defaults to a real description of the site card. */
+  imageAlt?: string;
   noindex?: boolean;
+  /** "article" adds article:modified_time; everything else is a "website". */
+  ogType?: "website" | "article";
+  /** ISO-8601 date of the last content change. */
+  modified?: string;
+  /** JSON-LD documents to embed, one script each. Pages say what they are; the layout does not guess. */
+  schema?: object[];
 }
 
 const {
-  title = "DeepDoc: documentation that keeps pace with your codebase",
-  // Kept under ~160 characters so it survives SERP truncation.
-  description = "DeepDoc reads your repository and writes a docs site with a chatbot that cites real files, then regenerates only the pages your commits touch.",
-  image = "/og.jpg",
+  title = DEFAULT_TITLE,
+  description = DEFAULT_DESCRIPTION,
+  image = DEFAULT_IMAGE,
+  imageAlt,
   noindex = false,
+  ogType = "website",
+  modified,
+  schema = [],
 } = Astro.props;
 
-const canonical = new URL(Astro.url.pathname, Astro.site).toString();
+// Cloudflare Pages serves /docs/x/ and 308-redirects /docs/x to it, so the slash form is the
+// real URL. The canonical must match it and the sitemap, or it points at a redirect.
+const path = Astro.url.pathname.endsWith("/") ? Astro.url.pathname : `${Astro.url.pathname}/`;
+const canonical = new URL(path, Astro.site).toString();
 const ogImage = new URL(image, Astro.site).toString();
-
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "DeepDoc",
-  applicationCategory: "DeveloperApplication",
-  operatingSystem: "macOS, Linux, Windows",
-  description,
-  url: Astro.site?.toString(),
-  // Bump alongside pyproject.toml.
-  softwareVersion: "0.7.0",
-  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-};
+const ogAlt = imageAlt ?? (image === DEFAULT_IMAGE ? DEFAULT_IMAGE_ALT : title);
 ---
 
 <!doctype html>
@@ -40,16 +44,22 @@ const jsonLd = {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0D0D0C" />
+    <meta name="theme-color" content="#0D0D0C" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F5F4F0" media="(prefers-color-scheme: light)" />
     <meta name="generator" content={Astro.generator} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="canonical" href={canonical} />
-    {noindex && <meta name="robots" content="noindex, nofollow" />}
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    {!noindex && <link rel="canonical" href={canonical} />}
+    {noindex
+      ? <meta name="robots" content="noindex, nofollow" />
+      : <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />}
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <link rel="alternate" type="application/rss+xml" title={`${SITE_NAME} changelog`} href="/changelog/rss.xml" />
 
     <title>{title}</title>
     <meta name="description" content={description} />
 
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:site_name" content="DeepDoc" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:title" content={title} />
@@ -59,21 +69,20 @@ const jsonLd = {
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={title} />
+    <meta property="og:image:alt" content={ogAlt} />
+    {ogType === "article" && modified && <meta property="article:modified_time" content={modified} />}
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={ogAlt} />
 
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} is:inline />
+    {schema.map((doc) => <script type="application/ld+json" set:html={JSON.stringify(doc).replace(/</g, "\\u003c")} is:inline />)}
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
+    <!-- The two faces used above the fold are preloaded; the mono face loads on demand. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/dm-sans-latin-rP2Hp2ywxg089UriCZOIHTWEBlw.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/instrument-serif-italic-latin-jizHRFtNs2ka5fXjeivQ4LroWlx-6zAjjH7Motmp5g.woff2" />
 
     <!-- No-flash theme init. The dd_theme cookie is the cross-subdomain
          channel (localStorage is per hostname, so a choice made on

@@ -145,3 +145,6 @@ deepdoc/SPEED_AUDIT_V2.md
 # Local agent-skill installs and their lock file
 /.skills/
 /skills-lock.json
+
+# Agent working notes (private)
+/.context/

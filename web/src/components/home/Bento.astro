@@ -111,7 +111,7 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
         <div class="bn-viz thm" data-theme-demo aria-hidden="true" style={`--tm:${swatches[0]}`}>
           <div class="thm-page">
             <div class="thm-side"><i class="on"></i><i></i><i></i><i></i></div>
-            <div class="thm-main"><b></b><i></i><i></i><i class="short"></i><u></u></div>
+            <div class="thm-main"><span class="ttl"></span><i></i><i></i><i class="short"></i><u></u></div>
           </div>
           <div class="thm-row">
             {swatches.map((c, i) => <button type="button" class:list={["thm-sw", i === 0 && "on"]} data-c={c} style={`--c:${c}`} tabindex="-1"></button>)}
@@ -233,7 +233,7 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
   .thm-side i, .thm-main i { display: block; height: 5px; border-radius: 3px; background: var(--line-strong); }
   .thm-side i.on { background: var(--tm); transition: background 0.4s var(--ease); }
   .thm-main { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
-  .thm-main b { display: block; width: 55%; height: 8px; border-radius: 3px; background: var(--ink-muted); margin-bottom: 2px; }
+  .thm-main .ttl { display: block; width: 55%; height: 8px; border-radius: 3px; background: var(--ink-muted); margin-bottom: 2px; }
   .thm-main i.short { width: 60%; }
   .thm-main u { display: block; width: 38%; height: 12px; margin-top: 3px; border-radius: 4px; background: var(--tm); transition: background 0.4s var(--ease); }
   .thm-row { display: flex; gap: 8px; }

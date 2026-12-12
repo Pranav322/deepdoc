@@ -1,0 +1,41 @@
+---
+title: Document a Python codebase
+description: Generate a docs site, with API pages, for Django, Django REST Framework, FastAPI or Falcon, and keep it current with one command.
+---
+
+DeepDoc has framework-aware route and call analysis for **Django, Django REST Framework, FastAPI and Falcon**. It reads the code locally, finds your endpoints and how requests flow through your functions, and only then asks a model to write pages about what it found.
+
+## Generate the docs
+
+```bash
+pip install deepdoc
+deepdoc init --provider anthropic
+export ANTHROPIC_API_KEY=sk-ant-...
+deepdoc generate
+deepdoc serve
+```
+
+Any provider LiteLLM supports works, including a local model through Ollama. See [Providers](/docs/providers).
+
+## What it finds in Python projects
+
+- **Routes.** FastAPI decorators and Django URL configuration are resolved with positional or keyword arguments. FastAPI detection uses Python syntax, so a quoted example such as a `@mock.patch("...")` line in a test is not mistaken for a route. A Django REST Framework `router.register(...)` is expanded into the actions it creates.
+- **Call graph.** Function-level calls are resolved only with evidence: same file, then explicit imports (including aliases and re-exports), then an unambiguous repository-wide match. `self.method()` calls walk the enclosing class's base classes across files. When the evidence is not there, DeepDoc leaves the edge out rather than guess.
+- **Background work.** Celery tasks, signals and events are tracked as their own kinds of call edge, so queued work and its producers can be documented as background jobs.
+- **OpenAPI.** An OpenAPI or Swagger spec in the repository is found and imported, and appears under an API Playground section.
+
+## How pages are organised
+
+Pages follow the shape the call graph reveals, not your folder tree. Endpoints that share code end up documented together, and a request flow is attached to the page that owns its entry file, with a sequence diagram where it helps. [How it works](/docs/reference/how-it-works) has the full pipeline.
+
+## Keep it current
+
+```bash
+deepdoc update
+```
+
+`update` diffs against the last commit it synced and regenerates only the pages your change touched. Add it to CI with the workflow in [Keeping docs fresh](/docs/keeping-docs-fresh).
+
+## Limits
+
+Flask is not on the supported list, so its routes are not detected. DeepDoc still parses the Python and documents what it can see, but endpoint pages are only guaranteed for the frameworks above. See the full list under [Introduction](/docs).

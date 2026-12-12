@@ -16,10 +16,51 @@ import { defineMiddleware } from "astro:middleware";
 // and visit http://cloud.localhost:4321 — same rewrite path as production.
 const CLOUD_HOSTS = new Set(["cloud.deepdoc.tech", "cloud.localhost"]);
 
+// First path segments on the cloud host that belong to the app itself. Anything else there is
+// "/{owner}/{repo}/...", a generated docs site, whose indexing is the owner's choice (private
+// sites are 403 anyway).
+const APP_SEGMENTS = new Set(["generate", "projects", "try", "account", "new", "auth", "api"]);
+
+// Routes that are not ours to serve on a given host.
+const SHARED_PATHS = new Set(["/robots.txt"]);
+
 export const onRequest = defineMiddleware(async (context, next) => {
   const { url } = context;
-  if (CLOUD_HOSTS.has(url.hostname) && !url.pathname.startsWith("/cloud")) {
-    return context.rewrite(new URL("/cloud" + url.pathname + url.search, url));
+
+  // deepdoc.pages.dev serves the same site as deepdoc.tech. One host should own the index;
+  // preview deployments (<hash>.deepdoc.pages.dev) are deliberately left alone.
+  if (url.hostname === "deepdoc.pages.dev" && (context.request.method === "GET" || context.request.method === "HEAD")) {
+    return context.redirect(`https://deepdoc.tech${url.pathname}${url.search}`, 301);
   }
-  return next();
+
+  // One host owns the index. www.deepdoc.tech only reaches this code if it is added to the Pages
+  // project as a custom domain (a Cloudflare dashboard step); without that this is inert.
+  if (url.hostname === "www.deepdoc.tech" && (context.request.method === "GET" || context.request.method === "HEAD")) {
+    return context.redirect(`https://deepdoc.tech${url.pathname}${url.search}`, 301);
+  }
+
+  const onCloud = CLOUD_HOSTS.has(url.hostname);
+  const rewrite = onCloud && !url.pathname.startsWith("/cloud") && !SHARED_PATHS.has(url.pathname);
+  const response = rewrite ? await context.rewrite(new URL("/cloud" + url.pathname + url.search, url)) : await next();
+
+  // The app shell, auth and API are not documentation and must not be indexed. The same pages
+  // are also reachable on the marketing host under /cloud/..., which is just as unwanted.
+  const first = url.pathname.split("/").filter(Boolean)[0];
+  const isApp = onCloud ? url.pathname === "/" || (!!first && APP_SEGMENTS.has(first)) : first === "cloud";
+
+  // Worker-rendered responses carry no charset in Content-Type by default, and static assets get
+  // HSTS from public/_headers, which does not apply to worker responses. Set both here, on the
+  // real hosts only, so local and preview hosts never pin a browser to HTTPS.
+  const type = response.headers.get("Content-Type") ?? "";
+  const needsCharset = /^text\/html\s*$/i.test(type);
+  const hsts = url.hostname === "deepdoc.tech" || url.hostname === "cloud.deepdoc.tech";
+  if (isApp || needsCharset || hsts) {
+    const out = new Response(response.body, response);
+    if (isApp) out.headers.set("X-Robots-Tag", "noindex, nofollow");
+    if (needsCharset) out.headers.set("Content-Type", "text/html; charset=utf-8");
+    // No includeSubDomains or preload: those are far harder to undo than this.
+    if (hsts) out.headers.set("Strict-Transport-Security", "max-age=31536000");
+    return out;
+  }
+  return response;
 });

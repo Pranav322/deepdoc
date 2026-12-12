@@ -15,14 +15,14 @@ export const GITHUB = "https://github.com/Pranav322/deepdoc";
 export const PYPI = "https://pypi.org/project/deepdoc/";
 
 export const headerLinks: NavLink[] = [
-  { label: "Docs", href: "/docs" },
-  { label: "Changelog", href: "/changelog" },
+  { label: "Docs", href: "/docs/" },
+  { label: "Changelog", href: "/changelog/" },
   { label: "GitHub", href: GITHUB, external: true, optional: true },
 ];
 
 export const footerLinks: NavLink[] = [
-  { label: "Docs", href: "/docs" },
-  { label: "Changelog", href: "/changelog" },
+  { label: "Docs", href: "/docs/" },
+  { label: "Changelog", href: "/changelog/" },
   { label: "Cloud", href: CLOUD, external: true },
   { label: "GitHub", href: GITHUB, external: true },
   { label: "PyPI", href: PYPI, external: true },
@@ -43,12 +43,18 @@ export const docsSections: DocsSection[] = [
     pages: ["commands", "providers", "keeping-docs-fresh", "costs", "chatbot", "deploying", "cloud", "vscode"],
   },
   {
+    title: "Stacks",
+    pages: ["guides/python", "guides/javascript", "guides/laravel", "guides/go"],
+  },
+  {
     title: "Customize",
     pages: ["theming/colours", "theming/logo-and-fonts", "theming/layout", "theming/navigation"],
   },
+  { title: "Choosing DeepDoc", pages: ["faq", "compare/deepwiki"] },
   { title: "Reference", pages: ["reference/configuration", "reference/how-it-works", "troubleshooting"] },
 ];
 
 export const docsOrder = docsSections.flatMap((s) => s.pages);
 
-export const docHref = (id: string) => (id === "index" ? "/docs" : `/docs/${id}`);
+// Trailing slash on purpose: that is the URL Cloudflare Pages serves; the bare form is a 308.
+export const docHref = (id: string) => (id === "index" ? "/docs/" : `/docs/${id}/`);

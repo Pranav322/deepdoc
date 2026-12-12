@@ -39,3 +39,20 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" 
 
 const info = await sharp(Buffer.from(svg)).jpeg({ quality: 86, mozjpeg: true }).toFile("public/og.jpg");
 console.log(`public/og.jpg  ${info.width}x${info.height}  ${(info.size / 1024).toFixed(0)} KB`);
+
+// iOS home-screen icon: opaque (iOS fills transparency with black), 180x180, from the favicon.
+{
+  const { readFileSync } = await import("node:fs");
+  const mark = await sharp(readFileSync("public/favicon.svg"), { density: 600 }).resize(120, 120).png().toBuffer();
+  const info = await sharp({ create: { width: 180, height: 180, channels: 3, background: SURFACE } })
+    .composite([{ input: mark, gravity: "center" }])
+    .png()
+    .toFile("public/apple-touch-icon.png");
+  console.log(`public/apple-touch-icon.png  ${info.width}x${info.height}`);
+}
+
+// The demo poster is a JPEG master (rendered by deepdoc/video); the page serves a WebP of it.
+{
+  const info = await sharp("public/demo-poster.jpg").webp({ quality: 80, effort: 6 }).toFile("public/demo-poster.webp");
+  console.log(`public/demo-poster.webp  ${(info.size / 1024).toFixed(0)} KB`);
+}

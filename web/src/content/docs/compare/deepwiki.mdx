@@ -1,0 +1,34 @@
+---
+title: DeepDoc vs DeepWiki
+description: "How DeepDoc differs from Cognition's DeepWiki: where it runs, what it produces, which model it uses and how updates work."
+---
+
+DeepWiki, from Cognition, is a hosted service that generates a wiki-style explanation of a GitHub repository. DeepDoc is open-source software you run yourself. They solve a similar problem in different ways, and which fits depends on where your code lives and what you want to own.
+
+This page is about the differences that are easy to verify. We have not tried to compare answer quality, because that depends on your codebase and the model you choose. Details about DeepWiki come from [Cognition's announcement](https://cognition.ai/blog/deepwiki) and may have changed since; check it for current terms.
+
+## At a glance
+
+| | DeepDoc | DeepWiki |
+|---|---|---|
+| **How you use it** | Command-line tool: `deepdoc generate`, then `deepdoc update` | Hosted website |
+| **Where code is read** | On your machine or CI, from a local checkout | By the service, from GitHub |
+| **Public repositories** | Yes | Free, per Cognition |
+| **Private repositories** | Yes, by running it yourself; nothing is sent anywhere except to the model provider you configure | Needs a Devin account, per Cognition |
+| **Model** | Your choice: Anthropic, OpenAI, Azure, Gemini, or a local model through Ollama | Chosen by the service |
+| **Output** | A static site and Markdown you own, brandable and deployable anywhere | Pages on the hosted service |
+| **Staying current** | `deepdoc update` regenerates only pages affected by your commits, and runs in CI | Handled by the service |
+| **License** | MIT | Proprietary service |
+
+## When DeepDoc is the better fit
+
+- Your code is private and you want to decide which model provider sees it, or keep it fully local with Ollama.
+- You want docs as files in your own pipeline: themed, hosted on your domain, versioned, and refreshed in CI.
+- You want to control cost. Which commands call a model, and roughly how often, is spelled out in [What it costs](/docs/costs).
+
+## When DeepWiki may be the better fit
+
+- You want to read about a public repository you do not own, without installing anything.
+- You prefer a managed service to running a tool yourself.
+
+If you want no install but still want DeepDoc's output, [DeepDoc Cloud](/docs/cloud) generates a site from a GitHub repository in the browser, with limits described on that page.

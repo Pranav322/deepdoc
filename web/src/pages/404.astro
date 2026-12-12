@@ -1,0 +1,21 @@
+---
+export const prerender = true;
+import Layout from "../layouts/Layout.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+---
+
+<Layout title="Page not found · DeepDoc" description="That page does not exist. Try the DeepDoc documentation or the home page." noindex>
+  <Header />
+  <main class="wrap" style="padding-top:96px;padding-bottom:120px;max-width:720px">
+    <p class="eyebrow">404</p>
+    <h1 class="display" style="margin-top:14px;font-size:clamp(2.25rem,5vw,3.5rem)">That page isn't here.</h1>
+    <p class="lede" style="margin-top:14px">It may have moved. These are good places to start:</p>
+    <p style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">
+      <a class="btn" href="/docs/">Read the docs</a>
+      <a class="btn secondary" href="/docs/quickstart/">Quickstart</a>
+      <a class="btn secondary" href="/">Home</a>
+    </p>
+  </main>
+  <Footer />
+</Layout>

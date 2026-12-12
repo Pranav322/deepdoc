@@ -1,0 +1,36 @@
+---
+title: Frequently asked questions
+description: Short answers about what DeepDoc costs, which languages it supports, where your code goes, and how docs stay up to date.
+---
+
+## What does DeepDoc cost?
+
+DeepDoc is free and open source under the MIT license. Only `deepdoc generate` and `deepdoc update` call a language model, so the cost is whatever your provider charges for those calls. Generation is roughly one call per page, and `update` pays only for pages your change affected. Everything else, including every theming change, is free. See [What it costs](/docs/costs).
+
+## Which languages and frameworks are supported?
+
+Endpoint, runtime and call-graph analysis cover Python (Django, Django REST Framework, FastAPI, Falcon), JavaScript and TypeScript (Express, Fastify, NestJS, Next.js App Router), PHP (Laravel) and Go. Vue components are parsed for symbols. Other languages may parse but are not fully supported, and DeepDoc warns when it finds source it cannot analyse. See the guides for [Python](/docs/guides/python), [JavaScript and TypeScript](/docs/guides/javascript), [Laravel](/docs/guides/laravel) and [Go](/docs/guides/go).
+
+## Does my code leave my machine?
+
+The scan, planning inputs and site build run locally. The excerpts of your code that are needed to write each page are sent to the model provider you configure, and to no one else. If you use a local model through Ollama, nothing leaves your machine. See [Providers](/docs/providers).
+
+## Can I use a local model?
+
+Yes. Ollama runs fully local with no API key. Any provider LiteLLM supports also works, including Anthropic, OpenAI, Azure and Gemini.
+
+## How do the docs stay current?
+
+`deepdoc update` diffs against the last commit it synced and regenerates only the pages your change affected. It can run in CI on every push. See [Keeping docs fresh](/docs/keeping-docs-fresh).
+
+## Is there a chatbot?
+
+Yes, optionally. It answers questions about your codebase and cites the real files and line ranges it used. It is off by default. See [Chatbot](/docs/chatbot).
+
+## Do I have to install anything?
+
+No: [DeepDoc Cloud](/docs/cloud) generates a site from a GitHub repository in the browser. To run it yourself, `pip install deepdoc` and follow the [Quickstart](/docs/quickstart).
+
+## How is it different from DeepWiki?
+
+DeepWiki is a hosted service; DeepDoc is software you run, with your choice of model and output you own. See [DeepDoc vs DeepWiki](/docs/compare/deepwiki).

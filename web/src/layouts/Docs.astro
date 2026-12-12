@@ -3,6 +3,7 @@ import "../styles/docs.css";
 import Layout from "./Layout.astro";
 import Header from "../components/Header.astro";
 import { docsSections, docsOrder, docHref, GITHUB } from "../lib/nav";
+import { docsGraph, DEFAULT_IMAGE } from "../lib/seo";
 
 interface Heading { depth: number; slug: string; text: string }
 interface Props {
@@ -11,8 +12,12 @@ interface Props {
   description: string;
   headings: Heading[];
   titles: Record<string, string>;
+  /** ISO date of the last git change to this page, when git history is available. */
+  modified?: string;
+  /** Social card for this page. */
+  image?: string;
 }
-const { id, title, description, headings, titles } = Astro.props;
+const { id, title, description, headings, titles, modified, image = DEFAULT_IMAGE } = Astro.props;
 
 const section = docsSections.find((s) => s.pages.includes(id));
 const index = docsOrder.indexOf(id);
@@ -21,9 +26,16 @@ const next = index >= 0 && index < docsOrder.length - 1 ? docsOrder[index + 1] :
 const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 const current = docHref(id);
 const pageTitle = id === "index" ? "DeepDoc docs" : `${title} · DeepDoc docs`;
+
+const crumbs = [
+  { name: "DeepDoc", path: "/" },
+  { name: "Docs", path: "/docs" },
+  ...(id === "index" ? [] : [{ name: title, path: current }]),
+];
+const schema = [docsGraph({ title: id === "index" ? "DeepDoc documentation" : title, description, path: current, image, modified }, crumbs)];
 ---
 
-<Layout title={pageTitle} description={description}>
+<Layout title={pageTitle} description={description} ogType="article" modified={modified} image={image} imageAlt={`${title}: DeepDoc documentation`} schema={schema}>
   <Header wide />
 
   <div class="docs-bar">

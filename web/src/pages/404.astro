@@ -1,5 +1,10 @@
 ---
-export const prerender = true;
+// NOT prerendered, on purpose. @astrojs/cloudflare writes _routes.json as "send everything to the
+// worker" only while there is no prerendered 404; with one, it switches to an explicit list of
+// the worker's own routes. The hosted app lives at unprefixed paths on cloud.deepdoc.tech
+// (/generate, /api/*, /{owner}/{repo}/) and reaches the worker only through that catch-all, so a
+// prerendered 404 took all of them offline. Do not prerender this page.
+export const prerender = false;
 import Layout from "../layouts/Layout.astro";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";

@@ -83,6 +83,14 @@ function audit(page, html) {
   return { canon, noindex, html };
 }
 
+// The hosted app is served at unprefixed paths on cloud.deepdoc.tech and only reaches the worker
+// through a catch-all include. If _routes.json stops containing "/*" (a prerendered 404 does it)
+// those routes 404 in production while every page here still builds and passes.
+if (!REMOTE && existsSync(join(DIST, "_routes.json"))) {
+  const routes = JSON.parse(readFileSync(join(DIST, "_routes.json"), "utf8"));
+  if (!routes.include?.includes("/*")) bad("_routes.json", `include is ${JSON.stringify(routes.include)}, not "/*": cloud.deepdoc.tech/generate, /api/* and /{owner}/{repo}/ would 404`);
+}
+
 const pages = new Map();
 if (REMOTE) {
   for (const path of ["/", "/docs", "/changelog"]) {

@@ -462,6 +462,9 @@ Everything below is checked by `npm run test:seo` (`scripts/seo-check.mjs`, run 
 - Code fences accept `title="file"`. Search is a client-side scan of the prerendered `/docs/search.json`; the dialog opens on ⌘K or `/`.
 - When CLI behaviour, config keys, providers or hosted limits change, update these pages (see the release checklist).
 
+### `404.astro` is deliberately not prerendered either
+`@astrojs/cloudflare` writes `_routes.json` as `include: ["/*"]` only while the build has no prerendered 404; with one it switches to an explicit list of the worker's own routes. The hosted app lives at *unprefixed* paths on `cloud.deepdoc.tech` (`/generate`, `/api/*`, `/{owner}/{repo}/`) and reaches the worker only through that catch-all, so a prerendered 404 took the whole hosted app offline in production (found 2026-12-12, after the SEO deploy) while every page still built and passed. `npm run test:seo` now fails if `dist/_routes.json` does not include `/*`. Local `wrangler pages dev` reproduces it with `--resolve`/`cloud.localhost`.
+
 ### `index.astro` is deliberately not prerendered
 `/` is also the hosted app's shell on `cloud.deepdoc.tech`. Cloudflare Pages serves a prerendered path as a static asset *before* any Function/middleware runs, so a static `/` would show the marketing page on both domains. Docs and changelog have no such collision and are prerendered. Do not re-prerender `index.astro` without re-deriving this.
 

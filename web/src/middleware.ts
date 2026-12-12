@@ -27,6 +27,13 @@ const SHARED_PATHS = new Set(["/robots.txt"]);
 export const onRequest = defineMiddleware(async (context, next) => {
   const { url } = context;
 
+  // context.rewrite() runs this middleware again for the rewritten "/cloud/..." request. That
+  // inner pass must not classify or set headers: from its point of view every hosted path,
+  // including public generated docs at /{owner}/{repo}/, starts with "/cloud" and would be
+  // marked noindex. The outer pass, which knows the original URL, owns all of it.
+  const locals = context.locals as Record<string, unknown>;
+  if (locals.cloudRewriteInner) return next();
+
   // deepdoc.pages.dev serves the same site as deepdoc.tech. One host should own the index;
   // preview deployments (<hash>.deepdoc.pages.dev) are deliberately left alone.
   if (url.hostname === "deepdoc.pages.dev" && (context.request.method === "GET" || context.request.method === "HEAD")) {
@@ -41,6 +48,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   const onCloud = CLOUD_HOSTS.has(url.hostname);
   const rewrite = onCloud && !url.pathname.startsWith("/cloud") && !SHARED_PATHS.has(url.pathname);
+  if (rewrite) locals.cloudRewriteInner = true;
   const response = rewrite ? await context.rewrite(new URL("/cloud" + url.pathname + url.search, url)) : await next();
 
   // The app shell, auth and API are not documentation and must not be indexed. The same pages

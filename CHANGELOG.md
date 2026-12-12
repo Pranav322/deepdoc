@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
-## Unreleased
+## [0.7.0] - 2026-12-12
 
 ### Scanner coverage
 

@@ -78,7 +78,13 @@ def build_next_from_plan(
     site_dir = repo_root / str(cfg.get("site_dir") or "deepdoc-site")
     site_dir.mkdir(parents=True, exist_ok=True)
 
-    written = _copy_template_files(site_dir)
+    # sitemap.xml and robots.txt exist only when site.url resolves: with it unset, "none of that is
+    # emitted" must hold, and a copy left by an earlier run with a URL is removed.
+    seo_routes = {"app/sitemap.ts", "app/robots.ts"}
+    skip = set() if resolve_site_url(cfg) else seo_routes
+    for rel in skip:
+        (site_dir / rel).unlink(missing_ok=True)
+    written = _copy_template_files(site_dir, skip)
     written |= _copy_brand_assets(site_dir, repo_root, cfg)
     written.add(_write_deepdoc_config(site_dir, cfg, plan, has_openapi, repo_root, output_dir))
     written.add(_write_docs_env(site_dir, output_dir))
@@ -310,9 +316,17 @@ def resolve_site_url(cfg: dict[str, Any]) -> str:
         return ""
     try:
         parsed = urlparse(raw)
-    except ValueError:  # e.g. "https://[broken" raises "Invalid IPv6 URL"
+        parsed.port  # raises ValueError for a non-numeric or out-of-range port
+    except ValueError:  # e.g. "https://[broken" (Invalid IPv6 URL) or "https://a.com:bad"
         parsed = None
-    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.query or parsed.fragment:
+    # "?" and "#" are rejected even when empty ("https://a.com/#"): page URLs are built by
+    # appending to this value, so a stray delimiter would turn every path into a query/fragment.
+    if (
+        parsed is None
+        or parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or any(c in raw for c in "?# \t\n")
+    ):
         _warn(
             f"site.url: {raw!r} is not an absolute http(s) URL without a query or fragment — "
             "skipping canonical URLs, sitemap and robots."
@@ -377,7 +391,7 @@ def resolve_chrome(cfg: dict[str, Any], repo_url: str | None = None) -> dict[str
 # ── template scaffolding ──────────────────────────────────────────────────────
 
 
-def _copy_template_files(site_dir: Path) -> set[Path]:
+def _copy_template_files(site_dir: Path, skip: set[str] = frozenset()) -> set[Path]:
     """Copy next_template/ → configured site_dir, overwriting every template file.
 
     The builder owns 100% of ``next_template/``. Previously files were skipped
@@ -391,6 +405,8 @@ def _copy_template_files(site_dir: Path) -> set[Path]:
     written: set[Path] = set()
     for src in _TEMPLATE_DIR.rglob("*"):
         if src.is_dir():
+            continue
+        if src.relative_to(_TEMPLATE_DIR).as_posix() in skip:
             continue
         dst = site_dir / src.relative_to(_TEMPLATE_DIR)
         dst.parent.mkdir(parents=True, exist_ok=True)

@@ -46,7 +46,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // The app shell, auth and API are not documentation and must not be indexed. The same pages
   // are also reachable on the marketing host under /cloud/..., which is just as unwanted.
   const first = url.pathname.split("/").filter(Boolean)[0];
-  const isApp = onCloud ? url.pathname === "/" || (!!first && APP_SEGMENTS.has(first)) : first === "cloud";
+  // "/cloud/..." is the app on either host (on the cloud host it skips the rewrite above).
+  const isApp = first === "cloud" || (onCloud && (url.pathname === "/" || (!!first && APP_SEGMENTS.has(first))));
 
   // Worker-rendered responses carry no charset in Content-Type by default, and static assets get
   // HSTS from public/_headers, which does not apply to worker responses. Set both here, on the

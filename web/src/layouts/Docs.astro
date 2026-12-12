@@ -29,7 +29,7 @@ const pageTitle = id === "index" ? "DeepDoc docs" : `${title} · DeepDoc docs`;
 
 const crumbs = [
   { name: "DeepDoc", path: "/" },
-  { name: "Docs", path: "/docs" },
+  { name: "Docs", path: "/docs/" },
   ...(id === "index" ? [] : [{ name: title, path: current }]),
 ];
 const schema = [docsGraph({ title: id === "index" ? "DeepDoc documentation" : title, description, path: current, image, modified }, crumbs)];

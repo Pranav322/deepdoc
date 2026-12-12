@@ -11,5 +11,6 @@ export function siteUrl(): string {
 export function pageUrl(slug: string[]): string | undefined {
   const base = siteUrl();
   if (!base) return undefined;
-  return slug.length ? `${base}/${slug.join('/')}/` : `${base}/`;
+  // Encode each segment: a hand-written page called `a#b.md` must not turn into a fragment.
+  return slug.length ? `${base}/${slug.map(encodeURIComponent).join('/')}/` : `${base}/`;
 }

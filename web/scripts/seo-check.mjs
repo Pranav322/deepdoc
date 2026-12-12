@@ -60,10 +60,14 @@ function audit(page, html) {
 
   for (const m of html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
     try {
-      const data = JSON.parse(decode(m[1]));
+      const data = JSON.parse(m[1]); // raw JSON, not HTML: entity-decoding it would corrupt valid strings
       for (const node of [].concat(data["@graph"] ?? data)) {
         if (!node["@type"]) bad(page, "JSON-LD node without @type");
-        if (node["@type"] === "TechArticle" && !(node.headline && node.dateModified && node.author)) bad(page, "TechArticle missing headline/dateModified/author");
+        if (node["@type"] === "TechArticle") {
+          if (!(node.headline && node.author)) bad(page, "TechArticle missing headline/author");
+          // dateModified is deliberately omitted when git history is unavailable (see gitdates.mjs).
+          if (!node.dateModified) soft(page, "TechArticle has no dateModified");
+        }
         if (node["@type"] === "VideoObject" && !(node.name && node.thumbnailUrl && node.uploadDate && node.description)) bad(page, "VideoObject missing required props");
         if (node["@type"] === "BreadcrumbList" && !(node.itemListElement?.length)) bad(page, "empty BreadcrumbList");
       }

@@ -10,7 +10,12 @@ function readable(src: string): string {
   const out: string[] = [];
   for (const line of src.split("\n")) {
     if (/^```/.test(line.trim())) inFence = !inFence;
-    if (!inFence && (/^\s*import\s.+from\s/.test(line) || /^\s*<\/?[A-Z][A-Za-z]*(\s[^>]*)?\/?>\s*$/.test(line))) continue;
+    if (!inFence) {
+      // A tab or accordion is a labelled section: keep the label as a heading before dropping the tag.
+      const label = line.match(/^\s*<(?:Accordion|Tab|Card|Callout)\b[^>]*?\b(?:title|value)="([^"]+)"/);
+      if (label) out.push(`### ${label[1]}`);
+      if (/^\s*import\s.+from\s/.test(line) || /^\s*<\/?[A-Z][A-Za-z]*(\s[^>]*)?\/?>\s*$/.test(line)) continue;
+    }
     out.push(line);
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();

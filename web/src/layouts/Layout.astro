@@ -78,7 +78,7 @@ const ogAlt = imageAlt ?? (image === DEFAULT_IMAGE ? DEFAULT_IMAGE_ALT : title);
     <meta name="twitter:image" content={ogImage} />
     <meta name="twitter:image:alt" content={ogAlt} />
 
-    {schema.map((doc) => <script type="application/ld+json" set:html={JSON.stringify(doc)} is:inline />)}
+    {schema.map((doc) => <script type="application/ld+json" set:html={JSON.stringify(doc).replace(/</g, "\\u003c")} is:inline />)}
 
     <!-- The two faces used above the fold are preloaded; the mono face loads on demand. -->
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/dm-sans-latin-rP2Hp2ywxg089UriCZOIHTWEBlw.woff2" />

@@ -19,6 +19,13 @@ export function lastModified(...repoRelativePaths) {
   let out;
   let gitWorks = true;
   try {
+    // In a shallow clone the boundary commit looks like it touched every file, so its date would
+    // be published as each page's last change. Say nothing instead.
+    const shallow = execFileSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (shallow === "true") {
+      cache.set(key, undefined);
+      return undefined;
+    }
     out = execFileSync("git", ["log", "-1", "--format=%cI", "--", ...repoRelativePaths.map((p) => `:(top)${p}`)], {
       cwd: process.cwd(),
       encoding: "utf8",

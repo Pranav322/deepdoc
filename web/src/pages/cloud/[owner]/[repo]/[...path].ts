@@ -118,6 +118,16 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
     });
   }
 
+  // The site exists but this one path does not (e.g. /sitemap.xml on a site generated before
+  // site.url existed). Answering with the "site unavailable" page and a 200 is a soft 404 to
+  // crawlers, and it is how an index of non-pages gets built. Say 404.
+  if (await env.SITES.head(prefix + "index.html")) {
+    return new Response("Not found", {
+      status: 404,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=60" },
+    });
+  }
+
   const result = await fetchJobStatus(env, jobRow.job_id);
 
   // result.status is `null` (not "queued") whenever the job's status.json
@@ -141,7 +151,7 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
   if (result.status === "failed") {
     return new Response(failedPageHtml(owner, repo, result.error, readTheme(cookies)), {
       status: 200,
-      headers: { "Content-Type": "text/html; charset=utf-8" },
+      headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" },
     });
   }
 
@@ -149,7 +159,7 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
   // gone (or never uploaded). Say so plainly instead of silently falling back
   // to the dashboard.
   return new Response(stalePageHtml(owner, repo, readTheme(cookies)), {
-    status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
+    status: 404,
+    headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex, nofollow" },
   });
 };

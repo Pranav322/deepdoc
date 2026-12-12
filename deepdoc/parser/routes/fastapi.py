@@ -12,6 +12,27 @@ from .python_shared import call_argument, call_name
 _DECORATORS = {"get", "post", "put", "patch", "delete", "head", "options", "api_route", "websocket"}
 
 _ROUTER_NAME = re.compile(r"(?i)(?:^|_)(?:router|routers|api|app)$|router$")
+# Imported-receiver rule (fail closed). A name imported from another module is a
+# proven router only when (a) the module path has no HTTP-client-looking segment
+# and (b) either the name itself says "router" (``api_router``, ``users_router``)
+# or, for the ambiguous bare ``api``/``app``, the module path is plainly a routing
+# module (``routers``, ``routes``, ``api``, ``endpoints``, ``main`` ...). So
+# ``from http_client import api`` and ``from .utils import app`` are rejected.
+_STRONG_ROUTER_NAME = re.compile(r"(?i)(?:^|_)routers?$|router$")
+_ROUTING_SEGMENT = re.compile(
+    r"(?i)^(?:routers?|routes?|routing|api|apis|endpoints?|views|handlers?|controllers?|"
+    r"app|main|web|server|resources|v\d+)$"
+)
+_CLIENT_SEGMENT = re.compile(r"(?i)client|http|request|session|sdk|fetch|mock|test")
+
+
+def _imported_router_ok(module: str | None, names: tuple[str, str]) -> bool:
+    segments = [seg for seg in (module or "").split(".") if seg]
+    if any(_CLIENT_SEGMENT.search(seg) for seg in segments):
+        return False
+    if any(_STRONG_ROUTER_NAME.search(name) for name in names):
+        return True
+    return any(_ROUTING_SEGMENT.match(seg) for seg in segments)
 _FASTAPI_CLASSES = {"FastAPI", "APIRouter"}
 
 
@@ -35,8 +56,10 @@ def _framework_receivers(module: ast.Module) -> tuple[set[str], set[str], set[st
                 bound = alias.asname or alias.name
                 if from_fastapi and alias.name in _FASTAPI_CLASSES:
                     class_names.add(bound)
-                elif not from_fastapi and (
-                    _ROUTER_NAME.search(alias.name) or _ROUTER_NAME.search(bound)
+                elif (
+                    not from_fastapi
+                    and (_ROUTER_NAME.search(alias.name) or _ROUTER_NAME.search(bound))
+                    and _imported_router_ok(node.module, (alias.name, bound))
                 ):
                     imported_names.add(bound)
         elif isinstance(node, ast.Import):

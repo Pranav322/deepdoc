@@ -148,12 +148,11 @@ def _build_clusters_from_llm(
     result: dict, symbols: list[Symbol]
 ) -> list[SymbolCluster]:
     """Convert LLM clustering result into SymbolCluster objects."""
-    # Index symbols by name for line range lookup — keep first occurrence so
-    # duplicate names (overloads, same-name symbols across files) don't clobber each other.
-    sym_by_name: dict[str, Symbol] = {}
+    # Index every symbol by name: duplicate names (overloads, same-named methods
+    # in different classes) each keep their own range.
+    syms_by_name: dict[str, list[Symbol]] = {}
     for s in symbols:
-        if s.name not in sym_by_name:
-            sym_by_name[s.name] = s
+        syms_by_name.setdefault(s.name, []).append(s)
 
     clusters = []
     assigned: set[str] = set()
@@ -164,11 +163,11 @@ def _build_clusters_from_llm(
         valid_symbols = []
 
         for sym_name in cluster_symbols:
-            if sym_name in sym_by_name:
-                s = sym_by_name[sym_name]
-                normalized = s.normalized_range()
-                if normalized:
-                    line_ranges.append(normalized)
+            if sym_name in syms_by_name:
+                for s in syms_by_name[sym_name]:
+                    normalized = s.normalized_range()
+                    if normalized and normalized not in line_ranges:
+                        line_ranges.append(normalized)
                 valid_symbols.append(sym_name)
                 assigned.add(sym_name)
 
@@ -187,9 +186,9 @@ def _build_clusters_from_llm(
     if unassigned:
         line_ranges = [
             normalized
-            for n in unassigned
-            if n in sym_by_name
-            for normalized in [sym_by_name[n].normalized_range()]
+            for n in dict.fromkeys(unassigned)
+            for sym in syms_by_name.get(n, [])
+            for normalized in [sym.normalized_range()]
             if normalized
         ]
         clusters.append(

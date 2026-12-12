@@ -14,9 +14,17 @@ _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _EXPORT_FN = re.compile(
     r"^[ \t]*export\s+(?:async\s+)?function\s+(" + "|".join(_METHODS) + r")\b", re.MULTILINE
 )
+# ``export const GET = <value>``: only a function-ish value is a handler. Literals
+# (``= 1``, ``= "x"``, ``= {}``, ``= [..]``, ``= null``) are not.
 _EXPORT_CONST = re.compile(
-    r"^[ \t]*export\s+(?:const|let|var)\s+(" + "|".join(_METHODS) + r")\b", re.MULTILINE
+    r"^[ \t]*export\s+(?:const|let|var)\s+(" + "|".join(_METHODS) + r")\b"
+    r"(?:\s*:[^=\n]+)?\s*=\s*(?P<value>[^\n]*)",
+    re.MULTILINE,
 )
+_FUNCTION_VALUE = re.compile(
+    r"^(?:async\b|function\b|\(|[A-Za-z_$][\w$]*\s*=>|[A-Za-z_$][\w$.]*\s*\(|[A-Za-z_$][\w$]*\s*;?\s*$)"
+)
+_LITERAL_WORDS = {"null", "undefined", "true", "false", "NaN", "Infinity"}
 _EXPORT_LIST = re.compile(r"^[ \t]*export\s*\{([^}]*)\}", re.MULTILINE)
 _EXPORT_DESTRUCT = re.compile(r"^[ \t]*export\s+const\s*\{([^}]*)\}\s*=", re.MULTILINE)
 
@@ -66,8 +74,15 @@ def detect_nextjs(context: RouteResolverContext) -> list[APIEndpoint]:
     def add(method: str, offset: int) -> None:
         found.setdefault(method, line_number_for_offset(content, offset))
 
-    for pattern in (_EXPORT_FN, _EXPORT_CONST):
-        for match in pattern.finditer(content):
+    for match in _EXPORT_FN.finditer(content):
+        add(match.group(1), match.start())
+    for match in _EXPORT_CONST.finditer(content):
+        value = match.group("value").strip()
+        if value in _LITERAL_WORDS or value.rstrip(";") in _LITERAL_WORDS:
+            continue
+        if not value:  # initializer starts on the next line (e.g. wrapped call/arrow)
+            add(match.group(1), match.start())
+        elif _FUNCTION_VALUE.match(value):
             add(match.group(1), match.start())
     for match in _EXPORT_LIST.finditer(content):
         for part in match.group(1).split(","):

@@ -16,6 +16,7 @@ The automated release workflow reads the section that matches the version in
 - Added Next.js App Router `route.*` detection and camelCase `:param` route publication.
 - Go, Laravel and NestJS detectors ignore commented-out code; added Go ServeMux renamed receivers and 1.22 method patterns, chi callback-scoped prefixes, Laravel `match`/`resource`/`apiResource` handling and per-class NestJS controller prefixes.
 - Vue routes come from executable script blocks only; Vue normal and setup scripts both contribute symbols; Drizzle schemas are detected; Markdown ORM examples are no longer models; SQS consumers are detected from source-backed boto3/`sqs-consumer` use; Java inline-bodied methods now produce call edges.
+- Review fixes: Next.js ignores non-function `export const GET = 1`, FastAPI no longer trusts router-like names imported from client/unrelated modules, Spring handles escaped quotes, `RequestMethod . GET` and skips `*` wildcard prefixes, Django `include(arg=...)` resolves, Python symbols use UTF-8 byte offsets, and clustering keeps every range of same-named symbols.
 - Known gaps: NestJS `@Cron`, `@aws-sdk/client-sqs` consumers, Next.js Pages Router.
 
 

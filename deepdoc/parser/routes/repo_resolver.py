@@ -1419,7 +1419,11 @@ def _extract_django_include_info(
         or call_name(handler_node.func) != "include"
     ):
         return {"kind": "none"}
-    include_arg = call_argument(handler_node, "module", 0)
+    # Django's signature is ``include(arg, namespace=None)``; ``module=`` is kept
+    # for older call styles.
+    include_arg = call_argument(handler_node, "arg", 0) or call_argument(
+        handler_node, "module"
+    )
     if isinstance(include_arg, ast.List):
         return {"kind": "inline", "nodes": list(include_arg.elts)}
     if isinstance(include_arg, ast.Tuple):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import re
 from itertools import product
 
 from ..java_parser import parse_java_tree
@@ -24,6 +24,44 @@ _NAMES = _CONTROLLERS | _MAPPINGS | _METHODS | {_WEB + "RequestMethod"}
 
 def _text(node) -> str:
     return node.text.decode() if node is not None else ""
+
+
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "s": " ",
+            '"': '"', "'": "'", "\\": "\\", "0": "\0"}
+
+
+def _java_string(literal: str) -> str | None:
+    """Decode a Java string literal (incl. ``\\'``, unlike JSON); None if malformed."""
+    if len(literal) < 2 or literal[0] != '"' or literal[-1] != '"':
+        return None
+    body, out, i = literal[1:-1], [], 0
+    while i < len(body):
+        char = body[i]
+        if char != "\\":
+            out.append(char)
+            i += 1
+            continue
+        i += 1
+        if i >= len(body):
+            return None
+        esc = body[i]
+        if esc == "u":
+            match = re.match(r"u+([0-9a-fA-F]{4})", body[i:])
+            if not match:
+                return None
+            out.append(chr(int(match.group(1), 16)))
+            i += match.end()
+        elif esc in _ESCAPES:
+            out.append(_ESCAPES[esc])
+            i += 1
+        else:
+            return None
+    return "".join(out)
+
+
+def _compact(text: str) -> str:
+    """Names may be written ``RequestMethod . GET``; drop whitespace around dots."""
+    return re.sub(r"\s+", "", text)
 
 
 def _imports(root) -> dict[str, str]:
@@ -67,7 +105,7 @@ def _annotations(decl, imports):
     if modifiers is not None:
         for ann in modifiers.named_children:
             if ann.type in {"annotation", "marker_annotation"}:
-                yield _resolve(_text(ann.child_by_field_name("name")), imports), ann
+                yield _resolve(_compact(_text(ann.child_by_field_name("name"))), imports), ann
 
 
 def _values(node):
@@ -96,17 +134,23 @@ def _mapping(name, annotation, imports):
             for literal in values:
                 if literal.type != "string_literal":
                     continue
-                try:
-                    path = json.loads(_text(literal))
-                except ValueError:
+                path = _java_string(_text(literal))
+                if path is None:
                     continue
-                if path.isprintable() and "${" not in path and "#{" not in path:
+                # Ant-style wildcards are patterns, not literal routes: skip them
+                # rather than emit ``/api/*/items``.
+                if (
+                    path.isprintable()
+                    and "${" not in path
+                    and "#{" not in path
+                    and "*" not in path
+                ):
                     paths.append(path)
             if not values:
                 paths = [""]
         elif key == "method":
             for verb in _values(value):
-                qualified = _resolve(_text(verb), imports)
+                qualified = _resolve(_compact(_text(verb)), imports)
                 if qualified not in _METHODS:
                     return [], []
                 methods.append(qualified.rsplit(".", 1)[-1])

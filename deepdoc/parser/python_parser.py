@@ -29,7 +29,8 @@ def parse_python(path: Path, content: str, language: str) -> ParsedFile:
     if _TS_AVAILABLE:
         parser = Parser(PY_LANGUAGE)
         tree = parser.parse(bytes(content, "utf8"))
-        lines = content.splitlines()
+        # Rows must match tree-sitter's (\n, \r\n, \r only; not \f, \u2028...).
+        lines = re.split(r"\r\n|\r|\n", content)
 
         _walk(tree.root_node, lines, symbols, imports)
     else:
@@ -330,17 +331,25 @@ def _body_preview(node, lines: list[str], max_lines: int = 5) -> str:
     return "\n".join(lines[start:end])
 
 
+def _slice_bytes(line: str, start: int | None, end: int | None) -> str:
+    """Slice ``line`` by UTF-8 byte columns (tree-sitter columns are bytes)."""
+    if start is None and end is None:
+        return line
+    raw = line.encode("utf8")
+    return raw[start:end].decode("utf8", errors="replace")
+
+
 def _node_text(node, lines: list[str]) -> str:
     start_row, start_col = node.start_point
     end_row, end_col = node.end_point
     if start_row == end_row:
-        return lines[start_row][start_col:end_col] if start_row < len(lines) else ""
-    result = [lines[start_row][start_col:]] if start_row < len(lines) else []
+        return _slice_bytes(lines[start_row], start_col, end_col) if start_row < len(lines) else ""
+    result = [_slice_bytes(lines[start_row], start_col, None)] if start_row < len(lines) else []
     for row in range(start_row + 1, end_row):
         if row < len(lines):
             result.append(lines[row])
     if end_row < len(lines):
-        result.append(lines[end_row][:end_col])
+        result.append(_slice_bytes(lines[end_row], None, end_col))
     return "\n".join(result)
 
 

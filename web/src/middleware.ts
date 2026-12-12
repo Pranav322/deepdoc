@@ -31,7 +31,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // inner pass must not classify or set headers: from its point of view every hosted path,
   // including public generated docs at /{owner}/{repo}/, starts with "/cloud" and would be
   // marked noindex. The outer pass, which knows the original URL, owns all of it.
-  const locals = context.locals as Record<string, unknown>;
+  const locals = context.locals as unknown as Record<string, unknown>;
   if (locals.cloudRewriteInner) return next();
 
   // deepdoc.pages.dev serves the same site as deepdoc.tech. One host should own the index;

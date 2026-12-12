@@ -15,10 +15,14 @@ from .common import (
 from .js_shared import (
     JS_ROUTE_CALL,
     JS_ROUTE_CHAIN,
+    extract_express_receivers,
     extract_js_handler_details,
     extract_js_mounts,
     resolve_js_prefixes,
 )
+
+_JS_TRIVIA = re.compile(r"\s+|//[^\r\n]*|/\*.*?\*/", re.DOTALL)
+_CHAIN_METHOD = re.compile(r"\.\s*(get|post|put|patch|delete|all|options|head)\s*\(", re.I)
 
 
 def detect_express(context: RouteResolverContext) -> list[APIEndpoint]:
@@ -28,12 +32,13 @@ def detect_express(context: RouteResolverContext) -> list[APIEndpoint]:
         return []
 
     mounts = extract_js_mounts(content)
+    receivers = extract_express_receivers(content) | set(mounts)
     endpoints: list[APIEndpoint] = []
     seen: set[str] = set()
 
     for match in JS_ROUTE_CALL.finditer(content):
         obj, method = match.group(1), match.group(2).upper()
-        if obj.lower() == "fastify":
+        if obj not in receivers or obj.lower() == "fastify":
             continue
         call_text = extract_balanced_segment(content, match.end() - 1)
         if not call_text:
@@ -69,6 +74,8 @@ def detect_express(context: RouteResolverContext) -> list[APIEndpoint]:
 
     for match in JS_ROUTE_CHAIN.finditer(content):
         obj = match.group(1)
+        if obj not in receivers:
+            continue
         call_text = extract_balanced_segment(content, match.end() - 1)
         if not call_text:
             continue
@@ -79,18 +86,18 @@ def detect_express(context: RouteResolverContext) -> list[APIEndpoint]:
         if base_path is None:
             continue
         line_num = line_number_for_offset(content, match.start())
-        tail = content[
-            match.end() - 1 + len(call_text) : match.end() - 1 + len(call_text) + 800
-        ]
-        for chain_match in re.finditer(
-            r"""\.\s*(get|post|put|patch|delete|all|options|head)\s*\(""",
-            tail,
-            re.IGNORECASE,
-        ):
+        cursor = match.end() - 1 + len(call_text)
+        while True:
+            while trivia := _JS_TRIVIA.match(content, cursor):
+                cursor = trivia.end()
+            chain_match = _CHAIN_METHOD.match(content, cursor)
+            if not chain_match:
+                break
             method = chain_match.group(1).upper()
-            chain_call = extract_balanced_segment(tail, chain_match.end() - 1)
+            chain_call = extract_balanced_segment(content, chain_match.end() - 1)
             if not chain_call:
-                continue
+                break
+            cursor = chain_match.end() - 1 + len(chain_call)
             details = extract_js_handler_details(
                 split_top_level_args(chain_call[1:-1])
             )

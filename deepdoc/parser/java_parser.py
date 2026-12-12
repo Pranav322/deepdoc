@@ -4,7 +4,7 @@ Extracts: classes, methods, constructors, interfaces, enums, annotations,
 imports — with Javadoc comments, body previews, visibility modifiers, and
 annotation recording (Spring, JAX-RS, etc.).
 
-Route detection for Spring MVC / JAX-RS comes later.
+Spring controller route detection uses the same Java grammar in routes/spring.py.
 """
 
 from __future__ import annotations
@@ -28,9 +28,8 @@ def parse_java(path: Path, content: str, language: str) -> ParsedFile:
     symbols: list[Symbol] = []
     imports: list[str] = []
 
-    if _TS_AVAILABLE:
-        parser = Parser(JAVA_LANGUAGE)
-        tree = parser.parse(bytes(content, "utf8"))
+    tree = parse_java_tree(content)
+    if tree is not None:
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports)
     else:
@@ -45,6 +44,10 @@ def parse_java(path: Path, content: str, language: str) -> ParsedFile:
     )
 
 
+def parse_java_tree(content: str):
+    return Parser(JAVA_LANGUAGE).parse(content.encode("utf-8")) if _TS_AVAILABLE else None
+
+
 # ---------------------------------------------------------------------------
 # Tree-sitter walk
 # ---------------------------------------------------------------------------
@@ -54,7 +57,7 @@ def _walk(node, lines: list[str], symbols: list[Symbol], imports: list[str]) -> 
     t = node.type
 
     if t == "import_declaration":
-        imports.append(_node_text(node, lines)[:200])
+        imports.append(_node_text(node)[:200])
         return
 
     if t == "class_declaration":
@@ -80,14 +83,14 @@ def _walk(node, lines: list[str], symbols: list[Symbol], imports: list[str]) -> 
 
 
 def _add_class(node, lines: list[str], symbols: list[Symbol]) -> None:
-    name = _named_child_text(node, "identifier", lines)
+    name = _named_child_text(node, "identifier")
     if not name:
         return
     attrs = _gather_annotations(node)
     vis = _visibility(node)
     doc = _gather_javadoc(node, lines)
-    sig = _node_text(node, lines)[:300]
-    fields = _extract_class_fields(node, lines)
+    sig = _node_text(node)[:300]
+    fields = _extract_class_fields(node)
     symbols.append(Symbol(
         name=name, kind="class", signature=sig, docstring=doc,
         fields=fields, start_line=node.start_point[0] + 1,
@@ -101,21 +104,21 @@ def _add_class(node, lines: list[str], symbols: list[Symbol]) -> None:
 
 
 def _add_interface(node, lines: list[str], symbols: list[Symbol]) -> None:
-    name = _named_child_text(node, "identifier", lines)
+    name = _named_child_text(node, "identifier")
     if not name:
         return
     attrs = _gather_annotations(node)
     vis = _visibility(node)
     doc = _gather_javadoc(node, lines)
-    sig = _node_text(node, lines)[:300]
+    sig = _node_text(node)[:300]
     # Extract method signatures from interface body
     method_sigs = []
     body = _find_class_body(node)
     if body:
         for child in body.children:
             if child.type in ("method_declaration",):
-                mname = _named_child_text(child, "identifier", lines) or "?"
-                msig = _node_text(child, lines)[:200]
+                mname = _named_child_text(child, "identifier") or "?"
+                msig = _node_text(child)[:200]
                 method_sigs.append(f"{mname}{msig.split(mname)[-1] if mname in msig else ''}"[:120])
     symbols.append(Symbol(
         name=name, kind="interface", signature=sig, docstring=doc,
@@ -126,19 +129,19 @@ def _add_interface(node, lines: list[str], symbols: list[Symbol]) -> None:
 
 
 def _add_enum(node, lines: list[str], symbols: list[Symbol]) -> None:
-    name = _named_child_text(node, "identifier", lines)
+    name = _named_child_text(node, "identifier")
     if not name:
         return
     attrs = _gather_annotations(node)
     vis = _visibility(node)
     doc = _gather_javadoc(node, lines)
-    sig = _node_text(node, lines)[:300]
+    sig = _node_text(node)[:300]
     constants = []
     body = _find_enum_body(node)
     if body:
         for child in body.children:
             if child.type == "enum_constant":
-                cname = _named_child_text(child, "identifier", lines)
+                cname = _named_child_text(child, "identifier")
                 if cname:
                     constants.append(cname)
     symbols.append(Symbol(
@@ -153,13 +156,13 @@ def _extract_members(body_node, class_annotations: list[str], lines: list[str], 
     """Extract methods and constructors from a class/interface body."""
     for child in body_node.children:
         if child.type == "method_declaration":
-            name = _named_child_text(child, "identifier", lines)
+            name = _named_child_text(child, "identifier")
             if not name:
                 continue
             attrs = _gather_annotations(child)
             vis = _visibility(child)
             doc = _gather_javadoc(child, lines)
-            sig = _node_text(child, lines)[:300]
+            sig = _node_text(child)[:300]
             body_txt = _node_body_preview(child, lines, 8)
             symbols.append(Symbol(
                 name=name, kind="method", signature=sig, docstring=doc,
@@ -168,14 +171,14 @@ def _extract_members(body_node, class_annotations: list[str], lines: list[str], 
                 visibility=vis, is_exported=(vis == "public"),
             ))
         elif child.type == "constructor_declaration":
-            name = _named_child_text(child, "identifier", lines)
+            name = _named_child_text(child, "identifier")
             if not name:
-                name = _node_text(child, lines).split("(")[0].strip().split()[-1] if child.children else ""
+                name = _node_text(child).split("(")[0].strip().split()[-1] if child.children else ""
             if not name:
                 continue
             attrs = _gather_annotations(child)
             vis = _visibility(child)
-            sig = _node_text(child, lines)[:300]
+            sig = _node_text(child)[:300]
             symbols.append(Symbol(
                 name=name, kind="method", signature=sig,
                 start_line=child.start_point[0] + 1, end_line=child.end_point[0] + 1,
@@ -188,7 +191,7 @@ def _extract_members(body_node, class_annotations: list[str], lines: list[str], 
 # ---------------------------------------------------------------------------
 
 
-def _extract_class_fields(node, lines: list[str]) -> list[str]:
+def _extract_class_fields(node) -> list[str]:
     body = _find_class_body(node)
     if not body:
         return []
@@ -198,7 +201,7 @@ def _extract_class_fields(node, lines: list[str]) -> list[str]:
             decls = _find_child_by_type(child, "variable_declarator")
             if decls:
                 for d in decls:
-                    name = _named_child_text(d, "identifier", lines)
+                    name = _named_child_text(d, "identifier")
                     if name:
                         fields.append(name)
     return fields
@@ -209,16 +212,9 @@ def _extract_class_fields(node, lines: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _node_text_raw(node) -> str:
+def _node_text(node) -> str:
     """Get raw text from any tree-sitter node."""
     return node.text.decode("utf-8") if hasattr(node, "text") else ""
-
-
-def _node_text(node, lines: list[str]) -> str:
-    ls, le = node.start_point[0], node.end_point[0]
-    if ls == le:
-        return lines[ls][node.start_point[1]:node.end_point[1]] if ls < len(lines) else ""
-    return "\n".join(lines[ls:le + 1])
 
 
 def _node_body_preview(node, lines: list[str], limit: int = 8) -> str:
@@ -231,10 +227,10 @@ def _node_body_preview(node, lines: list[str], limit: int = 8) -> str:
     return "\n".join(lines[start:end + 1])
 
 
-def _named_child_text(node, child_type: str, lines: list[str]) -> str:
+def _named_child_text(node, child_type: str) -> str:
     for child in node.children:
         if child.type == child_type:
-            return _node_text(child, lines)
+            return _node_text(child)
     return ""
 
 
@@ -261,7 +257,7 @@ def _visibility(node) -> str:
         if child.type == "modifiers":
             for mc in child.children:
                 if mc.type in ("public", "private", "protected"):
-                    return _node_text_raw(mc)
+                    return _node_text(mc)
     return "package"
 
 
@@ -272,7 +268,7 @@ def _gather_annotations(node) -> list[str]:
         if child.type == "modifiers":
             for mc in child.children:
                 if mc.type in ("marker_annotation", "annotation"):
-                    text = _node_text_raw(mc)[:120]
+                    text = _node_text(mc)[:120]
                     if text.startswith("@"):
                         annotations.append(text.strip())
     return annotations

@@ -636,7 +636,7 @@ class PipelineV2:
     # Phase 1 helpers
     # ──────────────────────────────────────────────────────────────────────
 
-    _SUPPORTED_LANGUAGES = ("python", "javascript", "typescript", "go", "php", "vue")
+
 
     def _guard_supported_source_files(self, scan: RepoScan) -> None:
         """Fail clearly if the scan found no documentable source file."""
@@ -644,7 +644,8 @@ class PipelineV2:
         if parsed is not None and parsed:
             return
         contents = getattr(scan, "file_contents", None) or {}
-        supported = ", ".join(self._SUPPORTED_LANGUAGES)
+        from .language_support import get_language_support_registry
+        supported = ", ".join(sorted({entry.language for entry in get_language_support_registry().values() if entry.is_supported}))
         total = getattr(scan, "total_files", 0)
         unsup = sorted(getattr(scan, "unsupported_extensions", {}) or {})
         if total == 0:

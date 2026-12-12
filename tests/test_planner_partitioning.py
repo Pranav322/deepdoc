@@ -408,13 +408,17 @@ def test_make_sub_scan_drops_call_graph_and_recomputes_languages() -> None:
             "services/orders/app.py": "s",
             "services/payments/app.py": "s",
             "services/payments/worker.go": "s",
+            "services/payments/Catalog.java": "s",
+            "services/payments/client.rs": "s",
         },
         file_services={
             "services/orders/app.py": "orders",
             "services/payments/app.py": "payments",
             "services/payments/worker.go": "payments",
+            "services/payments/Catalog.java": "payments",
+            "services/payments/client.rs": "payments",
         },
-        languages={"python": 2, "go": 1},
+        languages={"python": 2, "go": 1, "java": 1, "rust": 1},
         call_graph=CallGraph(),
     )
 
@@ -425,10 +429,10 @@ def test_make_sub_scan_drops_call_graph_and_recomputes_languages() -> None:
     assert orders_sub.call_graph is None
     assert payments_sub.call_graph is None
     assert orders_sub.languages == {"python": 1}
-    assert payments_sub.languages == {"python": 1, "go": 1}
+    assert payments_sub.languages == {"python": 1, "go": 1, "java": 1, "rust": 1}
     # The global scan itself is untouched.
     assert scan.call_graph is not None
-    assert scan.languages == {"python": 2, "go": 1}
+    assert scan.languages == {"python": 2, "go": 1, "java": 1, "rust": 1}
 
 
 def test_unit_likely_fits_budget_true_for_small_unit_false_for_huge_unit() -> None:

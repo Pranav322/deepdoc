@@ -51,3 +51,22 @@ def test_distinct_routes_are_not_merged() -> None:
     result = dedupe_endpoints(endpoints)
 
     assert {ep.path for ep in result} == {"/users", "/orders"}
+
+
+def test_winning_detector_keeps_each_mount_and_owns_duplicate_claims() -> None:
+    endpoints = [
+        _endpoint(path="/users", framework="nestjs"),
+        _endpoint(path="/v1/users", framework="django"),
+        _endpoint(path="/users", framework="django"),
+        _endpoint(path="/v1/users", framework="django"),
+    ]
+    for claims in (endpoints, list(reversed(endpoints))):
+        result = dedupe_endpoints(claims)
+        assert sorted((ep.framework, ep.path) for ep in result) == [
+            ("django", "/users"), ("django", "/v1/users")
+        ]
+
+
+def test_identical_paths_on_same_line_in_separate_files_retain_ownership() -> None:
+    endpoints = [_endpoint(route_file=f"{service}/app.py") for service in ("a", "b")]
+    assert dedupe_endpoints(endpoints) == endpoints

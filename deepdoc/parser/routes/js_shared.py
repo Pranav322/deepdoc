@@ -250,3 +250,135 @@ def _extract_identifier_list(value: str) -> list[str]:
         if name not in identifiers:
             identifiers.append(name)
     return identifiers
+
+
+# --- receiver proof -------------------------------------------------------
+# A ``.get('/x')`` call is only a route registration when its receiver is known
+# to be a server/router object. Axios/fetch wrappers share the method names.
+
+_CONVENTIONAL_RECEIVERS = {"app", "router", "server", "api", "routes", "route", "instance", "fastify"}
+_DECLARATION = re.compile(
+    r"""\b(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=([^\n]*)""",
+)
+_CLIENT_VALUE = re.compile(
+    r"""axios|\bky\b|\bgot\b|superagent|supertest|\brequest\b|fetch|\bhttps?\b|client|\.create\(""",
+    re.IGNORECASE,
+)
+_IMPORT_DEFAULT = re.compile(
+    r"""\bimport\s+(?:type\s+)?(\w+)\s*(?:,\s*\{([^}]*)\})?\s*from\s*['"]([^'"]+)['"]"""
+)
+_IMPORT_STAR = re.compile(r"""\bimport\s+\*\s+as\s+(\w+)\s+from\s*['"]([^'"]+)['"]""")
+_IMPORT_NAMED = re.compile(r"""\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]""")
+_REQUIRE_DEFAULT = re.compile(
+    r"""\b(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)"""
+)
+_REQUIRE_DESTRUCT = re.compile(
+    r"""\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)"""
+)
+
+_EXPRESS_MODULES = {"express", "koa-router", "@koa/router", "hono", "@hono/node-server"}
+_EXPRESS_CLASSES = {"Router", "Hono", "express"}
+_FASTIFY_MODULES = {"fastify"}
+
+
+def _named_bindings(spec: str, wanted: set[str]) -> set[str]:
+    names: set[str] = set()
+    for part in spec.split(","):
+        pieces = re.split(r"\s+as\s+|\s*:\s*", part.strip())
+        original = pieces[0].strip()
+        bound = (pieces[-1] if len(pieces) > 1 else original).strip()
+        if original in wanted and bound:
+            names.add(bound)
+    return names
+
+
+def _module_aliases(content: str, modules: set[str], wanted: set[str]) -> tuple[set[str], set[str]]:
+    """Return (names bound to the module itself, names bound to its ``wanted`` exports)."""
+    module_names: set[str] = set()
+    export_names: set[str] = set()
+    for match in _IMPORT_DEFAULT.finditer(content):
+        if match.group(3) in modules:
+            module_names.add(match.group(1))
+            if match.group(2):
+                export_names |= _named_bindings(match.group(2), wanted)
+    for match in _IMPORT_STAR.finditer(content):
+        if match.group(2) in modules:
+            module_names.add(match.group(1))
+    for match in _IMPORT_NAMED.finditer(content):
+        if match.group(2) in modules:
+            export_names |= _named_bindings(match.group(1), wanted)
+    for match in _REQUIRE_DEFAULT.finditer(content):
+        if match.group(2) in modules:
+            module_names.add(match.group(1))
+    for match in _REQUIRE_DESTRUCT.finditer(content):
+        if match.group(2) in modules:
+            export_names |= _named_bindings(match.group(1), wanted)
+    return module_names, export_names
+
+
+def _constructed_receivers(content: str, callee: str) -> set[str]:
+    pattern = re.compile(
+        r"""\b(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=\s*(?:await\s+)?(?:new\s+)?"""
+        + callee
+        + r"""\s*(?:<[^>()]*>)?\s*\("""
+    )
+    return {m.group(1) for m in pattern.finditer(content)}
+
+
+def _receivers(
+    content: str,
+    modules: set[str],
+    classes: set[str],
+    default_names: set[str],
+    members: tuple[str, ...],
+) -> set[str]:
+    module_names, class_names = _module_aliases(content, modules, classes)
+    module_names |= default_names
+    callees = [re.escape(name) for name in sorted(class_names)]
+    for module_name in sorted(module_names):
+        callees.append(re.escape(module_name))
+        callees.extend(rf"{re.escape(module_name)}\s*\.\s*{member}" for member in members)
+        # ``require('express')()`` style immediate calls.
+    found: set[str] = set()
+    if callees:
+        found |= _constructed_receivers(content, "(?:" + "|".join(callees) + ")")
+    for module in modules:
+        immediate = rf"""require\(\s*['"]{re.escape(module)}['"]\s*\)"""
+        found |= _constructed_receivers(content, immediate)
+        for member in members:
+            found |= _constructed_receivers(content, immediate + rf"\s*\.\s*{member}")
+    return found
+
+
+def _undeclared_conventional(content: str, names: set[str], proven: set[str]) -> set[str]:
+    """Conventional receiver names the file does not bind to an HTTP client.
+
+    Plugin/route-registration functions receive the server as a parameter, so the
+    name has no constructor in the file. A name imported from elsewhere, or
+    assigned an HTTP-client-looking value (``const api = axios.create()``), is
+    rejected unless a constructor proved it.
+    """
+    declared: set[str] = set()
+    for match in _DECLARATION.finditer(content):
+        if _CLIENT_VALUE.search(match.group(2)):
+            declared.add(match.group(1))
+    for match in _IMPORT_DEFAULT.finditer(content):
+        declared.add(match.group(1))
+    for match in _IMPORT_STAR.finditer(content):
+        declared.add(match.group(1))
+    for match in _REQUIRE_DEFAULT.finditer(content):
+        declared.add(match.group(1))
+    return {n for n in names if n not in declared or n in proven}
+
+
+def extract_express_receivers(content: str) -> set[str]:
+    """Names proven (or conventionally assumed) to be Express/Koa/Hono routers."""
+    proven = _receivers(content, _EXPRESS_MODULES, _EXPRESS_CLASSES, {"express"}, ("Router",))
+    # Plain ``Router()`` / ``new Router()`` from an imported express-style module.
+    return proven | _undeclared_conventional(content, _CONVENTIONAL_RECEIVERS, proven)
+
+
+def extract_fastify_receivers(content: str) -> set[str]:
+    """Names proven (or conventionally assumed) to be Fastify instances."""
+    proven = _receivers(content, _FASTIFY_MODULES, {"fastify", "Fastify"}, {"Fastify", "fastify"}, ())
+    return proven | _undeclared_conventional(content, _CONVENTIONAL_RECEIVERS, proven)

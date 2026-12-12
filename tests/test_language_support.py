@@ -62,7 +62,7 @@ class TestRegistryCorrectness:
     def test_correct_language_count(self):
         reg = get_language_support_registry()
         unique_langs = {entry.language for entry in reg.values()}
-        assert len(unique_langs) == 8  # python, javascript, typescript, go, php, vue, java, rust
+        assert unique_langs == {"python", "javascript", "typescript", "go", "php", "vue", "java", "rust", "csharp"}
 
 
 # ---------------------------------------------------------------------------
@@ -83,16 +83,16 @@ class TestRouteDetectorAttachment:
     def test_javascript_has_detectors(self):
         reg = get_language_support_registry()
         js_entry = reg[".js"]
-        assert len(js_entry.route_detectors) == 3
+        assert len(js_entry.route_detectors) == 4
         names = {d.name for d in js_entry.route_detectors}
-        assert names == {"express", "fastify", "nestjs"}
+        assert names == {"express", "fastify", "nestjs", "nextjs"}
 
     def test_typescript_has_detectors(self):
         reg = get_language_support_registry()
         ts_entry = reg[".ts"]
-        assert len(ts_entry.route_detectors) == 3
+        assert len(ts_entry.route_detectors) == 4
         names = {d.name for d in ts_entry.route_detectors}
-        assert names == {"express", "fastify", "nestjs"}
+        assert names == {"express", "fastify", "nestjs", "nextjs"}
 
     def test_go_has_detector(self):
         reg = get_language_support_registry()
@@ -213,9 +213,17 @@ class TestJavaRustSupport:
         assert reg[".java"].parser_fn is parse_java
         assert reg[".rs"].parser_fn is parse_rust
 
-    def test_java_and_rust_have_no_route_detectors(self):
+    def test_java_symbol_names_with_utf8_source(self):
+        from deepdoc.parser.registry import parse_file
+
+        parsed = parse_file(Path("Users.java"), '/* café */ class Users { String résumé() { return "文"; } }')
+        assert [symbol.name for symbol in parsed.symbols] == ["Users", "résumé"]
+
+    def test_java_has_spring_route_detector(self):
+        assert [d.name for d in get_language_support(".java").route_detectors] == ["spring"]
+
+    def test_rust_has_no_route_detectors(self):
         reg = get_language_support_registry()
-        assert reg[".java"].route_detectors == ()
         assert reg[".rs"].route_detectors == ()
 
     def test_java_not_in_unsupported_languages(self):
@@ -233,6 +241,15 @@ class TestJavaRustSupport:
         scan = scan_repo(d, {})
         assert "java" in scan.languages
         assert scan.languages["java"] == 4
+        assert "spring" in scan.frameworks_detected
+        assert {
+            (ep["method"], ep["path"], ep["handler"], ep["handler_file"])
+            for ep in scan.published_api_endpoints
+        } == {
+            ("GET", "/api/users", "listUsers", "src/UserController.java"),
+            ("GET", "/api/users/{id}", "getUser", "src/UserController.java"),
+            ("POST", "/api/users", "createUser", "src/UserController.java"),
+        }
 
     def test_scan_rust_fixture(self):
         from deepdoc.planner import scan_repo

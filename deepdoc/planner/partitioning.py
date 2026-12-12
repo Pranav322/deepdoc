@@ -12,6 +12,7 @@ import posixpath
 import re
 from typing import Any
 
+from ..language_support import get_language_support
 from ..llm import ModelCapabilityError
 from ..source_metadata import classify_source_kind
 from ..v2_models import RepoScan, endpoint_owned_files
@@ -26,23 +27,6 @@ CORE_SLUG = "core"
 # "fits") without duplicating the full prompt-rendering closures from
 # engine.py, which need classify/propose output this check runs before.
 _TEMPLATE_OVERHEAD_TOKENS = 900
-
-# Small, stable extension→language map for recomputing a sub-scan's own
-# `languages` counts. Intentionally duplicated from `scan_repo`'s inline map
-# rather than importing it (that map is a local variable, not exported) —
-# both are small and rarely change.
-_EXT_TO_LANG = {
-    ".py": "python",
-    ".js": "javascript",
-    ".jsx": "javascript",
-    ".ts": "typescript",
-    ".tsx": "typescript",
-    ".go": "go",
-    ".php": "php",
-    ".mjs": "javascript",
-    ".cjs": "javascript",
-    ".vue": "vue",
-}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -192,9 +176,9 @@ def _languages_for_files(files: set[str]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for path in files:
         _, ext = posixpath.splitext(path)
-        lang = _EXT_TO_LANG.get(ext.lower())
-        if lang:
-            counts[lang] = counts.get(lang, 0) + 1
+        support = get_language_support(ext)
+        if support and support.is_supported:
+            counts[support.language] = counts.get(support.language, 0) + 1
     return counts
 
 

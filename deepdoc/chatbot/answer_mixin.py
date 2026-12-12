@@ -6,11 +6,13 @@ from pathlib import Path
 import re
 from typing import Any, Callable
 
+from ..parser.registry import language_for_extension
 from ..source_metadata import classify_source_kind
 from .constants import (
     CODE_WORKSPACE_CONFIG_NAMES,
     CODE_WORKSPACE_CONFIG_SUFFIXES,
     CODE_WORKSPACE_SUFFIXES,
+    REFERENCE_PATH_PATTERN,
 )
 from .types import (
     EvidenceItem,
@@ -789,7 +791,7 @@ class AnswerMixin:
         references: list[dict[str, Any]] = []
         seen: set[tuple[str, int, int]] = set()
         pattern = re.compile(
-            r"(?<![\w/.-])([A-Za-z0-9_./-]+\.(?:py|js|jsx|ts|tsx|go|php|java|rb|rs|vue|svelte|html|css|scss|sass|json|toml|ya?ml|ini|cfg|md|mdx|txt|csv))(?:(?:[:#L](\d+)(?:[-:](\d+))?)|(?![:#L]\d))(?![\w/-])",
+            REFERENCE_PATH_PATTERN + r"(?:(?:[:#L](\d+)(?:[-:](\d+))?)|(?![:#L]\d))(?![\w/-])",
             re.IGNORECASE,
         )
         for text in texts:
@@ -856,14 +858,7 @@ class AnswerMixin:
     @staticmethod
     def _language_for_path(path: str) -> str:
         suffix = Path(path).suffix.lower()
-        return {
-            ".py": "python", ".js": "javascript", ".jsx": "javascript",
-            ".ts": "typescript", ".tsx": "typescript", ".go": "go",
-            ".php": "php", ".java": "java", ".rb": "ruby", ".rs": "rust",
-            ".vue": "vue", ".svelte": "svelte", ".html": "html",
-            ".css": "css", ".scss": "scss", ".sass": "sass",
-            ".json": "json", ".toml": "toml", ".yaml": "yaml", ".yml": "yaml",
-        }.get(suffix, suffix.lstrip("."))
+        return language_for_extension(suffix) or {".rb": "ruby", ".yml": "yaml"}.get(suffix, suffix.lstrip("."))
 
     def _merge_validation_diagnostics(
         self,
@@ -934,7 +929,7 @@ class AnswerMixin:
     @staticmethod
     def _answer_file_references(answer: str) -> set[str]:
         pattern = re.compile(
-            r"(?<![\w/.-])([A-Za-z0-9_./-]+\.(?:py|js|jsx|ts|tsx|go|php|java|rb|rs|vue|svelte|html|css|scss|sass|json|toml|ya?ml|ini|cfg|md|mdx|txt|csv))(?::\d+(?:-\d+)?)?(?![\w/-])",
+            REFERENCE_PATH_PATTERN + r"(?::\d+(?:-\d+)?)?(?![\w/-])",
             re.IGNORECASE,
         )
         return {match.strip("`'\".,:;()[]{}") for match in pattern.findall(answer)}

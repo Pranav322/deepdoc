@@ -144,9 +144,37 @@ app.use('/api/v1', router)
     endpoints = detect_endpoints(Path("server.js"), content, "javascript")
     method_paths = {(ep.method, ep.path, ep.handler) for ep in endpoints}
 
-    assert ("GET", "/api/v1/users", "listUsers") in method_paths
-    assert ("POST", "/api/v1/users", "createUser") in method_paths
-    assert ("GET", "/api/v1/admin/stats", "statsHandler") in method_paths
+    assert method_paths == {
+        ("GET", "/api/v1/users", "listUsers"),
+        ("POST", "/api/v1/users", "createUser"),
+        ("GET", "/api/v1/admin/stats", "statsHandler"),
+    }
+
+
+def test_express_scan_keeps_chains_and_mounts_separate(tmp_path):
+    source = """
+const express = require('express')
+const app = express()
+const router = express.Router()
+router.route('/users')
+  .get(listUsers)
+  /* COMMENT */
+  .patch(editUser)
+router.post('/orders', createOrder)
+app.use('/v1', router)
+app.use('/v2', router)
+"""
+    (tmp_path / "server.js").write_text(source.replace("COMMENT", "x" * 850))
+    endpoints = scan_repo(tmp_path, {}).api_endpoints
+    expected = [
+        ("GET", "/users", "listUsers"),
+        ("PATCH", "/users", "editUser"),
+        ("POST", "/orders", "createOrder"),
+    ]
+    assert sorted((ep["method"], ep["path"], ep["handler"]) for ep in endpoints) == sorted(
+        (method, prefix + path, handler)
+        for method, path, handler in expected for prefix in ("/v1", "/v2")
+    )
 
 
 def test_fastify_detects_registered_plugin_prefixes_and_schema():

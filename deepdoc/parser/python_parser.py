@@ -29,7 +29,8 @@ def parse_python(path: Path, content: str, language: str) -> ParsedFile:
     if _TS_AVAILABLE:
         parser = Parser(PY_LANGUAGE)
         tree = parser.parse(bytes(content, "utf8"))
-        lines = content.splitlines()
+        # Rows must match tree-sitter's (\n, \r\n, \r only; not \f, \u2028...).
+        lines = re.split(r"\r\n|\r|\n", content)
 
         _walk(tree.root_node, lines, symbols, imports)
     else:
@@ -70,6 +71,7 @@ def _walk(
         for child in node.children:
             if child.type == "block":
                 for method_node in child.children:
+                    method_node = _unwrap_decorated_definition(method_node)
                     if method_node.type in (
                         "function_definition",
                         "async_function_definition",
@@ -81,6 +83,12 @@ def _walk(
 
     for child in node.children:
         _walk(child, lines, symbols, imports, depth + 1)
+
+
+def _unwrap_decorated_definition(node):
+    if node.type == "decorated_definition":
+        return node.child_by_field_name("definition") or node
+    return node
 
 
 def _extract_function(node, lines: list[str], kind: str = "function") -> Symbol | None:
@@ -180,6 +188,7 @@ def _extract_class_fields(node, lines: list[str]) -> list[str]:
     for child in node.children:
         if child.type == "block":
             for stmt in child.children:
+                stmt = _unwrap_decorated_definition(stmt)
                 # Class-level assignments: name: type = value (dataclass fields, etc.)
                 if stmt.type in ("expression_statement", "assignment"):
                     line = (
@@ -322,17 +331,25 @@ def _body_preview(node, lines: list[str], max_lines: int = 5) -> str:
     return "\n".join(lines[start:end])
 
 
+def _slice_bytes(line: str, start: int | None, end: int | None) -> str:
+    """Slice ``line`` by UTF-8 byte columns (tree-sitter columns are bytes)."""
+    if start is None and end is None:
+        return line
+    raw = line.encode("utf8")
+    return raw[start:end].decode("utf8", errors="replace")
+
+
 def _node_text(node, lines: list[str]) -> str:
     start_row, start_col = node.start_point
     end_row, end_col = node.end_point
     if start_row == end_row:
-        return lines[start_row][start_col:end_col] if start_row < len(lines) else ""
-    result = [lines[start_row][start_col:]] if start_row < len(lines) else []
+        return _slice_bytes(lines[start_row], start_col, end_col) if start_row < len(lines) else ""
+    result = [_slice_bytes(lines[start_row], start_col, None)] if start_row < len(lines) else []
     for row in range(start_row + 1, end_row):
         if row < len(lines):
             result.append(lines[row])
     if end_row < len(lines):
-        result.append(lines[end_row][:end_col])
+        result.append(_slice_bytes(lines[end_row], None, end_col))
     return "\n".join(result)
 
 

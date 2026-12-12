@@ -8,7 +8,7 @@ Guidance for coding agents working in this repository.
 - **IMPORTANT**: Whenever you need more knowledge about the exact execution flows, functions, classes, invariants, and cross-file relationships, take reference from [`deepdoc/CONCEPTS.md`](deepdoc/CONCEPTS.md). It is the exhaustive semantic and architectural map of the codebase.
 
 ## Repo Summary
-- Project name: `deepdoc` (v0.6.3)
+- Project name: `deepdoc` (v0.7.0)
 - Language/runtime: Python `>=3.10`
 - Packaging: setuptools via `pyproject.toml`
 - CLI entrypoint: `deepdoc = deepdoc.cli:main`
@@ -771,3 +771,13 @@ side only.
 - Internal tool for a team working in: Python, Go, PHP, JS/TS — frameworks include Fastify, Express, Laravel, Django, Falcon, Go.
 - Goal: one-step solution to create and update docs with an embedded chatbot that can answer anything from the codebase, comparable in depth to Devin's DeepWiki.
 - Do not assume anything; stop and ask questions until the direction is clear.
+
+### Additional scanner coverage
+- Java has import-backed Spring controller route detection in `parser/routes/spring.py` for direct concrete controllers and literal paths. Rust and C# have symbol/import support. ASP.NET and Rust framework routing remain unsupported.
+- Route deduplication preserves all paths emitted by the winning detector at each registration site, including multiple mounts, and retains separate file ownership. Express chains stop at the end of their expression.
+- FastAPI and Django accept positional and keyword route arguments. FastAPI detection uses Python syntax to exclude quoted examples. Java and Rust symbol text uses UTF-8 node bytes.
+- Planning sub-scan language counts and empty-source diagnostics derive from the language registry. Engine fingerprint v13 invalidates prior routing results.
+- Route detectors fail closed on receivers: Express/Fastify need a proven receiver (constructor, alias, mount or conventional name not bound to an HTTP client); FastAPI accepts constructed, annotated or imported router-named receivers; Falcon resolves renamed apps and literal dict/loop registrations but never emits an unresolved path. Next.js App Router `route.*` files are detected by file convention (`nextjs.py`); the Pages Router is not.
+- Go, Laravel and NestJS detectors mask comments through `parser/routes/comment_mask.py` (offsets and line numbers preserved, strings untouched). Go supports renamed ServeMux receivers, Go 1.22 method patterns, chi callback-scoped prefixes and same-chain `.Methods`. Laravel parses balanced arguments (`match`, `resource`/`apiResource` with `only`/`except`, middleware limited to the current chain). NestJS scopes `@Controller` to its own class and accepts object/array paths.
+- Vue route detection reads only executable `<script>` bodies (original line numbers kept); `parse_vue` merges normal and setup scripts. Drizzle tables are supported; prose files (`.md`, `.mdx`, `.rst`, `.adoc`, `.txt`, `.ipynb`) are excluded from ORM evidence. SQS consumers are detected from proven boto3 SQS clients and `sqs-consumer` only.
+- Known limits: NestJS `@Cron` (issue #18), `@aws-sdk/client-sqs` consumers, Next.js Pages Router, ASP.NET/Rust routing, and Java methods sharing one source line (no call edges).

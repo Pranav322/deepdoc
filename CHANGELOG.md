@@ -5,7 +5,20 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
-## Unreleased
+## [0.7.0] - 2026-12-12
+
+### Scanner coverage
+
+- Added C# declarations, imports and source ranges, plus direct Spring controller route detection for Java.
+- Fixed Express chained route leakage and missing router mounts, FastAPI/Django keyword registrations, decorated Python methods, Java/Rust Unicode symbol extraction and missing Rust methods/constants.
+- Service planning retains registered language counts and source diagnostics list all parsers.
+- Route detection is stricter about receivers: Express and Fastify no longer report `axios.get(...)`-style client calls, FastAPI ignores client decorators, and Fastify/Falcon recognise renamed app instances (Fastify `route()` emits every method; Falcon resolves literal dict/loop registrations).
+- Added Next.js App Router `route.*` detection and camelCase `:param` route publication.
+- Go, Laravel and NestJS detectors ignore commented-out code; added Go ServeMux renamed receivers and 1.22 method patterns, chi callback-scoped prefixes, Laravel `match`/`resource`/`apiResource` handling and per-class NestJS controller prefixes.
+- Vue routes come from executable script blocks only; Vue normal and setup scripts both contribute symbols; Drizzle schemas are detected; Markdown ORM examples are no longer models; SQS consumers are detected from source-backed boto3/`sqs-consumer` use; Java inline-bodied methods now produce call edges.
+- Review fixes: Next.js ignores non-function `export const GET = 1`, FastAPI no longer trusts router-like names imported from client/unrelated modules, Spring handles escaped quotes, `RequestMethod . GET` combines a trailing `/*` type prefix like AntPathMatcher (`/api/*` + `/items` is `/api/items`) and skips other wildcard routes, Django `include(arg=...)` resolves, Python symbols use UTF-8 byte offsets, and clustering keeps every range of same-named symbols.
+- Known gaps: NestJS `@Cron`, `@aws-sdk/client-sqs` consumers, Next.js Pages Router.
+
 
 ### Changed
 

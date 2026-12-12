@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
+import ast
 import re
 
 from .base import APIEndpoint, RegisteredRouteDetector, RouteResolverContext
 from .common import (
     extract_balanced_segment,
     join_route_path,
-    line_number_for_offset,
-    parse_string_arg,
     split_top_level_args,
 )
-
-DJANGO_PATH = re.compile(
-    r"""\b(path|re_path)\s*\(""",
-    re.MULTILINE,
-)
+from .python_shared import call_argument, call_name
 
 DJANGO_VIEW_WRAPPERS = re.compile(
     r"^(?:csrf_exempt|login_required|permission_required|cache_page\([^)]*\)|never_cache|require_http_methods\([^)]*\)|require_GET|require_POST)\s*\(\s*(.+)\s*\)\s*$",
@@ -65,25 +60,28 @@ def detect_django(context: RouteResolverContext) -> list[APIEndpoint]:
     ):
         return []
 
+    try:
+        module = ast.parse(content)
+    except (SyntaxError, ValueError):
+        return []
     endpoints: list[APIEndpoint] = []
     function_methods = extract_django_function_methods(content)
     class_views = extract_django_class_views(content)
     routers = extract_django_router_endpoints(content, class_views)
 
-    for match in DJANGO_PATH.finditer(content):
-        route_type = match.group(1)
-        call_text = extract_balanced_segment(content, match.end() - 1)
-        if not call_text:
+    for node in ast.walk(module):
+        if not isinstance(node, ast.Call):
             continue
-        args = split_top_level_args(call_text[1:-1])
-        if len(args) < 2:
+        route_type = call_name(node.func)
+        if route_type not in {"path", "re_path"}:
             continue
-        raw_path = parse_string_arg(args[0])
-        if raw_path is None:
+        route = call_argument(node, "route", 0)
+        view = call_argument(node, "view", 1)
+        if not isinstance(route, ast.Constant) or not isinstance(route.value, str) or view is None:
             continue
-        route_path = normalize_django_route(raw_path, is_regex=route_type == "re_path")
-        handler_expr = args[1].strip()
-        line_num = line_number_for_offset(content, match.start())
+        route_path = normalize_django_route(route.value, is_regex=route_type == "re_path")
+        handler_expr = ast.unparse(view)
+        line_num = node.lineno
 
         include_router = extract_django_include_router(handler_expr)
         if include_router and include_router in routers:

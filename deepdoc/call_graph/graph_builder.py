@@ -434,6 +434,10 @@ def build_call_graph(
         for sym in parsed.symbols:
             if sym.kind not in _CALLABLE_KINDS:
                 continue
+            if lang == "vue" and sym.start_line <= 0:
+                # Regex-derived SFC constructs (Options API methods, props)
+                # carry no source range; slicing them would read file-top text.
+                continue
             if sym.end_line:
                 end_idx = min(len(lines), sym.end_line)
             else:
@@ -441,6 +445,14 @@ def build_call_graph(
                 end_idx = min(len(lines), (nxt - 1) if nxt else sym.start_line + 400)
             body_lines = lines[max(0, sym.start_line - 1):end_idx]
             if not body_lines:
+                continue
+            if lang == "java" and sum(
+                1
+                for other in parsed.symbols
+                if other.kind in _CALLABLE_KINDS and other.start_line == sym.start_line
+            ) > 1:
+                # Several methods share this line; inline text cannot be
+                # attributed to one of them, so emit no edges (fail closed).
                 continue
             body = _body_without_declaration(body_lines, lang)
             if not body.strip():
@@ -479,7 +491,7 @@ def _body_without_declaration(lines: list[str], lang: str) -> str:
     if lang == "python":
         if ":" in first:
             inline = first.split(":", 1)[1].strip()
-    elif lang in ("javascript", "typescript", "go", "php") and "{" in first:
+    elif lang in ("javascript", "typescript", "vue", "go", "php", "java") and "{" in first:
         inline = first.split("{", 1)[1].strip()
     parts = [part for part in ([inline] if inline else []) + remainder if part.strip()]
     return "\n".join(parts)

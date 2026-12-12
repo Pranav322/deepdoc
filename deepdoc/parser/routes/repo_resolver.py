@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from .base import APIEndpoint
+from .comment_mask import mask_comments
 from .common import dedupe_endpoints, join_route_path, parse_string_arg
 from .django import (
     extract_django_class_views,
@@ -21,6 +22,7 @@ from .django import (
     unwrap_django_handler_expr,
 )
 from .falcon import find_falcon_responders
+from .python_shared import call_argument, call_name
 from .js_shared import (
     FASTIFY_REGISTER_CALL,
     JS_USE_CALL,
@@ -300,7 +302,10 @@ def _detect_nestjs_global_prefix(file_contents: dict[str, str]) -> str:
     """
     found: set[str] = set()
     for content in file_contents.values():
-        for match in NESTJS_GLOBAL_PREFIX.finditer(content):
+        if "setGlobalPrefix" not in content:
+            continue
+        # A commented-out call must not count as (or conflict with) the real one.
+        for match in NESTJS_GLOBAL_PREFIX.finditer(mask_comments(content)):
             found.add(match.group(1))
     if len(found) == 1:
         return next(iter(found))
@@ -1244,17 +1249,20 @@ def _expand_django_pattern_node(
     if not isinstance(node, ast.Call):
         return []
 
-    call_name = _ast_call_name(node.func)
-    if call_name not in {"path", "re_path"} or len(node.args) < 2:
+    route_type = call_name(node.func)
+    if route_type not in {"path", "re_path"}:
         return []
 
-    route_raw = _resolve_django_ast_string(node.args[0], rel_path, bindings, py_index)
+    route = call_argument(node, "route", 0)
+    handler_node = call_argument(node, "view", 1)
+    if route is None or handler_node is None:
+        return []
+    route_raw = _resolve_django_ast_string(route, rel_path, bindings, py_index)
     if route_raw is None:
         return []
 
-    route_path = normalize_django_route(route_raw, is_regex=call_name == "re_path")
+    route_path = normalize_django_route(route_raw, is_regex=route_type == "re_path")
     full_prefix = join_route_path(prefix, route_path)
-    handler_node = node.args[1]
     line_num = getattr(node, "lineno", 0)
 
     include_info = _extract_django_include_info(
@@ -1343,14 +1351,6 @@ def _expand_django_pattern_node(
     return endpoints
 
 
-def _ast_call_name(node: ast.AST) -> str:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return ""
-
-
 def _resolve_django_ast_string(
     expr: ast.AST,
     current_file: str,
@@ -1416,13 +1416,14 @@ def _extract_django_include_info(
 ) -> dict[str, object]:
     if (
         not isinstance(handler_node, ast.Call)
-        or _ast_call_name(handler_node.func) != "include"
+        or call_name(handler_node.func) != "include"
     ):
         return {"kind": "none"}
-    if not handler_node.args:
-        return {"kind": "none"}
-
-    include_arg = handler_node.args[0]
+    # Django's signature is ``include(arg, namespace=None)``; ``module=`` is kept
+    # for older call styles.
+    include_arg = call_argument(handler_node, "arg", 0) or call_argument(
+        handler_node, "module"
+    )
     if isinstance(include_arg, ast.List):
         return {"kind": "inline", "nodes": list(include_arg.elts)}
     if isinstance(include_arg, ast.Tuple):

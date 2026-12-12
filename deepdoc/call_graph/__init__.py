@@ -23,6 +23,7 @@ EXTRACTOR_REGISTRY = {
     "python": PythonCallExtractor(),
     "javascript": JSTSCallExtractor(),
     "typescript": JSTSCallExtractor(),
+    "vue": JSTSCallExtractor(),
     "go": GoCallExtractor(),
     "php": PHPCallExtractor(),
     "java": JavaCallExtractor(),

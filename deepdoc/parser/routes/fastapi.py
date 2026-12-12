@@ -3,12 +3,83 @@
 from __future__ import annotations
 
 import ast
+import re
 
 from .base import APIEndpoint, RegisteredRouteDetector, RouteResolverContext
 from .python_shared import call_argument, call_name
 
 
 _DECORATORS = {"get", "post", "put", "patch", "delete", "head", "options", "api_route", "websocket"}
+
+_ROUTER_NAME = re.compile(r"(?i)(?:^|_)(?:router|routers|api|app)$|router$")
+_FASTAPI_CLASSES = {"FastAPI", "APIRouter"}
+
+
+def _framework_receivers(module: ast.Module) -> tuple[set[str], set[str], set[str]]:
+    """Return (proven receivers, imported router-like names, imported modules).
+
+    A receiver is proven by construction (``x = FastAPI()``/``APIRouter()``, incl.
+    aliases and subclasses), by a ``FastAPI``/``APIRouter`` annotated parameter, or
+    by being imported from another module under a router-like name, since routers
+    are routinely defined in one file and decorated in another. HTTP clients
+    (``client.get``) are none of these.
+    """
+    class_names = set(_FASTAPI_CLASSES)
+    imported_names: set[str] = set()
+    imported_modules: set[str] = set()
+    nodes = list(ast.walk(module))
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom):
+            from_fastapi = bool(node.module) and node.module.split(".")[0] == "fastapi"
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                if from_fastapi and alias.name in _FASTAPI_CLASSES:
+                    class_names.add(bound)
+                elif not from_fastapi and (
+                    _ROUTER_NAME.search(alias.name) or _ROUTER_NAME.search(bound)
+                ):
+                    imported_names.add(bound)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                imported_modules.add(bound)
+    for node in nodes:
+        if isinstance(node, ast.ClassDef) and any(
+            call_name(base) in class_names for base in node.bases
+        ):
+            class_names.add(node.name)
+
+    def is_constructor(name: str) -> bool:
+        return name in class_names
+
+    receivers: set[str] = set()
+    for node in nodes:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
+            if not is_constructor(call_name(node.value.func)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            receivers.update(t.id for t in targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.arg) and node.annotation is not None:
+            if is_constructor(call_name(node.annotation)):
+                receivers.add(node.arg)
+    return receivers, imported_names, imported_modules
+
+
+def _dotted(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        head = _dotted(node.value)
+        return f"{head}.{node.attr}" if head else ""
+    return ""
+
+
+def _is_receiver(name: str, state: tuple[set[str], set[str], set[str]]) -> bool:
+    receivers, imported_names, imported_modules = state
+    if name in receivers or name in imported_names:
+        return True
+    head, _, tail = name.rpartition(".")
+    return bool(head) and head.split(".")[0] in imported_modules and bool(_ROUTER_NAME.search(tail))
 
 
 def detect_fastapi(context: RouteResolverContext) -> list[APIEndpoint]:
@@ -23,6 +94,8 @@ def detect_fastapi(context: RouteResolverContext) -> list[APIEndpoint]:
         module = ast.parse(content)
     except (SyntaxError, ValueError):
         return []
+
+    receivers = _framework_receivers(module)
 
     registrations: list[tuple[ast.Call, str]] = []
     for node in ast.walk(module):
@@ -45,8 +118,8 @@ def detect_fastapi(context: RouteResolverContext) -> list[APIEndpoint]:
 
     endpoints: list[APIEndpoint] = []
     for call, handler in sorted(registrations, key=lambda item: (item[0].lineno, item[0].col_offset)):
-        receiver = call_name(call.func.value)
-        if not receiver:
+        receiver = _dotted(call.func.value)
+        if not receiver or not _is_receiver(receiver, receivers):
             continue
         path = call_argument(call, "path", 0)
         if not isinstance(path, ast.Constant) or not isinstance(path.value, str):

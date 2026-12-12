@@ -120,6 +120,7 @@ def discover_runtime_surfaces(
     runtime.realtime_consumers.extend(
         _discover_python_realtime_consumers(python_files, python_trees)
     )
+    runtime.tasks.extend(_discover_python_sqs_consumers(python_files, python_trees))
     runtime.dispatch_evidence = _collect_dispatch_evidence(
         eligible,
         languages,
@@ -2178,6 +2179,11 @@ JS_AGENDA_MODULES = frozenset({"agenda", "@hokify/agenda"})
 # `new Agenda(...)`, whether the constructor arrived as the module export or as
 # a named `Agenda` import.
 JS_AGENDA_INSTANCE_ROLES = ("default()", "Agenda()")
+# `sqs-consumer` is a long-polling consumer library: `Consumer.create(...)` and
+# `new Consumer(...)` both start one. Its queue URL lives in an options object,
+# which bound calls do not expose, so the task is named for the library and
+# carries no queue identity rather than guessing one.
+JS_SQS_MODULES = frozenset({"sqs-consumer"})
 JS_SCHEDULER_MODULES = frozenset({"node-cron"})
 JS_REALTIME_MODULES = frozenset({"socket.io", "ws"})
 JS_SOCKET_IO_INSTANCE_ROLES = ("Server()", "default()")
@@ -2187,6 +2193,7 @@ JS_RUNTIME_MODULES = (
     | frozenset(JS_QUEUE_INSTANCE_ROLES)
     | JS_AMQP_MODULES
     | JS_AGENDA_MODULES
+    | JS_SQS_MODULES
 )
 # The parser runs once per JS/TS/Vue candidate and returns only executable calls
 # bound to these supported modules. Scheduler/realtime roles join the same
@@ -2199,7 +2206,7 @@ JS_BOUND_RUNTIME_MODULES = (
 # that were never candidates while retaining legal whitespace before `(`.
 JS_EVIDENCE_TOKENS = tuple(sorted(JS_BOUND_RUNTIME_MODULES))
 JS_CALL_SHAPE_RE = re.compile(
-    r"\bworker\b|\bschedule\s*\(|(?:\.\s*|\[\s*['\"])(?:process|consume|define|every|schedule|on|add)(?:['\"]\s*\])?\s*\(",
+    r"\bworker\b|\bConsumer\b|\bschedule\s*\(|(?:\.\s*|\[\s*['\"])(?:process|consume|define|every|schedule|on|add)(?:['\"]\s*\])?\s*\(",
     re.IGNORECASE,
 )
 
@@ -2311,6 +2318,23 @@ def _discover_js_runtime(
             continue
 
         for language, call in calls:
+            if call.module in JS_SQS_MODULES and call.symbol in {"Consumer", "create"}:
+                # `new Consumer(...)` constructs the poller; `Consumer.create`
+                # is the factory. Neither says which queue statically.
+                if (call.is_new and not call.receiver and call.symbol == "Consumer") or (
+                    not call.is_new
+                    and call.symbol == "create"
+                    and call.receiver == "Consumer"
+                ):
+                    tasks.append(
+                        RuntimeTask(
+                            name="sqs-consumer",
+                            file_path=file_path,
+                            runtime_kind="js_worker",
+                            decorator="sqs_consumer",
+                        )
+                    )
+                continue
             if call.is_new:
                 # BullMQ names the queue in the `Worker` constructor itself.
                 if (
@@ -2576,6 +2600,134 @@ _CHANNELS_CONSUMER_TYPES = frozenset(
 )
 _CHANNELS_WEBSOCKET_MODULE = "channels.generic.websocket"
 _DJANGO_ROUTE_MODULES = frozenset({"django.urls", "django.conf.urls"})
+
+
+def _python_boto3_bindings(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """Names bound to the ``boto3`` module and to its ``client``/``resource`` factories."""
+    modules: set[str] = set()
+    factories: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "boto3":
+                    modules.add(alias.asname or "boto3")
+        elif isinstance(node, ast.ImportFrom) and node.module == "boto3" and not node.level:
+            for alias in node.names:
+                if alias.name in {"client", "resource"}:
+                    factories.add(alias.asname or alias.name)
+    return modules, factories
+
+
+def _python_is_sqs_factory_call(
+    node: ast.expr | None, modules: set[str], factories: set[str]
+) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        if not (
+            func.attr in {"client", "resource"}
+            and isinstance(func.value, ast.Name)
+            and func.value.id in modules
+        ):
+            return False
+    elif not (isinstance(func, ast.Name) and func.id in factories):
+        return False
+    service = node.args[0] if node.args else None
+    if service is None:
+        service = next(
+            (kw.value for kw in node.keywords if kw.arg == "service_name"), None
+        )
+    return _python_string_literal(service) == "sqs"
+
+
+def _discover_python_sqs_consumers(
+    python_files: dict[str, str], python_trees: dict[str, ast.Module]
+) -> list[RuntimeTask]:
+    """SQS pollers proven by a boto3 SQS client's ``receive_message`` call.
+
+    The receiver must be a name or attribute whose every assignment in the file
+    is ``boto3.client('sqs')``; a same-named parameter, a reassignment, or a
+    client of any other service voids it. Quoted text and comments are never
+    parsed because the whole check runs on the AST.
+    """
+    tasks: list[RuntimeTask] = []
+    for file_path in python_files:
+        tree = python_trees.get(file_path)
+        if tree is None:
+            continue
+        modules, factories = _python_boto3_bindings(tree)
+        if not modules and not factories:
+            continue
+        verdict: dict[str, bool] = {}
+        for node in ast.walk(tree):
+            targets: list[ast.expr] = []
+            value: ast.expr | None = None
+            if isinstance(node, ast.Assign):
+                targets, value = list(node.targets), node.value
+            elif isinstance(node, ast.AnnAssign):
+                targets, value = [node.target], node.value
+            elif isinstance(node, (ast.AugAssign, ast.NamedExpr)):
+                targets = [node.target]
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                targets = [node.target]
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                targets = [i.optional_vars for i in node.items if i.optional_vars]
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                args = node.args
+                for arg in (
+                    *args.posonlyargs, *args.args, *args.kwonlyargs,
+                    *([args.vararg] if args.vararg else []),
+                    *([args.kwarg] if args.kwarg else []),
+                ):
+                    verdict[arg.arg] = False
+            for target in targets:
+                for leaf in ast.walk(target):
+                    if isinstance(leaf, (ast.Name, ast.Attribute)):
+                        name = _python_dotted_name(leaf)
+                        if not name:
+                            continue
+                        is_sqs = (
+                            target is leaf
+                            and _python_is_sqs_factory_call(value, modules, factories)
+                        )
+                        verdict[name] = verdict.get(name, True) and is_sqs
+        sqs_clients = {name for name, ok in verdict.items() if ok}
+        if not sqs_clients:
+            continue
+
+        def visit(node: ast.AST, function: str) -> None:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                function = node.name
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "receive_message"
+                and _python_dotted_name(node.func.value) in sqs_clients
+            ):
+                url = next(
+                    (
+                        _python_string_literal(kw.value)
+                        for kw in node.keywords
+                        if kw.arg == "QueueUrl"
+                    ),
+                    "",
+                )
+                queue = url.rstrip("/").rsplit("/", 1)[-1] if url else ""
+                tasks.append(
+                    RuntimeTask(
+                        name=queue or function or "sqs_consumer",
+                        file_path=file_path,
+                        runtime_kind="sqs_consumer",
+                        decorator="receive_message",
+                        queue=queue,
+                    )
+                )
+            for child in ast.iter_child_nodes(node):
+                visit(child, function)
+
+        visit(tree, "")
+    return _dedupe_runtime_tasks(tasks)
 
 
 def _discover_python_realtime_consumers(

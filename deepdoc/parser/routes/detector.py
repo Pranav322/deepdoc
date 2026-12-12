@@ -11,6 +11,12 @@ from .registry import get_detectors
 
 def detect_endpoints(path: Path, content: str, language: str) -> list[APIEndpoint]:
     """Detect all API endpoints in a file. Returns empty list if none found."""
+    if language == "vue":
+        # Route evidence is executable script only: <template> text such as
+        # ``app.get('/x')`` in prose or markup must never become an endpoint.
+        from ..vue_parser import executable_script_view
+
+        content = executable_script_view(content)
     context = RouteResolverContext(path=path, content=content, language=language)
     endpoints: list[APIEndpoint] = []
     for detector in get_detectors(language):

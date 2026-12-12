@@ -83,16 +83,16 @@ class TestRouteDetectorAttachment:
     def test_javascript_has_detectors(self):
         reg = get_language_support_registry()
         js_entry = reg[".js"]
-        assert len(js_entry.route_detectors) == 3
+        assert len(js_entry.route_detectors) == 4
         names = {d.name for d in js_entry.route_detectors}
-        assert names == {"express", "fastify", "nestjs"}
+        assert names == {"express", "fastify", "nestjs", "nextjs"}
 
     def test_typescript_has_detectors(self):
         reg = get_language_support_registry()
         ts_entry = reg[".ts"]
-        assert len(ts_entry.route_detectors) == 3
+        assert len(ts_entry.route_detectors) == 4
         names = {d.name for d in ts_entry.route_detectors}
-        assert names == {"express", "fastify", "nestjs"}
+        assert names == {"express", "fastify", "nestjs", "nextjs"}
 
     def test_go_has_detector(self):
         reg = get_language_support_registry()

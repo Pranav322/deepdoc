@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from .base import APIEndpoint
+from .comment_mask import mask_comments
 from .common import dedupe_endpoints, join_route_path, parse_string_arg
 from .django import (
     extract_django_class_views,
@@ -301,7 +302,10 @@ def _detect_nestjs_global_prefix(file_contents: dict[str, str]) -> str:
     """
     found: set[str] = set()
     for content in file_contents.values():
-        for match in NESTJS_GLOBAL_PREFIX.finditer(content):
+        if "setGlobalPrefix" not in content:
+            continue
+        # A commented-out call must not count as (or conflict with) the real one.
+        for match in NESTJS_GLOBAL_PREFIX.finditer(mask_comments(content)):
             found.add(match.group(1))
     if len(found) == 1:
         return next(iter(found))

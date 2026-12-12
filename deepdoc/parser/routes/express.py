@@ -15,6 +15,7 @@ from .common import (
 from .js_shared import (
     JS_ROUTE_CALL,
     JS_ROUTE_CHAIN,
+    extract_express_receivers,
     extract_js_handler_details,
     extract_js_mounts,
     resolve_js_prefixes,
@@ -31,12 +32,13 @@ def detect_express(context: RouteResolverContext) -> list[APIEndpoint]:
         return []
 
     mounts = extract_js_mounts(content)
+    receivers = extract_express_receivers(content) | set(mounts)
     endpoints: list[APIEndpoint] = []
     seen: set[str] = set()
 
     for match in JS_ROUTE_CALL.finditer(content):
         obj, method = match.group(1), match.group(2).upper()
-        if obj.lower() == "fastify":
+        if obj not in receivers or obj.lower() == "fastify":
             continue
         call_text = extract_balanced_segment(content, match.end() - 1)
         if not call_text:
@@ -72,6 +74,8 @@ def detect_express(context: RouteResolverContext) -> list[APIEndpoint]:
 
     for match in JS_ROUTE_CHAIN.finditer(content):
         obj = match.group(1)
+        if obj not in receivers:
+            continue
         call_text = extract_balanced_segment(content, match.end() - 1)
         if not call_text:
             continue

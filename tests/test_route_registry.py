@@ -13,6 +13,7 @@ def test_route_registry_is_the_single_dispatch_entrypoint() -> None:
         "express",
         "fastify",
         "nestjs",
+        "nextjs",
     )
     assert tuple(d.name for d in ROUTE_DETECTOR_REGISTRY["python"]) == (
         "falcon",

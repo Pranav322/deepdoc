@@ -1,5 +1,20 @@
 from .common import *
 
+# Prose and notebook formats carry ORM *examples*, never the product's models.
+_DOC_SUFFIXES = (".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt", ".ipynb")
+_DRIZZLE_IMPORT_RE = re.compile(r"""from\s+['"]drizzle-orm(?:/[\w.-]+)*['"]""")
+_DRIZZLE_TABLE_CALL_RE = re.compile(
+    r"\b(?:pgTable|mysqlTable|sqliteTable|singlestoreTable)\s*[<(]"
+)
+_DRIZZLE_TABLE_NAME_RE = re.compile(
+    r"\b(?:pgTable|mysqlTable|sqliteTable|singlestoreTable)\s*(?:<[^>(]*>)?\s*\(\s*['\"]([^'\"]+)['\"]"
+)
+
+
+def _strip_js_comments(content: str) -> str:
+    content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
+    return re.sub(r"(?m)^\s*//.*$", "", content)
+
 
 def discover_database_schema(
     parsed_files: dict[str, ParsedFile],
@@ -59,6 +74,10 @@ def discover_database_schema(
             re.compile(r"gorm\.DB"),
             re.compile(r"db\.AutoMigrate"),
         ],
+        "drizzle": [
+            _DRIZZLE_IMPORT_RE,
+            _DRIZZLE_TABLE_CALL_RE,
+        ],
         "knex": [
             re.compile(r"knex\.schema\.(?:createTable|alterTable|table)\s*\("),
             re.compile(r"\bknex\s*\(\s*['\"][A-Za-z0-9_.-]+['\"]\s*\)"),
@@ -106,6 +125,8 @@ def discover_database_schema(
 
         path_lower = file_path.lower()
         parsed = parsed_files.get(file_path)
+        if path_lower.endswith(_DOC_SUFFIXES):
+            continue
 
         # Skip test/migration files for model detection.
         # Segment check catches files inside test/ directories; prefix check catches
@@ -143,8 +164,17 @@ def discover_database_schema(
         # Check ORM patterns
         best_orm = ""
         best_score = 0
+        js_like = path_lower.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"))
+        drizzle_content = _strip_js_comments(content) if js_like else ""
         for orm_name, patterns in ORM_PATTERNS.items():
-            score = sum(1 for p in patterns if p.search(content))
+            if orm_name == "drizzle":
+                # Executable TS/JS only, and the drizzle import must be real
+                # code: a table call alone is not enough to claim the ORM.
+                if not (js_like and _DRIZZLE_IMPORT_RE.search(drizzle_content)):
+                    continue
+                score = sum(1 for p in patterns if p.search(drizzle_content))
+            else:
+                score = sum(1 for p in patterns if p.search(content))
             if score > best_score:
                 best_score = score
                 best_orm = orm_name
@@ -166,6 +196,8 @@ def discover_database_schema(
             # For Prisma/SQL schema, extract model names from content
             if best_orm == "prisma":
                 model_names = re.findall(r"model\s+(\w+)\s*\{", content)
+            elif best_orm == "drizzle":
+                model_names = _DRIZZLE_TABLE_NAME_RE.findall(drizzle_content)
 
             result.model_files.append(
                 ModelFileInfo(

@@ -66,7 +66,7 @@ Endpoint, runtime and call-graph analysis cover:
 | Language | Frameworks |
 |---|---|
 | Python | Django, Django REST Framework, FastAPI, Falcon |
-| JavaScript / TypeScript | Express, Fastify, NestJS |
+| JavaScript / TypeScript | Express, Fastify, NestJS, Next.js (App Router) |
 | PHP | Laravel |
 | Go | `net/http` and common routers |
 | Vue | Components and symbols |

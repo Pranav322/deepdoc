@@ -37,6 +37,7 @@ FRAMEWORK_PRIORITIES = {
     "laravel": 75,
     "vue": 70,
     "go": 65,
+    "nextjs": 80,
     "nestjs": 10,
 }
 
@@ -225,13 +226,17 @@ def endpoint_publication_decision(
     parts = [part for part in path.strip("/").split("/") if part]
     if any(part.lower() in HEADER_LIKE_SEGMENTS for part in parts):
         return False, 0.05, "header_like_segment"
-    if any(any(ch.isupper() for ch in part) for part in parts if not part.startswith("{")):
+    if any(
+        any(ch.isupper() for ch in part)
+        for part in parts
+        if not part.startswith(("{", ":", "<", "*", "["))
+    ):
         return False, 0.1, "unexpected_uppercase_segment"
 
     confidence = 0.9
     if framework == "falcon":
         confidence = 0.98
-    elif framework in {"express", "fastify", "django", "fastapi", "laravel", "go"}:
+    elif framework in {"express", "fastify", "django", "fastapi", "laravel", "go", "nextjs"}:
         confidence = 0.92
     elif framework == "nestjs":
         confidence = 0.7

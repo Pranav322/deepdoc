@@ -23,11 +23,17 @@ from .js_ts_parser import parse_js_ts
 
 
 def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
-    """Parse a Vue SFC by extracting and analyzing the script block."""
-    script_content, script_lang, is_setup = _extract_script_block(content)
+    """Parse a Vue SFC by analyzing every executable script block.
+
+    A component may carry both a normal ``<script>`` and a ``<script setup>``;
+    both contribute symbols and imports. Symbol line numbers are mapped back to
+    the original ``.vue`` file so downstream range consumers stay correct.
+    """
+    regions = _extract_script_regions(content)
+    script_content = "\n".join(body for body, _, _, _ in regions)
     component_name = _detect_component_name(path, content, script_content)
 
-    if not script_content:
+    if not regions:
         # No script block — still return file with template/style info
         symbols = []
         if component_name:
@@ -40,25 +46,39 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
             raw_content=content[:12000],
         )
 
-    # Determine the effective language for the script block
-    effective_lang = "typescript" if script_lang in ("ts", "tsx") else "javascript"
+    symbols: list[Symbol] = []
+    imports: list[str] = []
+    for body, script_lang, is_setup, first_line in regions:
+        effective_lang = "typescript" if script_lang in ("ts", "tsx") else "javascript"
+        block = parse_js_ts(path, body, effective_lang)
+        if first_line > 1:
+            for sym in block.symbols:
+                if sym.start_line > 0:
+                    sym.start_line += first_line - 1
+                    if sym.end_line > 0:
+                        sym.end_line += first_line - 1
+        block_symbols = block.symbols
+        if is_setup:
+            _extract_script_setup_constructs(body, block_symbols)
+        else:
+            _extract_options_api_constructs(body, block_symbols)
+        _extract_vue_runtime_features(body, block_symbols)
+        known = {(sym.name, sym.kind, sym.start_line) for sym in symbols}
+        symbols.extend(
+            sym for sym in block_symbols if (sym.name, sym.kind, sym.start_line) not in known
+        )
+        imports.extend(imp for imp in block.imports if imp not in imports)
 
-    # Parse the script block using the JS/TS parser
-    parsed = parse_js_ts(path, script_content, effective_lang)
-
-    # Override language to "vue" for clarity
-    parsed.language = "vue"
+    parsed = ParsedFile(
+        path=path,
+        language="vue",
+        symbols=symbols,
+        imports=imports,
+        raw_content=script_content[:12000],
+    )
 
     if component_name and component_name not in {s.name for s in parsed.symbols}:
         parsed.symbols.insert(0, _make_component_symbol(component_name))
-
-    # Extract Vue-specific constructs
-    if is_setup:
-        _extract_script_setup_constructs(script_content, parsed.symbols)
-    else:
-        _extract_options_api_constructs(script_content, parsed.symbols)
-
-    _extract_vue_runtime_features(script_content, parsed.symbols)
 
     # Detect template refs and slots from the template block
     template_content = _extract_template_block(content)
@@ -130,6 +150,48 @@ def _extract_script_blocks(content: str) -> tuple[tuple[str, str, bool], ...]:
     return tuple(blocks)
 
 
+def _extract_script_regions(
+    content: str,
+) -> tuple[tuple[str, str, bool, int], ...]:
+    """Executable scripts as ``(body, lang, is_setup, first_line)``.
+
+    ``first_line`` is the 1-based line in the original SFC of the stripped
+    body's first line, so parsed line numbers can be mapped back.
+    """
+    regions: list[tuple[str, str, bool, int]] = []
+    for attrs, start, end in _top_level_vue_script_spans(content):
+        if not _is_executable_vue_script(attrs):
+            continue
+        raw = content[start:end]
+        body = raw.strip()
+        if not body:
+            continue
+        lead = len(raw) - len(raw.lstrip())
+        first_line = content.count("\n", 0, start + lead) + 1
+        lang = _vue_attr_value(attrs, "lang").lower() or "js"
+        is_setup = bool(re.search(r"(?:^|\s)setup(?:\s|=|$)", attrs, re.I))
+        regions.append((body, lang, is_setup, first_line))
+    return tuple(regions)
+
+
+def executable_script_view(content: str) -> str:
+    """The SFC with everything but executable script bodies blanked out.
+
+    Newlines and offsets are preserved, so detectors that report line numbers
+    on the result stay correct for the original ``.vue`` file. Template,
+    style, comments and non-executable scripts contribute nothing.
+    """
+    keep = [False] * len(content)
+    for attrs, start, end in _top_level_vue_script_spans(content):
+        if _is_executable_vue_script(attrs):
+            for index in range(start, end):
+                keep[index] = True
+    return "".join(
+        char if keep[index] or char == "\n" else " "
+        for index, char in enumerate(content)
+    )
+
+
 def _extract_script_block(content: str) -> tuple[str, str, bool]:
     """Extract the preferred script for legacy single-script parser consumers.
 
@@ -148,7 +210,13 @@ def _extract_script_block(content: str) -> tuple[str, str, bool]:
 
 
 def _top_level_vue_script_blocks(content: str):
-    """Yield ``(attrs, body)`` only for executable, top-level SFC scripts."""
+    """Yield ``(attrs, body)`` only for top-level SFC scripts."""
+    for attrs, start, end in _top_level_vue_script_spans(content):
+        yield attrs, content[start:end]
+
+
+def _top_level_vue_script_spans(content: str):
+    """Yield ``(attrs, body_start, body_end)`` offsets of top-level SFC scripts."""
     lowered = content.lower()
     stack: list[str] = []
     position = 0
@@ -201,7 +269,7 @@ def _top_level_vue_script_blocks(content: str):
             if close_end < 0:
                 return
             if name == "script" and not stack:
-                yield attrs, content[tag_end + 1:close_start]
+                yield attrs, tag_end + 1, close_start
             position = close_end + 1
             continue
         if not attrs.rstrip().endswith("/") and name not in _VUE_VOID_TAGS:

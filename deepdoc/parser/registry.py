@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import ParsedFile
+from .csharp_parser import parse_csharp
 from .go_parser import parse_go
 from .java_parser import parse_java
 from .js_ts_parser import parse_js_ts
@@ -27,6 +28,7 @@ _REGISTRY: dict[str, tuple[str, callable]] = {
     ".vue": ("vue", parse_vue),
     ".java": ("java", parse_java),
     ".rs": ("rust", parse_rust),
+    ".cs": ("csharp", parse_csharp),
 }
 
 

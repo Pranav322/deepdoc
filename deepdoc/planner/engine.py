@@ -987,7 +987,9 @@ def _scan_one_source_file(
     line_count = len(content.splitlines())
 
     started = time.perf_counter()
-    matched_frameworks = [
+    # Java controller annotations share names with NestJS. Use Java's
+    # import-resolved endpoint evidence below for framework identification.
+    matched_frameworks = [] if language == "java" else [
         framework
         for framework, indicators in FRAMEWORK_INDICATORS.items()
         if any(indicator in content for indicator in indicators)
@@ -1016,6 +1018,8 @@ def _scan_one_source_file(
 
     started = time.perf_counter()
     endpoints = tuple(detect_endpoints(fpath, content, language)) if language else ()
+    if language == "java":
+        matched_frameworks.extend(ep.framework for ep in endpoints)
     timings["endpoint_detection"] = time.perf_counter() - started
     return _SourceScanResult(
         rel_path=rel_path,

@@ -771,3 +771,9 @@ side only.
 - Internal tool for a team working in: Python, Go, PHP, JS/TS — frameworks include Fastify, Express, Laravel, Django, Falcon, Go.
 - Goal: one-step solution to create and update docs with an embedded chatbot that can answer anything from the codebase, comparable in depth to Devin's DeepWiki.
 - Do not assume anything; stop and ask questions until the direction is clear.
+
+### Additional scanner coverage
+- Java has import-backed Spring controller route detection in `parser/routes/spring.py` for direct concrete controllers and literal paths. Rust and C# have symbol/import support. ASP.NET and Rust framework routing remain unsupported.
+- Route deduplication preserves all paths emitted by the winning detector at each registration site, including multiple mounts, and retains separate file ownership. Express chains stop at the end of their expression.
+- FastAPI and Django accept positional and keyword route arguments. FastAPI detection uses Python syntax to exclude quoted examples. Java and Rust symbol text uses UTF-8 node bytes.
+- Planning sub-scan language counts and empty-source diagnostics derive from the language registry. Engine fingerprint v12 invalidates prior routing results.

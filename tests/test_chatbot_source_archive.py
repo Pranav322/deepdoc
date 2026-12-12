@@ -5,10 +5,12 @@ import json
 from pathlib import Path
 import sqlite3
 
+from deepdoc.chatbot.answer_mixin import AnswerMixin
 from deepdoc.chatbot.persistence import (
     LEGACY_SOURCE_ARCHIVE_FILE,
     SOURCE_ARCHIVE_DB_FILE,
     load_source_archive,
+    load_source_catalog,
     save_source_archive,
 )
 from deepdoc.chatbot.source_archive import (
@@ -16,6 +18,24 @@ from deepdoc.chatbot.source_archive import (
     source_archive_needs_rebuild,
     update_source_archive,
 )
+
+
+def test_parser_extensions_reach_the_catalog_and_citation_lookup(tmp_path: Path) -> None:
+    languages = {"Catalog.cs": "csharp", "server.mjs": "javascript", "client.cjs": "javascript"}
+    for path in languages:
+        (tmp_path / path).write_text("// source\n", encoding="utf-8")
+    index_dir = tmp_path / ".deepdoc" / "chatbot"
+    build_source_archive(tmp_path, index_dir, {})
+    assert {e.file_path: e.language for e in load_source_catalog(index_dir)} == languages
+
+    answer = AnswerMixin()
+    for path, language in languages.items():
+        assert answer._mentioned_workspace_references(f"`{path}:1`") == [
+            {"file_path": path, "start_line": 1, "end_line": 1}
+        ]
+        assert answer._answer_file_references(f"See `{path}:1`.") == {path}
+        assert answer._language_for_path(path) == language
+    assert answer._mentioned_workspace_references("docs/Catalog.cs Catalog.csproj") == []
 
 
 def test_update_source_archive_removes_stale_entry_when_file_is_oversized(

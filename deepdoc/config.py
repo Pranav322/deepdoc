@@ -74,9 +74,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     # Descriptive only — fills the "languages" sentence in generation prompts.
     # Does NOT gate or broaden scanning; the scanner's supported-extension set
-    # (python/javascript/typescript/go/php/vue) is fixed and independent of
+    # (see parser/registry.py) is fixed and independent of
     # this list. Adding a language here does not make DeepDoc parse it.
-    "languages": ["python", "javascript", "typescript", "go", "php", "vue"],
+    "languages": ["python", "javascript", "typescript", "go", "php", "vue", "java", "rust", "csharp"],
     # Descriptive only, like `languages` above — names the frameworks in the
     # generation prompt. Does not gate or broaden detection.
     "frameworks": [],

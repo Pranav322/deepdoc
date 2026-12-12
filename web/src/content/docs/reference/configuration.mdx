@@ -45,7 +45,7 @@ empty value means "use the built-in default".
   include: { type: 'string[]', default: '[]', description: 'Glob patterns. Empty means everything not excluded.' },
   exclude: { type: 'string[]', default: '(a long default list)', description: 'Ships with sensible defaults for build output, dependencies and secrets.' },
   services: { type: 'string[]', default: '[]', description: 'Monorepo service roots, e.g. services/auth.' },
-  languages: { type: 'string[]', default: 'python, javascript, typescript, go, php, vue', description: 'Descriptive only — names the languages in prompts. Does not widen parsing.' },
+  languages: { type: 'string[]', default: 'python, javascript, typescript, go, php, vue, java, rust, csharp', description: 'Descriptive only — names the languages in prompts. Does not widen parsing.' },
   frameworks: { type: 'string[]', default: '[]', description: 'Descriptive only, like languages.' },
 }} />
 

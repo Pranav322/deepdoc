@@ -46,7 +46,6 @@ FRAMEWORK_PRIORITIES = {
 KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS: dict[str, str] = {
     ".kt": "Kotlin",
     ".kts": "Kotlin",
-    ".cs": "C#",
     ".rb": "Ruby",
     ".swift": "Swift",
     ".c": "C",

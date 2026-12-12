@@ -11,6 +11,7 @@ from .fastify import DETECTOR as FASTIFY_DETECTOR
 from .go import DETECTOR as GO_DETECTOR
 from .laravel import DETECTOR as LARAVEL_DETECTOR
 from .nestjs import DETECTOR as NESTJS_DETECTOR
+from .spring import DETECTOR as SPRING_DETECTOR
 
 ROUTE_DETECTOR_REGISTRY: dict[str, tuple[RegisteredRouteDetector, ...]] = {
     "javascript": (
@@ -34,6 +35,7 @@ ROUTE_DETECTOR_REGISTRY: dict[str, tuple[RegisteredRouteDetector, ...]] = {
     ),
     "go": (GO_DETECTOR,),
     "php": (LARAVEL_DETECTOR,),
+    "java": (SPRING_DETECTOR,),
 }
 
 

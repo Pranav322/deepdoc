@@ -7,6 +7,13 @@ The automated release workflow reads the section that matches the version in
 
 ## Unreleased
 
+### Scanner coverage
+
+- Added C# declarations, imports and source ranges, plus direct Spring controller route detection for Java.
+- Fixed Express chained route leakage and missing router mounts, FastAPI/Django keyword registrations, decorated Python methods, Java/Rust Unicode symbol extraction and missing Rust methods/constants.
+- Service planning retains registered language counts and source diagnostics list all parsers.
+
+
 ### Changed
 
 - **One website, one design.** deepdoc.tech, its product docs and the hosted app at

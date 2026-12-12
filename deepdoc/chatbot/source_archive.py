@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from ..parser.registry import language_for_extension
 from ..source_metadata import classify_source_kind
 from .persistence import (
     LEGACY_SOURCE_ARCHIVE_FILE,
@@ -253,28 +254,9 @@ def _source_catalog_entries(archive_data: dict[str, str]) -> list[SourceCatalogE
 
 def _language_for_path(rel_path: str) -> str:
     suffix = Path(rel_path).suffix.lower()
-    return {
-        ".py": "python",
-        ".js": "javascript",
-        ".jsx": "javascript",
-        ".ts": "typescript",
-        ".tsx": "typescript",
-        ".go": "go",
-        ".php": "php",
-        ".java": "java",
+    return language_for_extension(suffix) or {
         ".rb": "ruby",
-        ".rs": "rust",
-        ".vue": "vue",
-        ".svelte": "svelte",
-        ".html": "html",
-        ".css": "css",
-        ".scss": "scss",
-        ".sass": "sass",
-        ".json": "json",
-        ".toml": "toml",
-        ".yaml": "yaml",
         ".yml": "yaml",
-        ".ini": "ini",
         ".cfg": "ini",
     }.get(suffix, suffix.lstrip("."))
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from deepdoc.parser.base import Symbol
 from deepdoc.parser.php_parser import _extract_laravel_routes
-from deepdoc.parser.python_parser import _extract_module_constants
+from deepdoc.parser.python_parser import _extract_module_constants, parse_python
 from deepdoc.scanner import _build_clusters_from_llm
 
 
@@ -30,6 +32,26 @@ def test_python_module_constants_get_single_line_end_ranges() -> None:
     assert len(symbols) == 1
     assert symbols[0].start_line == 1
     assert symbols[0].end_line == 1
+
+
+def test_python_decorated_class_methods_keep_annotations_and_ranges() -> None:
+    source = (
+        "class Service:\n"
+        "    @classmethod\n"
+        "    async def ready(cls):\n"
+        "        return True\n"
+        "    @instrument\n"
+        "    def __init__(self):\n"
+        "        self.count = 0\n"
+    )
+    symbols = parse_python(Path("service.py"), source, "python").symbols
+
+    assert [(symbol.name, symbol.kind) for symbol in symbols] == [
+        ("Service", "class"), ("ready", "method"), ("__init__", "method")
+    ]
+    assert symbols[0].fields == ["self.count = 0"]
+    assert symbols[1].decorators == ["@classmethod"]
+    assert symbols[1].normalized_range() == (3, 4)
 
 
 def test_php_laravel_routes_get_single_line_end_ranges() -> None:

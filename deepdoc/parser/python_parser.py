@@ -70,6 +70,7 @@ def _walk(
         for child in node.children:
             if child.type == "block":
                 for method_node in child.children:
+                    method_node = _unwrap_decorated_definition(method_node)
                     if method_node.type in (
                         "function_definition",
                         "async_function_definition",
@@ -81,6 +82,12 @@ def _walk(
 
     for child in node.children:
         _walk(child, lines, symbols, imports, depth + 1)
+
+
+def _unwrap_decorated_definition(node):
+    if node.type == "decorated_definition":
+        return node.child_by_field_name("definition") or node
+    return node
 
 
 def _extract_function(node, lines: list[str], kind: str = "function") -> Symbol | None:
@@ -180,6 +187,7 @@ def _extract_class_fields(node, lines: list[str]) -> list[str]:
     for child in node.children:
         if child.type == "block":
             for stmt in child.children:
+                stmt = _unwrap_decorated_definition(stmt)
                 # Class-level assignments: name: type = value (dataclass fields, etc.)
                 if stmt.type in ("expression_statement", "assignment"):
                     line = (

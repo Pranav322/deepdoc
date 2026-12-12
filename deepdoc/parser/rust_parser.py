@@ -12,6 +12,7 @@ detection comes later).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 import re
 
 from .base import ParsedFile, Symbol
@@ -61,11 +62,11 @@ def _walk_with_attrs(node, lines: list[str], symbols: list[Symbol], imports: lis
     t = node.type
 
     if t == "use_declaration":
-        imports.append(_node_text(node, lines)[:200])
+        imports.append(_node_text(node)[:200])
         return
 
     if t == "attribute_item":
-        pending_attrs.append(_node_text(node, lines)[:120])
+        pending_attrs.append(_node_text(node)[:120])
         return
 
     if t == "function_item":
@@ -112,16 +113,19 @@ def _walk_with_attrs(node, lines: list[str], symbols: list[Symbol], imports: lis
 # ---------------------------------------------------------------------------
 
 
-def _add_fn(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
-    name = _named_child_text(node, "identifier", lines)
+def _add_fn(
+    node, lines: list[str], symbols: list[Symbol], attrs: list[str],
+    *, kind: Literal["function", "method"] = "function",
+) -> None:
+    name = _item_name(node)
     if not name:
         return
     pub = _has_visibility(node)
     doc = _gather_doc_comments(node, lines)
-    sig = _node_text(node, lines)[:300]
+    sig = _node_text(node)[:300]
     body = _node_body_preview(node, lines, 8)
     symbols.append(Symbol(
-        name=name, kind="function", signature=sig, docstring=doc,
+        name=name, kind=kind, signature=sig, docstring=doc,
         body_preview=body, start_line=node.start_point[0] + 1,
         end_line=node.end_point[0] + 1, decorators=list(attrs),
         visibility="public" if pub else "", is_exported=pub,
@@ -129,13 +133,13 @@ def _add_fn(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> 
 
 
 def _add_struct(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
-    name = _named_child_text(node, "type_identifier", lines)
+    name = _item_name(node)
     if not name:
         return
     pub = _has_visibility(node)
     doc = _gather_doc_comments(node, lines)
-    sig = _node_text(node, lines)[:300]
-    fields = _extract_fields(node, lines)
+    sig = _node_text(node)[:300]
+    fields = _extract_fields(node)
     symbols.append(Symbol(
         name=name, kind="class", signature=sig, docstring=doc,
         fields=fields, start_line=node.start_point[0] + 1,
@@ -145,13 +149,13 @@ def _add_struct(node, lines: list[str], symbols: list[Symbol], attrs: list[str])
 
 
 def _add_enum(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
-    name = _named_child_text(node, "type_identifier", lines)
+    name = _item_name(node)
     if not name:
         return
     pub = _has_visibility(node)
     doc = _gather_doc_comments(node, lines)
-    sig = _node_text(node, lines)[:300]
-    variants = _extract_enum_variants(node, lines)
+    sig = _node_text(node)[:300]
+    variants = _extract_enum_variants(node)
     symbols.append(Symbol(
         name=name, kind="enum", signature=sig, docstring=doc,
         fields=variants, start_line=node.start_point[0] + 1,
@@ -161,21 +165,20 @@ def _add_enum(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -
 
 
 def _add_trait(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
-    name = _named_child_text(node, "type_identifier", lines)
+    name = _item_name(node)
     if not name:
         return
     pub = _has_visibility(node)
     doc = _gather_doc_comments(node, lines)
-    sig = _node_text(node, lines)[:300]
-    # Extract method signatures from trait body
+    sig = _node_text(node)[:300]
     method_sigs = []
-    for child in node.children:
-        if child.type in ("declaration_list",):
-            for item in child.children:
-                if item.type == "function_item":
-                    mname = _named_child_text(item, "name", lines) or "?"
-                    msig = _node_text(item, lines)[:200]
-                    method_sigs.append(f"fn {mname}{msig.split('fn ')[-1] if 'fn ' in msig else ''}"[:120])
+    body = node.child_by_field_name("body")
+    if body:
+        for item in body.named_children:
+            if item.type in {"function_item", "function_signature_item"}:
+                block = item.child_by_field_name("body")
+                declaration = item.text[:block.start_byte - item.start_byte] if block else item.text
+                method_sigs.append(declaration.decode("utf-8").rstrip()[:120])
     symbols.append(Symbol(
         name=name, kind="interface", signature=sig, docstring=doc,
         fields=method_sigs, start_line=node.start_point[0] + 1,
@@ -185,31 +188,19 @@ def _add_trait(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) 
 
 
 def _add_impl(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
-    """Extract the impl target name and any associated functions."""
-    type_name = _impl_target_name(node, lines) or ""
-    for child in node.children:
-        if child.type == "function_item":
-            name = _named_child_text(child, "identifier", lines)
-            if not name:
-                continue
-            fn_attrs = list(attrs)  # inherit from impl block attrs
-            sig = _node_text(child, lines)[:300]
-            body = _node_body_preview(child, lines, 8)
-            doc = _gather_doc_comments(child, lines)
-            pub = _has_visibility(child)
-            symbols.append(Symbol(
-                name=name, kind="method", signature=sig, docstring=doc,
-                body_preview=body, start_line=child.start_point[0] + 1,
-                end_line=child.end_point[0] + 1, decorators=fn_attrs,
-                visibility="public" if pub else "", is_exported=pub,
-            ))
+    body = node.child_by_field_name("body")
+    if body is None:
+        return
+    for item in body.named_children:
+        if item.type == "function_item":
+            _add_fn(item, lines, symbols, attrs + _outer_attributes(item), kind="method")
 
 
 def _add_type(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
-    name = _named_child_text(node, "type_identifier", lines)
+    name = _item_name(node)
     if not name:
         return
-    sig = _node_text(node, lines)[:300]
+    sig = _node_text(node)[:300]
     symbols.append(Symbol(
         name=name, kind="type", signature=sig,
         start_line=node.start_point[0] + 1, end_line=node.end_point[0] + 1,
@@ -218,10 +209,10 @@ def _add_type(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -
 
 
 def _add_const_static(node, lines: list[str], symbols: list[Symbol], kind: str, attrs: list[str]) -> None:
-    name = _named_child_text(node, "name", lines)
+    name = _item_name(node)
     if not name:
         return
-    sig = _node_text(node, lines)[:200]
+    sig = _node_text(node)[:200]
     symbols.append(Symbol(
         name=name, kind="constant", signature=sig,
         start_line=node.start_point[0] + 1, end_line=node.end_point[0] + 1,
@@ -234,11 +225,8 @@ def _add_const_static(node, lines: list[str], symbols: list[Symbol], kind: str, 
 # ---------------------------------------------------------------------------
 
 
-def _node_text(node, lines: list[str]) -> str:
-    ls, le = node.start_point[0], node.end_point[0]
-    if ls == le:
-        return lines[ls][node.start_point[1]:node.end_point[1]] if ls < len(lines) else ""
-    return "\n".join(lines[ls:le + 1])
+def _node_text(node) -> str:
+    return node.text.decode("utf-8")
 
 
 def _node_body_preview(node, lines: list[str], limit: int = 8) -> str:
@@ -250,11 +238,9 @@ def _node_body_preview(node, lines: list[str], limit: int = 8) -> str:
     return "\n".join(lines[start:end + 1])
 
 
-def _named_child_text(node, child_type: str, lines: list[str]) -> str:
-    for child in node.children:
-        if child.type == child_type:
-            return _node_text(child, lines)
-    return ""
+def _item_name(node) -> str:
+    name = node.child_by_field_name("name")
+    return _node_text(name) if name is not None else ""
 
 
 def _find_block_child(node):
@@ -271,15 +257,14 @@ def _has_visibility(node) -> bool:
     return False
 
 
-def _gather_attributes(node) -> list[str]:
-    """Extract #[...] attributes from preceding siblings."""
+def _outer_attributes(node) -> list[str]:
     attrs = []
-    for child in node.children:
-        if child.type in ("attribute_item", "inner_attribute_item"):
-            text = child.text.decode("utf-8") if hasattr(child, "text") else ""
-            if text.startswith("#"):
-                attrs.append(text.strip())
-    return attrs
+    sibling = node.prev_named_sibling
+    while sibling and sibling.type in {"attribute_item", "line_comment", "block_comment"}:
+        if sibling.type == "attribute_item":
+            attrs.append(_node_text(sibling)[:120])
+        sibling = sibling.prev_named_sibling
+    return list(reversed(attrs))
 
 
 def _gather_doc_comments(node, lines: list[str]) -> str:
@@ -297,39 +282,30 @@ def _gather_doc_comments(node, lines: list[str]) -> str:
     return "\n".join(reversed(docs))
 
 
-def _extract_fields(node, lines: list[str]) -> list[str]:
+def _extract_fields(node) -> list[str]:
     """Extract struct field names from field_declaration_list."""
     fields = []
     for child in node.children:
         if child.type == "field_declaration_list":
             for fc in child.children:
                 if fc.type == "field_declaration":
-                    name = _named_child_text(fc, "identifier", lines)
+                    name = _item_name(fc)
                     if name:
                         fields.append(name)
     return fields
 
 
-def _extract_enum_variants(node, lines: list[str]) -> list[str]:
+def _extract_enum_variants(node) -> list[str]:
     """Extract enum variant names."""
     variants = []
     for child in node.children:
         if child.type == "enum_variant_list":
             for vc in child.children:
                 if vc.type == "enum_variant":
-                    name = _named_child_text(vc, "identifier", lines) or _node_text(vc, lines)[:40]
+                    name = _item_name(vc) or _node_text(vc)[:40]
                     if name:
                         variants.append(name)
     return variants
-
-
-def _impl_target_name(node, lines: list[str]) -> str:
-    """Extract the type being implemented (e.g., 'MyStruct' or 'MyTrait for MyStruct')."""
-    parts = []
-    for child in node.children:
-        if child.type in ("type_identifier", "scoped_type_identifier"):
-            parts.append(_node_text(child, lines))
-    return " for ".join(parts) if parts else ""
 
 
 # ---------------------------------------------------------------------------

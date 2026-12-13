@@ -1266,7 +1266,15 @@ def serve(port):
 
 
 @main.command("deploy", short_help="Deploy the generated docs.")
-def _deploy():
+@click.option(
+    "--allow-invalid",
+    is_flag=True,
+    help=(
+        "Build the site even when some pages are marked invalid or stub. They are "
+        "listed as warnings instead of blocking. Failed pages still block."
+    ),
+)
+def _deploy(allow_invalid):
     """Deploy the generated documentation.
 
     \b
@@ -1293,14 +1301,20 @@ def _deploy():
         )
         sys.exit(1)
 
-    blockers = _deployment_quality_blockers(repo_root, output_dir)
+    blockers = _deployment_quality_blockers(
+        repo_root, output_dir, allow_invalid=allow_invalid
+    )
     if blockers:
         raise click.ClickException(
             "Refusing to deploy docs with unresolved quality issues:\n- "
             + "\n- ".join(blockers)
             + "\nRegenerate with `deepdoc generate --force` (docs already exist, so plain "
-            "`deepdoc generate` refuses), then deploy again."
+            "`deepdoc generate` refuses), then deploy again. Or pass `--allow-invalid` "
+            "to publish pages marked invalid or stub anyway."
         )
+    if allow_invalid:
+        for warning in _deployment_quality_soft_issues(repo_root, output_dir):
+            console.print(f"[yellow]Publishing anyway (--allow-invalid): {warning}[/yellow]")
 
     _ensure_node_installed()
     _ensure_node_modules(site_dir)
@@ -1738,8 +1752,12 @@ def _add_gitignore_entries(repo_root: Path, entries: list[str]) -> None:
                 f.write(f"{e}\n")
 
 
-def _deployment_quality_blockers(repo_root: Path, output_dir: Path) -> list[str]:
-    blockers: list[str] = []
+def _deployment_quality_issues(
+    repo_root: Path, output_dir: Path
+) -> tuple[list[str], list[str]]:
+    """Return (hard, soft) deploy issues. Soft = invalid/stub pages."""
+    hard: list[str] = []
+    soft: list[str] = []
 
     quality_path = repo_root / ".deepdoc" / "generation_quality.json"
     if quality_path.exists():
@@ -1750,9 +1768,9 @@ def _deployment_quality_blockers(repo_root: Path, output_dir: Path) -> list[str]
         pages_failed = int(payload.get("pages_failed", 0) or 0)
         pages_invalid = int(payload.get("pages_invalid", 0) or 0)
         if pages_failed:
-            blockers.append(f"generation has {pages_failed} failed page(s)")
+            hard.append(f"generation has {pages_failed} failed page(s)")
         if pages_invalid:
-            blockers.append(f"generation has {pages_invalid} invalid page(s)")
+            soft.append(f"generation has {pages_invalid} invalid page(s)")
 
     if output_dir.exists():
         invalid_pages: list[str] = []
@@ -1767,13 +1785,22 @@ def _deployment_quality_blockers(repo_root: Path, output_dir: Path) -> list[str]
             if "stub: true" in content:
                 stub_pages.append(doc_path.stem)
         if invalid_pages:
-            blockers.append(
-                "invalid docs present: " + ", ".join(invalid_pages[:8])
-            )
+            soft.append("invalid docs present: " + ", ".join(invalid_pages[:8]))
         if stub_pages:
-            blockers.append("stub docs present: " + ", ".join(stub_pages[:8]))
+            soft.append("stub docs present: " + ", ".join(stub_pages[:8]))
 
-    return blockers
+    return hard, soft
+
+
+def _deployment_quality_blockers(
+    repo_root: Path, output_dir: Path, *, allow_invalid: bool = False
+) -> list[str]:
+    hard, soft = _deployment_quality_issues(repo_root, output_dir)
+    return hard if allow_invalid else hard + soft
+
+
+def _deployment_quality_soft_issues(repo_root: Path, output_dir: Path) -> list[str]:
+    return _deployment_quality_issues(repo_root, output_dir)[1]
 
 
 def _quality_stats_blockers(stats: dict[str, Any]) -> list[str]:

@@ -118,13 +118,24 @@ class TestClaimValidation:
         result = validator.validate(claims)
         assert not result.is_valid
 
-    def test_hallucinated_file_fails(self):
+    def test_single_hallucinated_file_only_warns(self):
         scan = self._make_scan(files=["src/main.py"])
         validator = ClaimValidator(scan)
         claims = [Claim(claim_type="file_ref", claim_text="src/fake.py:99")]
         result = validator.validate(claims)
-        assert not result.is_valid
+        assert result.is_valid
         assert "src/fake.py" in result.hallucinated_files
+        assert result.warnings
+
+    def test_many_hallucinated_files_fail(self):
+        scan = self._make_scan(files=["src/main.py"])
+        validator = ClaimValidator(scan)
+        claims = [
+            Claim(claim_type="file_ref", claim_text=f"src/fake{i}.py:9") for i in range(3)
+        ]
+        result = validator.validate(claims)
+        assert not result.is_valid
+        assert len(result.hallucinated_files) == 3
 
     def test_real_file_passes(self):
         scan = self._make_scan(files=["src/main.py"])
@@ -133,13 +144,23 @@ class TestClaimValidation:
         result = validator.validate(claims)
         assert result.is_valid
 
-    def test_fabricated_framework_fails(self):
+    def test_single_fabricated_framework_only_warns(self):
         scan = self._make_scan(frameworks=["express"])
         validator = ClaimValidator(scan)
         claims = [Claim(claim_type="framework", claim_text="built with Spring Boot")]
         result = validator.validate(claims)
-        assert not result.is_valid
+        assert result.is_valid
         assert result.fabricated_frameworks
+        assert result.warnings
+
+    def test_many_fabricated_frameworks_fail(self):
+        scan = self._make_scan(frameworks=["express"])
+        validator = ClaimValidator(scan)
+        claims = [
+            Claim(claim_type="framework", claim_text=f"built with Fake{i}") for i in range(3)
+        ]
+        result = validator.validate(claims)
+        assert not result.is_valid
 
     def test_correct_framework_passes(self):
         scan = self._make_scan(frameworks=["express"])

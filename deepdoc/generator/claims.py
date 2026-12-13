@@ -30,6 +30,11 @@ class Claim:
     confidence: float = 0.0
 
 
+# Unmatched file/framework mentions tolerated per page before it is invalid.
+_MAX_UNMATCHED_FILE_REFS = 2
+_MAX_UNMATCHED_FRAMEWORKS = 2
+
+
 @dataclass
 class ClaimValidation:
     """Result of validating claims against repository evidence."""
@@ -216,20 +221,31 @@ class ClaimValidator:
                 f"(max 4 allowed). Remove fabricated call chains or add to evidence."
             )
 
+        # A lone unmatched path or framework mention is usually a regex false
+        # positive (frontend repos, example snippets, aliases), so it warns; a
+        # cluster of them is a real fabrication signal and fails the page.
         if result.hallucinated_files:
-            result.is_valid = False
-            result.errors.append(
+            msg = (
                 f"Page references {len(result.hallucinated_files)} nonexistent files: "
                 f"{', '.join(result.hallucinated_files[:5])}"
             )
+            if len(result.hallucinated_files) >= _MAX_UNMATCHED_FILE_REFS + 1:
+                result.is_valid = False
+                result.errors.append(msg)
+            else:
+                result.warnings.append(msg)
 
         if result.fabricated_frameworks:
-            result.is_valid = False
-            result.errors.append(
+            msg = (
                 f"Page claims unsupported frameworks: "
                 f"{', '.join(result.fabricated_frameworks)}. "
                 f"Remove or add framework detector support."
             )
+            if len(result.fabricated_frameworks) >= _MAX_UNMATCHED_FRAMEWORKS + 1:
+                result.is_valid = False
+                result.errors.append(msg)
+            else:
+                result.warnings.append(msg)
 
         return result
 

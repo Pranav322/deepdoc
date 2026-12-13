@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## [0.7.2] - 2026-12-13
+
+### Hosted generation
+
+- One flagged page no longer discards a whole hosted build. `deepdoc deploy` has a new `--allow-invalid` flag that publishes pages marked invalid or stub and lists them as warnings; failed pages still block. The hosted runner passes it.
+- Build progress is live. The runner publishes the running command's output every few seconds, the progress screen shows the current step under the active stage, and a collapsible build log shows the output as it arrives. The stage list also stays lit while the build machine is starting (`queued`) instead of going blank for a few seconds.
+- The owner of a private site now sees a live, scaled preview of it on the project page. The shared screenshot service is signed out and cannot capture a private site, so it used to show a placeholder.
+
+- The runner redacts the GitHub token from everything it prints and publishes (command output, `status.json` log tail, errors), not only from the echoed command line, and cuts the log tail so it can never begin inside a terminal escape sequence.
+- A build whose machine dies (out of memory, evicted) is now noticed and shown as failed with the reason, instead of spinning in "running" forever and blocking regeneration. The task ARN is recorded at dispatch so ECS can be asked about it.
+- A failed build no longer spends one of the user's two daily starts.
+- Regenerating with a different letter case (`Acme/Widgets` vs `acme/widgets`) reuses the existing site instead of creating a second one. Casing comes from what is stored, then GitHub's own.
+- Deleting a project now releases its repo and removes its site files, status and thumbnails from storage, not just the database row.
+- The runner image pre-installs the generated site's npm dependencies, so builds skip a multi-minute `npm install`.
+- The private-site preview is clickable across the whole card, and its frame no longer flashes white before it loads.
+
+### Quality
+
+- `ClaimValidator` no longer fails a page for a single unmatched file path or framework mention. Up to 2 of each warn; 3 or more mark the page invalid. This was failing frontend pages on regex false positives.
+
 ## [0.7.1] - 2026-12-12
 
 ### Generated sites

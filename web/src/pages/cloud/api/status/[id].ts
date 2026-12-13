@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { requireSession } from "../../../../lib/hosted/session";
-import { fetchJobStatus } from "../../../../lib/hosted/queue";
+import { fetchLiveJobStatus, syncProjectStatus } from "../../../../lib/hosted/jobs";
 
 // Ported from handleStatus in web/hosted/src/index.ts.
 export const GET: APIRoute = async ({ params, locals, cookies }) => {
@@ -22,13 +22,11 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
     .first();
   if (!owned) return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
 
-  const result = await fetchJobStatus(env, jobId);
+  // Also notices a build whose machine died (out of memory and the like), which
+  // can never report that itself.
+  const result = await fetchLiveJobStatus(env, jobId);
 
-  if (result.status) {
-    await env.DB.prepare("UPDATE projects SET status = ? WHERE job_id = ? AND user_login = ?")
-      .bind(result.status, jobId, user.login)
-      .run();
-  }
+  if (result.status) await syncProjectStatus(env, user.login, jobId, result.status);
 
   return new Response(result.text, { headers: { "Content-Type": "application/json" } });
 };

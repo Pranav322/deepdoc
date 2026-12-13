@@ -1,8 +1,11 @@
 import type { APIRoute } from "astro";
 import { requireSession, isUnlimited, countRecentStarts, parseGithubRepoUrl, MAX_SAVED_PROJECTS, MAX_STARTS_PER_DAY } from "../../../lib/hosted/session";
-import { enqueueJob, fetchJobStatus } from "../../../lib/hosted/queue";
+import { enqueueJob } from "../../../lib/hosted/queue";
+import { canonicalRepoName, fetchLiveJobStatus, syncProjectStatus } from "../../../lib/hosted/jobs";
 
 interface RepoMeta {
+  /** GitHub's canonical `owner/repo` casing. */
+  fullName: string | null;
   description: string | null;
   language: string | null;
   stars: number | null;
@@ -47,6 +50,7 @@ async function fetchRepoMeta(
   if (res.status === 404) return "missing";
   if (!res.ok) return null;
   const json = (await res.json().catch(() => null)) as {
+    full_name?: string | null;
     description?: string | null;
     language?: string | null;
     stargazers_count?: number | null;
@@ -54,6 +58,7 @@ async function fetchRepoMeta(
   } | null;
   if (!json) return null;
   return {
+    fullName: json.full_name ?? null,
     description: json.description ?? null,
     language: json.language ?? null,
     stars: json.stargazers_count ?? null,
@@ -118,10 +123,10 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
   // One canonical site per repo: if this repo already has a site owned by a
   // different DeepDoc user, refuse — a second user must not clobber it.
   const existingJobRow = await env.DB.prepare(
-    "SELECT job_id, owner_login FROM owner_repo_jobs WHERE LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
+    "SELECT owner, repo, job_id, owner_login FROM owner_repo_jobs WHERE LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
   )
     .bind(owner, repo)
-    .first<{ job_id: string; owner_login: string | null }>();
+    .first<{ owner: string; repo: string; job_id: string; owner_login: string | null }>();
   if (existingJobRow) {
     const ownedByOther =
       existingJobRow.owner_login &&
@@ -136,7 +141,12 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
     }
     // Owner clicking again while a job is already running — hand back the
     // in-flight job instead of enqueuing a duplicate.
-    const existing = await fetchJobStatus(env, existingJobRow.job_id);
+    // A build whose machine died is not in flight. Without this check it would
+    // read as running forever and the owner could never regenerate.
+    const existing = await fetchLiveJobStatus(env, existingJobRow.job_id);
+    if (existing.status === "failed" && existingJobRow.owner_login) {
+      await syncProjectStatus(env, existingJobRow.owner_login, existingJobRow.job_id, "failed");
+    }
     // `status === null` means jobs/{id}/status.json does not exist yet — the
     // window between enqueue and the container writing its first status. That
     // is in-flight, not absent. Treating null as falsy here let a second
@@ -205,6 +215,21 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
   const avatarUrl = meta?.avatarUrl ?? body?.avatarUrl ?? null;
   const stars = meta?.stars ?? body?.stars ?? null;
 
+  // One casing per repo. owner_repo_jobs and projects are keyed case-sensitively,
+  // so `Acme/Widgets` and `acme/widgets` would otherwise be two rows, two sites and
+  // two R2 prefixes for one repository. Prefer what is already stored, then GitHub's
+  // own casing, then what was typed.
+  const existingProject = await env.DB.prepare(
+    "SELECT owner, repo FROM projects WHERE user_login = ? AND LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
+  )
+    .bind(user.login, owner, repo)
+    .first<{ owner: string; repo: string }>();
+  const canonical = canonicalRepoName({ owner, repo }, [existingJobRow, existingProject], meta?.fullName);
+  owner = canonical.owner;
+  repo = canonical.repo;
+  const projectOwner = existingProject?.owner ?? owner;
+  const projectRepo = existingProject?.repo ?? repo;
+
   // Dispatch: this endpoint mints the job_id, writes the job's input to R2 and
   // starts one isolated Fargate task for it. github_token travels via R2 (read
   // once, then deleted by the task), never in the RunTask call.
@@ -242,8 +267,8 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
          visibility = excluded.visibility, stars = excluded.stars`,
     ).bind(
       user.login,
-      owner,
-      repo,
+      projectOwner,
+      projectRepo,
       job.job_id,
       job.status,
       now,

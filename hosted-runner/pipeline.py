@@ -6,7 +6,9 @@ source of truth for what a generation actually does.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import mimetypes
 import os
 import shutil
@@ -107,6 +109,52 @@ def _current_execution_name() -> str | None:
         return None
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+# Values that must never reach CloudWatch, status.json or the UI (the user's GitHub
+# token). git can echo the clone URL, token included, in its error output.
+_SECRETS: set[str] = set()
+
+
+def register_secret(value: str | None) -> None:
+    if value and len(value) >= 8:
+        _SECRETS.add(value)
+
+
+def redact_text(text: str) -> str:
+    for secret in _SECRETS:
+        text = text.replace(secret, "***")
+    return text
+
+
+def _clean_tail(log: list | None, limit: int) -> str:
+    """Last `limit` characters of the log, redacted and free of terminal control
+    codes. Control codes are stripped *before* the final cut, and the window is
+    started on a line boundary, so a slice can never begin inside an escape
+    sequence."""
+    if not log:
+        return ""
+    joined = "\n".join(log)
+    window = joined[-(limit * 4):]
+    if len(joined) > len(window):
+        window = window.split("\n", 1)[-1]  # drop the line the window began inside
+    text = _ANSI_RE.sub("", redact_text(window)).replace("\r", "\n")
+    return text[-limit:]
+
+
+def current_step(log: list | None) -> str | None:
+    """A short human label for what the build is doing right now: the most recent
+    meaningful output line, with terminal control codes and progress-bar redraws
+    stripped. Shown under the stage list while a build runs."""
+    if not log:
+        return None
+    for raw in reversed(_clean_tail(log, 2000).splitlines()):
+        line = raw.strip()
+        if len(line) >= 4 and not line.startswith("$ ") and any(c.isalpha() for c in line):
+            return line[:140]
+    return None
+
+
 def write_status(job_id: str, status: str, error: str | None = None, log: list | None = None) -> None:
     """Best-effort publish of jobs/{job_id}/status.json to R2 — this is what the
     Worker reads to report progress, now that there's no long-lived runner to
@@ -117,8 +165,9 @@ def write_status(job_id: str, status: str, error: str | None = None, log: list |
     body = {
         "job_id": job_id,
         "status": status,
-        "error": error,
-        "log_tail": ("\n".join(log)[-4000:] if log else None),
+        "error": redact_text(error) if error else error,
+        "step": current_step(log),
+        "log_tail": (_clean_tail(log, 4000) if log else None),
         "execution_name": _current_execution_name(),
         "updated_at": int(time.time()),
     }
@@ -242,16 +291,52 @@ def upload_site_to_r2(owner: str, repo: str, site_out: Path, log: list) -> None:
         log.append(f"stale-file sweep failed (non-fatal): {exc}")
 
 
+# The image pre-installs the generated site's npm dependencies here (see the
+# Dockerfile), so `deepdoc deploy` does not spend a minute or more on `npm install`
+# for every build. Seeding only applies while package.json matches byte for byte.
+NODE_CACHE = Path(os.environ.get("DEEPDOC_NODE_CACHE", "/opt/deepdoc-node"))
+
+
+def seed_node_modules(site_dir: Path, log: list) -> bool:
+    """Copy the image's pre-installed node_modules into the generated site and stamp
+    it the way `deepdoc deploy` expects, so it skips `npm install`. Returns False
+    (and leaves everything to a normal install) when there is no cache, the site
+    already has node_modules, or package.json differs from the one that was baked."""
+    cache_modules = NODE_CACHE / "node_modules"
+    cache_pkg = NODE_CACHE / "package.json"
+    pkg = site_dir / "package.json"
+    dest = site_dir / "node_modules"
+    try:
+        if not (cache_modules.is_dir() and cache_pkg.is_file() and pkg.is_file()) or dest.exists():
+            return False
+        want = pkg.read_bytes()
+        if cache_pkg.read_bytes() != want:
+            log.append("site package.json differs from the pre-installed one; running npm install")
+            return False
+        shutil.copytree(cache_modules, dest, symlinks=True)
+        (dest / ".deepdoc-pkg-sha").write_text(hashlib.sha256(want).hexdigest())
+        log.append("seeded node_modules from the image (skipping npm install)")
+        return True
+    except Exception as exc:  # noqa: BLE001 — worst case is a normal npm install
+        shutil.rmtree(dest, ignore_errors=True)
+        log.append(f"could not seed node_modules (non-fatal): {exc}")
+        return False
+
+
+PROGRESS_INTERVAL = float(os.environ.get("DEEPDOC_PROGRESS_INTERVAL", "2.5"))
+
+
 def _run(
     cmd: list[str],
     cwd: Path,
     log: list,
     extra_env: dict[str, str] | None = None,
     redact: str | None = None,
+    on_progress: "Callable[[list[str]], None] | None" = None,
 ) -> None:
     echoed = " ".join(cmd)
-    if redact:
-        echoed = echoed.replace(redact, "***")
+    register_secret(redact)
+    echoed = redact_text(echoed)
     log.append(f"$ {echoed}")
     print(f"$ {echoed}", flush=True)
     env = {**os.environ, **extra_env} if extra_env else None
@@ -272,9 +357,19 @@ def _run(
     )
     output_lines: list[str] = []
     assert proc.stdout is not None
+    last_flush = time.monotonic()
     for line in proc.stdout:
+        line = redact_text(line)
         print(line, end="", flush=True)
         output_lines.append(line)
+        # Publish live progress at most every PROGRESS_INTERVAL seconds so the UI
+        # sees the build move instead of one update per stage.
+        if on_progress is not None and time.monotonic() - last_flush >= PROGRESS_INTERVAL:
+            last_flush = time.monotonic()
+            try:
+                on_progress(output_lines)
+            except Exception:  # noqa: BLE001 — progress is best-effort
+                pass
     proc.wait()
     combined = "".join(output_lines)
     log.append(combined)
@@ -345,12 +440,21 @@ def run_generation(
     """Clone → generate → deploy → upload. Calls on_status at each stage.
     Returns {status, site_path?/error?, log}. Never raises — failures come back
     as {status: 'failed', error}."""
+    register_secret(github_token)
     log: list = []
     job_dir = WORK_ROOT / job_id
     repo_dir = job_dir / "repo"
 
+    current = ["queued"]
+
     def stage(s: str, err: str | None = None) -> None:
+        current[0] = s
         on_status(s, err, log)
+
+    def progress(lines: list[str]) -> None:
+        # The running command's output is appended to `log` only when it exits,
+        # so publish the lines seen so far on top of the committed log.
+        on_status(current[0], None, log + ["".join(lines)])
 
     try:
         stage("cloning")
@@ -373,15 +477,19 @@ def run_generation(
             )
 
         stage("generating")
-        _run([DEEPDOC_BIN, "generate", "--clean", "--yes"], cwd=repo_dir, log=log, extra_env=budget_env(job_dir))
+        _run([DEEPDOC_BIN, "generate", "--clean", "--yes"], cwd=repo_dir, log=log, extra_env=budget_env(job_dir), on_progress=progress)
 
         stage("building")
+        seed_node_modules(repo_dir / "site", log)
         # basePath baked at build time to match the /{owner}/{repo}/ serving path.
+        # --allow-invalid: a page the claim validator flagged must not discard the
+        # whole site; it is published and listed as a warning in the build log.
         _run(
-            [DEEPDOC_BIN, "deploy"],
+            [DEEPDOC_BIN, "deploy", "--allow-invalid"],
             cwd=repo_dir,
             log=log,
             extra_env={"NEXT_PUBLIC_BASE_PATH": f"/{owner}/{repo}"},
+            on_progress=progress,
         )
 
         site_out = repo_dir / "site" / "out"

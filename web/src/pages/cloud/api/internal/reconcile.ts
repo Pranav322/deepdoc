@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { fetchJobStatus } from "../../../../lib/hosted/queue";
+import { fetchLiveJobStatus, syncProjectStatus } from "../../../../lib/hosted/jobs";
 
 /**
  * Sweeps `projects` rows stuck in a non-terminal status and refreshes them
@@ -43,7 +43,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   let stillPending = 0;
 
   for (const row of results) {
-    const refreshed = await fetchJobStatus(env, row.job_id);
+    const refreshed = await fetchLiveJobStatus(env, row.job_id);
     // fetchJobStatus returns status: null both when jobs/{id}/status.json
     // doesn't exist yet (genuinely still queued) and on a parse failure —
     // either way, "no new information" means leave the row alone rather
@@ -52,9 +52,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       stillPending++;
       continue;
     }
-    await env.DB.prepare("UPDATE projects SET status = ? WHERE job_id = ? AND user_login = ?")
-      .bind(refreshed.status, row.job_id, row.user_login)
-      .run();
+    await syncProjectStatus(env, row.user_login, row.job_id, refreshed.status);
     updated.push({ owner: row.owner, repo: row.repo, from: row.status, to: refreshed.status });
   }
 

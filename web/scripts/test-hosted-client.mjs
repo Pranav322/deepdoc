@@ -44,6 +44,8 @@ function harness({ fetchImpl, present = ["stage-list", "result-slot", "gen-elaps
   const scheduled = [];
   const ctx = {
     document: {
+      body: { dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false } },
+      documentElement: { dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, getAttribute: () => null },
       getElementById: (id) => els.get(id) || null,
       createElement: (t) => makeEl(t),
       addEventListener() {}, removeEventListener() {},
@@ -64,7 +66,7 @@ function harness({ fetchImpl, present = ["stage-list", "result-slot", "gen-elaps
     console,
   };
   const fn = new Function(...Object.keys(ctx), src +
-    "\n;return { poll, escapeHtml, pollDelayMs, selectRepoByName, state, route," +
+    "\n;return { poll, renderStageList, renderProjectDetail, fitLivePreview, escapeHtml, pollDelayMs, selectRepoByName, state, route," +
     " onGallerySearch, parseGithubUrlClient, startFromGallery, consumePendingRepo," +
     " getStartInFlight: () => startInFlight, setStartInFlight: (v) => { startInFlight = v; } };");
   const api = fn(...Object.values(ctx));
@@ -130,6 +132,53 @@ const check = (name, cond) => { assert.ok(cond, "FAILED: " + name); console.log(
   });
   await api.poll("job4", "a", "b");
   check("in-progress status reschedules", scheduled.length === 1 && scheduled[0].ms === 2000);
+}
+
+// ── 4b. 'queued' keeps the first stage lit; live step + log reach the UI ──
+{
+  const rows = (html) => (html.match(/class="stage-row ([a-z]*)"/g) || []).map((m) => m.replace(/.*row ([a-z]*)"/, "$1"));
+  const { api, els } = harness({
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      json: async () => ({ status: "queued", step: "Planning 12 pages", log_tail: "line one\nline two" }),
+    }),
+    present: ["stage-list", "result-slot", "gen-elapsed", "content", "gen-log-pre"],
+  });
+  await api.poll("jobq", "a", "b");
+  const html = els.get("stage-list").innerHTML;
+  check("queued lights the first stage instead of greying all three", rows(html)[0] === "active" && rows(html).length === 3);
+  check("queued says the build environment is starting", /Starting the build environment/.test(html));
+  check("the live step shows under the active stage", /class="stage-live">Planning 12 pages</.test(html));
+  check("log_tail lands in the build log drawer", els.get("gen-log-pre").textContent === "line one\nline two");
+
+  api.renderStageList("generating", "");
+  check("an unknown status keeps the last position, never blanks", (api.renderStageList("mystery", ""), rows(els.get("stage-list").innerHTML).includes("active")));
+  api.renderStageList("generating", "<img src=x onerror=alert(1)>");
+  check("the live step is escaped", !/<img/.test(els.get("stage-list").innerHTML));
+}
+
+// ── 4c. The owner's private-site preview ───────────────────────────────
+{
+  const mk = (visibility, status = "done") => ({ owner: "acme", repo: "widgets", status, visibility, createdAt: 1, jobId: "j" });
+  const render = (p) => {
+    const { api, els } = harness({
+      fetchImpl: async () => ({ ok: true, json: async () => ({}) }),
+      present: ["content", "appbar-slot"],
+    });
+    api.state.projects = [p];
+    try { api.renderProjectDetail("acme", "widgets"); } catch { /* app bar needs DOM we do not stub */ }
+    return els.get("content").innerHTML;
+  };
+  const priv = render(mk("private"));
+  check("a private, finished site shows a live frame", /<iframe class="live-frame"/.test(priv));
+  check("the frame points at the same-origin site path", /src="\/acme\/widgets\/"/.test(priv));
+  const hit = priv.indexOf('class="live-hit"');
+  check("the click target exists", hit > -1);
+  check("the click target covers the whole card, top bar included (it is not inside the body)",
+    hit > priv.indexOf('class="win-body"') && priv.slice(priv.indexOf('class="win-body"'), hit).split("</div>").length >= 2);
+  check("the bar's 'Open' is offered for a private site", /class="win-open"/.test(priv));
+  check("a public site still uses the screenshot, not a frame", !/live-frame/.test(render(mk("public"))) && /gallery-shot/.test(render(mk("public"))));
+  check("an unfinished private site shows no frame", !/live-frame/.test(render(mk("private", "generating"))));
 }
 
 // ── 5. Malformed payload is treated as a failure, not as a stage ────────

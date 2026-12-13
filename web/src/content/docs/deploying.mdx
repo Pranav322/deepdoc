@@ -37,6 +37,14 @@ Those pages genuinely did not generate cleanly. Inspect
 `.deepdoc/generation_quality.json`, then re-run `update` — or
 `generate --force` if the whole set needs redoing.
 
+To publish anyway, pass `--allow-invalid`. Pages marked invalid or stub are
+listed as warnings and shipped as they are; pages that outright failed still
+block the build.
+
+```bash
+deepdoc deploy --allow-invalid
+```
+
 ## Serving under a subpath
 
 Publishing to `example.com/docs` rather than a domain root:

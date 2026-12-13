@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { requireSession, isUnlimited, countRecentStarts, MAX_SAVED_PROJECTS, MAX_STARTS_PER_DAY } from "../../../../lib/hosted/session";
-import { fetchJobStatus } from "../../../../lib/hosted/queue";
+import { fetchLiveJobStatus, syncProjectStatus } from "../../../../lib/hosted/jobs";
 
 interface Project {
   owner: string;
@@ -52,12 +52,10 @@ export const GET: APIRoute = async ({ locals, cookies }) => {
   for (const row of results) {
     let status = row.status;
     if (status !== "done" && status !== "failed") {
-      const refreshed = await fetchJobStatus(env, row.job_id);
+      const refreshed = await fetchLiveJobStatus(env, row.job_id);
       if (refreshed.status) {
         status = refreshed.status;
-        await env.DB.prepare("UPDATE projects SET status = ? WHERE job_id = ? AND user_login = ?")
-          .bind(status, row.job_id, user.login)
-          .run();
+        await syncProjectStatus(env, user.login, row.job_id, status);
       }
     }
     projects.push({

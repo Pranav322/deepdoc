@@ -1,5 +1,6 @@
 """Hosted uploads only change the live pointer after every file is stored."""
 
+from io import BytesIO
 from pathlib import Path
 import sys
 
@@ -14,10 +15,33 @@ OLD = SITE + "builds/oldjob/"
 
 
 class FakeR2:
+    class exceptions:
+        class NoSuchKey(Exception):
+            pass
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.objects:
+            raise self.exceptions.NoSuchKey()
+        return {"Body": BytesIO(self.objects[Key])}
+
+    def get_paginator(self, operation):
+        return self
+
+    def paginate(self, Bucket, Prefix):
+        yield {"Contents": [{"Key": key} for key in self.objects if key.startswith(Prefix)]}
+
+    def delete_objects(self, Bucket, Delete):
+        if self.fail_cleanup:
+            raise RuntimeError("cleanup failed")
+        for entry in Delete["Objects"]:
+            del self.objects[entry["Key"]]
+        return {}
+
     def __init__(self, fail_key=None):
         self.objects = {LIVE: b"oldjob", OLD + "index.html": b"old"}
         self.put_order = []
         self.fail_key = fail_key
+        self.fail_cleanup = False
 
     def put_object(self, Bucket, Key, Body, ContentType):
         if Key == self.fail_key:
@@ -42,12 +66,14 @@ def upload(monkeypatch, client, site):
 
 def test_publish_switches_after_all_files(monkeypatch, site):
     client = FakeR2()
+    client.objects["acme/widgets/index.html"] = b"legacy"
     upload(monkeypatch, client, site)
 
     assert client.put_order[-1] == LIVE
     assert set(client.put_order[:-1]) == {NEW + "index.html", NEW + "styles.css"}
     assert client.objects[LIVE] == b"newjob"
-    assert client.objects[OLD + "index.html"] == b"old"
+    assert OLD + "index.html" not in client.objects
+    assert "acme/widgets/index.html" not in client.objects
 
 
 @pytest.mark.parametrize("fail_key", [NEW + "styles.css", LIVE])
@@ -58,3 +84,12 @@ def test_upload_failure_preserves_live_build(monkeypatch, site, fail_key):
 
     assert client.objects[LIVE] == b"oldjob"
     assert client.objects[OLD + "index.html"] == b"old"
+
+
+def test_cleanup_failure_preserves_successful_publish(monkeypatch, site):
+    client = FakeR2()
+    client.fail_cleanup = True
+    upload(monkeypatch, client, site)
+
+    assert client.objects[LIVE] == b"newjob"
+    assert client.objects[NEW + "index.html"] == b"new"

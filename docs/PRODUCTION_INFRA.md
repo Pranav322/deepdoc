@@ -95,9 +95,7 @@ limits in `api/generate.ts`, and `GENERATION_PAUSED`.
 Deploy the Pages app before rolling out the runner image. The updated serving
 route reads the R2 live pointer and falls back to the legacy flat prefix for
 existing sites. The updated runner writes a separate prefix per job and updates
-the pointer as its last upload operation. Previous and partial build prefixes
-are kept until project deletion. Account for this retention when monitoring R2
-storage.
+the pointer as its last upload operation. The runner then removes the superseded build and legacy files on a best-effort basis. Failed uploads and failed cleanup can leave objects behind until project deletion.
 
 ### Per-generation cost cap
 

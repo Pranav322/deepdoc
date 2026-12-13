@@ -218,6 +218,16 @@ def notify_completion() -> None:
         pass
 
 
+def _delete_site_prefix(client, prefix: str) -> None:
+    pages = client.get_paginator("list_objects_v2").paginate(Bucket=R2_BUCKET, Prefix=prefix)
+    for page in pages:
+        keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+        if keys:
+            result = client.delete_objects(Bucket=R2_BUCKET, Delete={"Objects": keys, "Quiet": True})
+            if result.get("Errors"):
+                raise RuntimeError("R2 rejected some object deletions")
+
+
 def upload_site_to_r2(owner: str, repo: str, job_id: str, site_out: Path, log: list) -> None:
     client = _r2_client()
     if client is None:
@@ -236,12 +246,31 @@ def upload_site_to_r2(owner: str, repo: str, job_id: str, site_out: Path, log: l
             Body=file_path.read_bytes(), ContentType=content_type,
         )
 
+    previous = None
+    try:
+        response = client.get_object(Bucket=R2_BUCKET, Key=site_prefix + "live")
+        with response["Body"] as body:
+            previous = body.read().decode("ascii")
+    except client.exceptions.NoSuchKey:
+        pass
+    except Exception as exc:
+        log.append(f"could not read previous live build for cleanup: {exc}")
+
     # Replacing one R2 object makes the complete build visible at once.
     client.put_object(
         Bucket=R2_BUCKET, Key=site_prefix + "live",
         Body=job_id.encode("ascii"), ContentType="text/plain",
     )
     log.append(f"published {len(files)} files from {build_prefix}")
+    cleanup_prefixes = [f"{owner.lower()}/{repo.lower()}/"]
+    if previous and previous != job_id and re.fullmatch(r"[a-zA-Z0-9]+", previous):
+        cleanup_prefixes.append(f"{site_prefix}builds/{previous}/")
+    for prefix in cleanup_prefixes:
+        try:
+            _delete_site_prefix(client, prefix)
+        except Exception as exc:
+            log.append(f"cleanup failed for {prefix}: {exc}")
+
 
 
 # The image pre-installs the generated site's npm dependencies here (see the

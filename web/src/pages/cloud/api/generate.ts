@@ -123,10 +123,10 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
   // One canonical site per repo: if this repo already has a site owned by a
   // different DeepDoc user, refuse — a second user must not clobber it.
   const existingJobRow = await env.DB.prepare(
-    "SELECT owner, repo, job_id, owner_login FROM owner_repo_jobs WHERE LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
+    "SELECT owner, repo, job_id, owner_login, visibility FROM owner_repo_jobs WHERE LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
   )
     .bind(owner, repo)
-    .first<{ owner: string; repo: string; job_id: string; owner_login: string | null }>();
+    .first<{ owner: string; repo: string; job_id: string; owner_login: string | null; visibility: string | null }>();
   if (existingJobRow) {
     const ownedByOther =
       existingJobRow.owner_login &&
@@ -296,7 +296,20 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
     visibility,
   }).catch(() => false);
   if (!enqueued) {
-    await syncProjectStatus(env, user.login, jobId, "failed");
+    const restoreReservation = existingJobRow
+      ? env.DB.prepare(
+          "UPDATE owner_repo_jobs SET job_id = ?, visibility = ?, owner_login = ? WHERE owner = ? AND repo = ? AND job_id = ?",
+        ).bind(existingJobRow.job_id, existingJobRow.visibility, existingJobRow.owner_login, owner, repo, jobId)
+      : env.DB.prepare(
+          "DELETE FROM owner_repo_jobs WHERE owner = ? AND repo = ? AND job_id = ?",
+        ).bind(owner, repo, jobId);
+    await env.DB.batch([
+      restoreReservation,
+      env.DB.prepare("UPDATE projects SET status = 'failed' WHERE job_id = ? AND user_login = ?")
+        .bind(jobId, user.login),
+      env.DB.prepare("DELETE FROM rate_limit_starts WHERE user_login = ? AND started_at = ?")
+        .bind(user.login, now),
+    ]);
     return new Response(JSON.stringify({ error: "could not queue the generation job" }), { status: 502 });
   }
 

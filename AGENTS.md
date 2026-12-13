@@ -480,7 +480,7 @@ Everything below the palette is the app's own vocabulary: type ramp (`.t-eyebrow
 - **No backticks, `${` or backslashes inside the CSS**, comments included: the stylesheet is inside a JS template literal.
 - The bar links "Docs" to `https://deepdoc.tech/docs`; theme toggle shares the cookie above.
 
-Verify any change here with `npm run test:tokens`, `npm run build` and `npm run test:hosted` (the only thing that parses the client JS).
+Verify any change here with `npm run test:tokens`, `npm run build` and `npm run test:hosted` (the only thing that parses the client JS). Server-side job logic (`lib/hosted/jobs.ts`, `queue.ts`, `aws.ts`) has `npm run test:hosted-server`, which needs no running server.
 
 ### Gallery thumbnails (`lib/hosted/thumb.ts`, `api/thumb/[owner]/[repo].ts`)
 
@@ -778,10 +778,29 @@ side only.
   private (owner-only, session-checked server-side including asset paths); a
   user opts into public via the dashboard toggle. See the accounts/visibility
   note above and `docs/PRODUCTION_INFRA.md`.
+- **Job lifecycle (`web/src/lib/hosted/jobs.ts`).** `enqueueJob` writes an initial
+  `status.json` carrying the task ARN. `recoverDeadJob` asks ECS about a build whose
+  status is older than 90s (throttled) and records `failed` only when ECS reports
+  the task STOPPED (or gone and silent for 15 minutes); an ECS error is "unknown"
+  and never fails a build. It runs from the status endpoint, the projects list,
+  `reconcile` and the regenerate in-flight check. `syncProjectStatus` is the one
+  place D1 follows R2, and it refunds the daily start of a build that ends `failed`
+  (matched on `projects.created_at`, no schema change). `canonicalRepoName` picks
+  one casing per repo before any insert. Deleting a project removes the
+  `owner_repo_jobs` row and the site, thumbnail and job prefixes in R2
+  (`deleteR2Prefix`, owner only). `npm run test:hosted-server` covers all of it
+  against in-memory fakes.
+- **Runner secrets and progress.** `pipeline.register_secret` / `redact_text` scrub
+  the GitHub token from every printed line, the status log tail and errors.
+  `_clean_tail` strips control codes before cutting. `seed_node_modules` copies the
+  image's pre-installed `/opt/deepdoc-node/node_modules` into the site when
+  `package.json` is byte-identical, stamping `.deepdoc-pkg-sha` so `deepdoc deploy`
+  skips `npm install`.
 - Known limitations accepted for this pass (full list in
   `docs/PRODUCTION_INFRA.md`): no Key Vault/Secrets Manager (secrets are SSM
   SecureStrings and Pages secrets), no per-user concurrency gate, and no
-  automated cleanup of old status/site objects.
+  automated cleanup of expired sessions or of `jobs/` objects for builds nobody
+  deleted.
 
 ## Notes from the creator
 - Internal tool for a team working in: Python, Go, PHP, JS/TS — frameworks include Fastify, Express, Laravel, Django, Falcon, Go.

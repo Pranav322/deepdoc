@@ -186,9 +186,21 @@ roles, the `deepdoc-dispatch` user and the `deepdoc-gen-egress` security group.
 - **Fargate quota** is 30 on-demand vCPUs (7 concurrent 4-vCPU tasks).
 - **No per-user concurrency gate.** `api/generate.ts` only enforces per-repo
   dedup, `MAX_SAVED_PROJECTS = 2` and `MAX_STARTS_PER_DAY = 2`.
-- **No automated cleanup** of expired D1 sessions, `jobs/{id}/status.json`
-  objects, or R2 site objects when a project is deleted (delete removes only the
-  D1 row).
-- **`deepdoc deploy` refuses the whole site if one page failed**, so a throttled
-  or capped run fails outright instead of degrading. This is how
-  `shopware/shopware` failed on the old Azure setup.
+- **No automated cleanup** of expired D1 sessions or of `jobs/{id}/` objects for
+  builds nobody deleted. Deleting a project now also removes its `owner_repo_jobs`
+  row and its R2 objects (`{owner}/{repo}/`, `thumbs/{owner}/{repo}/`,
+  `jobs/{id}/`), best-effort and capped at 10,000 files per prefix.
+- **Dead build machines are noticed lazily.** `enqueueJob` records the task ARN in
+  `jobs/{id}/status.json` at dispatch. When a status poll, the projects list,
+  `reconcile` or a regenerate finds a non-terminal build whose status is older than
+  90s, it asks ECS (`DescribeTasks`, at most once per 30s per job per isolate) and
+  records `failed` if the task STOPPED (an out-of-memory kill reads as such), or if
+  ECS no longer knows the task and it has been silent for 15 minutes. Nothing
+  polls on a schedule, so a build nobody looks at stays "running" in D1 until
+  someone does.
+- **A failed build gives its daily start back** (`syncProjectStatus` deletes the
+  matching `rate_limit_starts` row, matched on `projects.created_at`).
+- **`deepdoc deploy --allow-invalid`** is passed by the runner, so a page the claim
+  validator flagged no longer fails the whole site. Failed pages still do.
+- The runner image pre-installs the generated site's `node_modules`
+  (`/opt/deepdoc-node`) and copies them in when `package.json` matches byte for byte.

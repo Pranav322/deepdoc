@@ -482,7 +482,7 @@ export function tryPageHtml(theme: Theme = "dark"): string {
     transition: color 0.15s var(--ease); }
   .win-open svg { width: 13px; height: 13px; }
   a.detail-preview:hover .win-open, .detail-preview.is-live:hover .win-open { color: var(--ink); }
-  .live-frame { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; background: #fff;
+  .live-frame { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; background: var(--surface-high);
     transform-origin: 0 0; pointer-events: none; }
   .live-hit { position: absolute; inset: 0; z-index: 1; }
   .win-body { position: relative; aspect-ratio: 16 / 10; background: var(--surface-high); overflow: hidden; }
@@ -1729,8 +1729,8 @@ export function tryPageHtml(theme: Theme = "dark"): string {
              <div class="win-body" id="live-body">
                <div class="shot-wire">\${WIRE_SVG}</div>
                <iframe class="live-frame" id="live-frame" src="\${sitePath}" title="Live preview of \${escapeHtml(p.owner + '/' + p.repo)}" tabindex="-1" loading="lazy"></iframe>
-               <a class="live-hit" href="\${sitePath}" target="_blank" rel="noreferrer" aria-label="Open the site in a new tab"></a>
              </div>
+             <a class="live-hit" href="\${sitePath}" target="_blank" rel="noreferrer" aria-label="Open the site in a new tab"></a>
            </div>\`
         : \`<div class="detail-preview is-empty">
              \${winBar}

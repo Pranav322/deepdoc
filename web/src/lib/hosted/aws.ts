@@ -73,7 +73,7 @@ async function signedEcsFetch(env: AwsEnv, target: string, body: unknown): Promi
 // Start one Fargate task for a job. Only the job id travels in the call: the
 // input (including the user's GitHub token) is in R2, because RunTask requests are
 // recorded in CloudTrail and in the task description.
-export async function runGenerationTask(env: AwsEnv, jobId: string): Promise<boolean> {
+export async function runGenerationTask(env: AwsEnv, jobId: string): Promise<string | null> {
   try {
     const res = await signedEcsFetch(env, "AmazonEC2ContainerServiceV20141113.RunTask", {
       cluster: env.ECS_CLUSTER,
@@ -91,15 +91,60 @@ export async function runGenerationTask(env: AwsEnv, jobId: string): Promise<boo
         containerOverrides: [{ name: "runner", environment: [{ name: "JOB_ID", value: jobId }] }],
       },
     });
-    const json = (await res.json().catch(() => null)) as { failures?: unknown[]; tasks?: unknown[] } | null;
+    const json = (await res.json().catch(() => null)) as
+      | { failures?: unknown[]; tasks?: Array<{ taskArn?: string }> }
+      | null;
     if (!res.ok || !json || (json.failures && json.failures.length > 0) || !json.tasks?.length) {
       console.error("ecs RunTask failed", res.status, JSON.stringify(json));
-      return false;
+      return null;
     }
-    return true;
+    // The ARN is what lets us ask ECS whether the task is still alive later.
+    return json.tasks[0]?.taskArn ?? null;
   } catch (err) {
     console.error("ecs RunTask threw", err);
-    return false;
+    return null;
+  }
+}
+
+export type TaskState =
+  | { state: "running" }
+  | { state: "stopped"; exitCode: number | null; reason: string | null }
+  | { state: "missing" }
+  | { state: "unknown" };
+
+// What ECS says about a generation task. Anything we cannot read is "unknown",
+// never "stopped": the caller turns "stopped" into a failed build, so a transient
+// API error must not be able to fail a healthy one.
+export async function describeGenerationTask(env: AwsEnv, taskArn: string): Promise<TaskState> {
+  try {
+    const res = await signedEcsFetch(env, "AmazonEC2ContainerServiceV20141113.DescribeTasks", {
+      cluster: env.ECS_CLUSTER,
+      tasks: [taskArn],
+    });
+    if (!res.ok) return { state: "unknown" };
+    const json = (await res.json().catch(() => null)) as {
+      tasks?: Array<{
+        lastStatus?: string;
+        stoppedReason?: string;
+        containers?: Array<{ exitCode?: number; reason?: string }>;
+      }>;
+      failures?: Array<{ reason?: string }>;
+    } | null;
+    if (!json) return { state: "unknown" };
+    const task = json.tasks?.[0];
+    if (!task) {
+      // ECS forgets stopped tasks after about an hour and answers with a MISSING failure.
+      return json.failures?.some((f) => f.reason === "MISSING") ? { state: "missing" } : { state: "unknown" };
+    }
+    if (task.lastStatus !== "STOPPED") return { state: "running" };
+    const c = task.containers?.[0];
+    return {
+      state: "stopped",
+      exitCode: typeof c?.exitCode === "number" ? c.exitCode : null,
+      reason: [c?.reason, task.stoppedReason].filter(Boolean).join(" — ") || null,
+    };
+  } catch {
+    return { state: "unknown" };
   }
 }
 

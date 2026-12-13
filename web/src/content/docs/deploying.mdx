@@ -25,7 +25,19 @@ anything that serves files.
 
 ## The quality gate
 
-`deploy` refuses to publish docs with unresolved problems:
+By default `deploy` publishes your docs and prints a warning for each page the
+validator marked invalid or stub, so one false positive never costs you the whole
+site. Pages that outright failed to generate still block, because there is
+nothing to publish for them.
+
+To make flagged pages block as well, turn on strict mode in `.deepdoc.yaml`:
+
+```yaml
+quality:
+  strict: true
+```
+
+With strict mode on, `deploy` refuses to publish:
 
 ```
 Refusing to deploy docs with unresolved quality issues:
@@ -37,9 +49,9 @@ Those pages genuinely did not generate cleanly. Inspect
 `.deepdoc/generation_quality.json`, then re-run `update` — or
 `generate --force` if the whole set needs redoing.
 
-To publish anyway, pass `--allow-invalid`. Pages marked invalid or stub are
-listed as warnings and shipped as they are; pages that outright failed still
-block the build.
+To publish anyway for one run while strict mode is on, pass `--allow-invalid`.
+Pages marked invalid or stub are listed as warnings and shipped as they are;
+pages that outright failed still block the build.
 
 ```bash
 deepdoc deploy --allow-invalid

@@ -1270,8 +1270,9 @@ def serve(port):
     "--allow-invalid",
     is_flag=True,
     help=(
-        "Build the site even when some pages are marked invalid or stub. They are "
-        "listed as warnings instead of blocking. Failed pages still block."
+        "Build the site even when some pages are marked invalid or stub (the default "
+        "unless `quality.strict: true` is set). Overrides `quality.strict`. Failed pages "
+        "still block."
     ),
 )
 def _deploy(allow_invalid):
@@ -1301,20 +1302,28 @@ def _deploy(allow_invalid):
         )
         sys.exit(1)
 
+    # Flagged (invalid/stub) pages only block when the repo opted in with
+    # `quality.strict: true`. By default they are published with a warning, so a
+    # false positive from the claim validator never costs someone their whole site.
+    strict = bool(cfg.get("quality", {}).get("strict")) and not allow_invalid
     blockers = _deployment_quality_blockers(
-        repo_root, output_dir, allow_invalid=allow_invalid
+        repo_root, output_dir, allow_invalid=not strict
     )
     if blockers:
         raise click.ClickException(
             "Refusing to deploy docs with unresolved quality issues:\n- "
             + "\n- ".join(blockers)
             + "\nRegenerate with `deepdoc generate --force` (docs already exist, so plain "
-            "`deepdoc generate` refuses), then deploy again. Or pass `--allow-invalid` "
-            "to publish pages marked invalid or stub anyway."
+            "`deepdoc generate` refuses), then deploy again."
+            + (
+                " Or pass `--allow-invalid` to publish pages marked invalid or stub anyway."
+                if strict
+                else ""
+            )
         )
-    if allow_invalid:
+    if not strict:
         for warning in _deployment_quality_soft_issues(repo_root, output_dir):
-            console.print(f"[yellow]Publishing anyway (--allow-invalid): {warning}[/yellow]")
+            console.print(f"[yellow]Publishing anyway: {warning}[/yellow]")
 
     _ensure_node_installed()
     _ensure_node_modules(site_dir)

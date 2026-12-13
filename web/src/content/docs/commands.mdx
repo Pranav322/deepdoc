@@ -126,7 +126,8 @@ Builds a static site into `<site_dir>/out/`, publishable to any static host.
 deepdoc deploy
 ```
 
-Refuses to ship broken docs:
+By default it publishes and warns about pages marked invalid or stub. With
+`quality.strict: true` it refuses to ship them:
 
 ```
 Refusing to deploy docs with unresolved quality issues:
@@ -134,8 +135,8 @@ Refusing to deploy docs with unresolved quality issues:
 - stub docs present: page-generation-validation
 ```
 
-`--allow-invalid` publishes pages marked invalid or stub anyway, listing them as
-warnings. Pages that failed outright still block.
+`--allow-invalid` publishes them anyway for one run, listing them as warnings.
+Pages that failed outright always block.
 
 Fix those by regenerating. See [Deploying](/docs/deploying).
 

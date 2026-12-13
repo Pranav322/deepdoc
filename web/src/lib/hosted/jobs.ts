@@ -138,6 +138,10 @@ export async function deleteR2Prefix(bucket: R2Bucket, prefix: string, maxBatche
   return removed;
 }
 
+export function versionedSitePrefix(owner: string, repo: string): string {
+  return `__deepdoc_sites/${owner.toLowerCase()}/${repo.toLowerCase()}/`;
+}
+
 /** The R2 prefixes that belong to one hosted site and its build. */
 export function siteStoragePrefixes(
   names: Array<{ owner: string; repo: string }>,
@@ -149,6 +153,7 @@ export function siteStoragePrefixes(
     if (!safe(owner) || !safe(repo)) continue;
     out.add(`${owner}/${repo}/`);
     out.add(`thumbs/${owner}/${repo}/`);
+    out.add(versionedSitePrefix(owner, repo));
   }
   for (const id of jobIds) if (/^[A-Za-z0-9]+$/.test(id)) out.add(`jobs/${id}/`);
   return [...out];

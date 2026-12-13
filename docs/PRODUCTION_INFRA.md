@@ -76,7 +76,7 @@ limits in `api/generate.ts`, and `GENERATION_PAUSED`.
 
 ## Dispatch flow (how a generation runs)
 
-1. `api/generate.ts` mints a `job_id`, writes `jobs/{id}/input.json`
+1. `api/generate.ts` reserves the repo and job in D1, writes `jobs/{id}/input.json`
    (`{job_id, owner, repo, github_token, visibility}`) to R2, then calls ECS
    `RunTask` (SigV4, `web/src/lib/hosted/aws.ts`) passing only `JOB_ID`. The token
    is deliberately not in the `RunTask` call: that call is recorded in CloudTrail
@@ -89,6 +89,15 @@ limits in `api/generate.ts`, and `GENERATION_PAUSED`.
    `POST /api/internal/reconcile` so D1 matches R2 within seconds.
 4. The Pages app reads status from R2 and serves sites from R2. It never talks to
    a running container. Deleting a project stops the task via `StopTask`.
+
+### Publishing rollout
+
+Deploy the Pages app before rolling out the runner image. The updated serving
+route reads the R2 live pointer and falls back to the legacy flat prefix for
+existing sites. The updated runner writes a separate prefix per job and updates
+the pointer as its last upload operation. Previous and partial build prefixes
+are kept until project deletion. Account for this retention when monitoring R2
+storage.
 
 ### Per-generation cost cap
 

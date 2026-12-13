@@ -52,6 +52,17 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
     .bind(owner, repo)
     .first<{ job_id: string; visibility: string | null; owner_login: string | null }>();
 
+  // No registered site means nothing here is ours to serve. Without this the legacy
+  // lookup below would read any `{owner}/{repo}/` prefix, so `/jobs/{id}/input.json`
+  // (which holds a GitHub token until its task starts) or `/thumbs/...` would be
+  // readable with no visibility check at all.
+  if (!jobRow) {
+    return new Response(notFoundSitePage(owner, repo, env.GENERATION_PAUSED === "1", readTheme(cookies)), {
+      status: 404,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
+
   if (jobRow && jobRow.visibility === "private") {
     const viewer = await requireSession(env, cookies);
     const isOwner =

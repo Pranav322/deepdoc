@@ -786,7 +786,7 @@ side only.
   `reconcile` and the regenerate in-flight check. `syncProjectStatus` is the one
   place D1 follows R2, and it refunds the daily start of a build that ends `failed`
   (matched on `projects.created_at`, no schema change). `canonicalRepoName` picks
-  one casing per repo before any insert. Deleting a project removes the
+  one casing per repo before any insert. The submit endpoint reserves the repo, project, and start in one D1 batch before dispatch. First builds check all casings atomically, and rebuilds replace only the previously checked job. Deleting a project removes the
   `owner_repo_jobs` row and the site, thumbnail and job prefixes in R2
   (`deleteR2Prefix`, owner only). `npm run test:hosted-server` covers all of it
   against in-memory fakes.

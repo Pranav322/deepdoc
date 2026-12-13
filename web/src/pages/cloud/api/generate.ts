@@ -156,8 +156,10 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
     // untracked. Same failure class as the openclaw/openclaw incident, and
     // the same null-is-in-flight lesson already learned in
     // [owner]/[repo]/[...path].ts.
-    const inFlight = existing.status === null
-      || (existing.status !== "done" && existing.status !== "failed");
+    const failedDispatch = existing.status === null && await env.DB.prepare(
+      "SELECT 1 FROM projects WHERE job_id = ? AND status = 'failed'",
+    ).bind(existingJobRow.job_id).first();
+    const inFlight = !failedDispatch && existing.status !== "done" && existing.status !== "failed";
     if (inFlight) {
       const existingProject = await env.DB.prepare(
         "SELECT created_at FROM projects WHERE user_login = ? AND LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
@@ -230,37 +232,36 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
   const projectOwner = existingProject?.owner ?? owner;
   const projectRepo = existingProject?.repo ?? repo;
 
-  // Dispatch: this endpoint mints the job_id, writes the job's input to R2 and
-  // starts one isolated Fargate task for it. github_token travels via R2 (read
-  // once, then deleted by the task), never in the RunTask call.
   const jobId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-  const enqueued = await enqueueJob(env, {
-    job_id: jobId,
-    owner,
-    repo,
-    github_token: user.token,
-    visibility,
-  });
-  if (!enqueued) {
-    return new Response(JSON.stringify({ error: "could not queue the generation job" }), { status: 502 });
-  }
   const job = { job_id: jobId, status: "queued" };
   const now = Date.now();
 
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO rate_limit_starts (user_login, started_at) VALUES (?, ?)").bind(user.login, now),
+  // D1 serializes writes. Compare against the exact job we checked, or require
+  // that no casing of this repository exists when this is the first build.
+  const reservation = existingJobRow
+    ? env.DB.prepare(
+        `UPDATE owner_repo_jobs SET job_id = ?, visibility = ?, owner_login = COALESCE(owner_login, ?)
+         WHERE owner = ? AND repo = ? AND job_id = ?
+         AND (owner_login IS NULL OR LOWER(owner_login) = LOWER(?))`,
+      ).bind(jobId, visibility, user.login, owner, repo, existingJobRow.job_id, user.login)
+    : env.DB.prepare(
+        `INSERT INTO owner_repo_jobs (owner, repo, job_id, visibility, owner_login)
+         SELECT ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (
+           SELECT 1 FROM owner_repo_jobs WHERE LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)
+         )`,
+      ).bind(owner, repo, jobId, visibility, user.login, owner, repo);
+
+  const [reserved] = await env.DB.batch([
+    reservation,
     env.DB.prepare(
-      // owner_login is set once (first generation wins) — never overwritten,
-      // so ownership can't be stolen by a later ON CONFLICT update. visibility
-      // does follow the owner's latest choice on their own re-generation.
-      `INSERT INTO owner_repo_jobs (owner, repo, job_id, visibility, owner_login)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(owner, repo) DO UPDATE SET
-         job_id = excluded.job_id, visibility = excluded.visibility`,
-    ).bind(owner, repo, job.job_id, visibility, user.login),
+      `INSERT INTO rate_limit_starts (user_login, started_at)
+       SELECT ?, ? WHERE EXISTS (SELECT 1 FROM owner_repo_jobs WHERE job_id = ?)`,
+    ).bind(user.login, now, jobId),
     env.DB.prepare(
       `INSERT INTO projects (user_login, owner, repo, job_id, status, created_at, description, language, avatar_url, visibility, stars)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM owner_repo_jobs WHERE job_id = ?)
        ON CONFLICT(user_login, owner, repo) DO UPDATE SET
          job_id = excluded.job_id, status = excluded.status, created_at = excluded.created_at,
          description = excluded.description, language = excluded.language, avatar_url = excluded.avatar_url,
@@ -277,8 +278,27 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
       avatarUrl,
       visibility,
       stars,
+      jobId,
     ),
   ]);
+
+  if (!reserved.meta.changes) {
+    return new Response(JSON.stringify({ error: "Another request reserved this repository. Try again." }), {
+      status: 409, headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const enqueued = await enqueueJob(env, {
+    job_id: jobId,
+    owner,
+    repo,
+    github_token: user.token,
+    visibility,
+  }).catch(() => false);
+  if (!enqueued) {
+    await syncProjectStatus(env, user.login, jobId, "failed");
+    return new Response(JSON.stringify({ error: "could not queue the generation job" }), { status: 502 });
+  }
 
   return new Response(JSON.stringify({ ...job, owner, repo, createdAt: now }), {
     status: 202,

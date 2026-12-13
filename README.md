@@ -107,6 +107,8 @@ Embeddings default to a local `fastembed` model, so one API key is usually enoug
 | [`hosted-runner/`](./hosted-runner/) | The container that generates docs for DeepDoc Cloud |
 | [`tests/`](./tests/) | The pytest suite: `python3 -m pytest -q` |
 
+DeepDoc Cloud keeps the previous site live during a rebuild and switches to the new build after all files upload successfully.
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, code style, testing and the release flow. Agents working in this repository should read [AGENTS.md](./AGENTS.md).

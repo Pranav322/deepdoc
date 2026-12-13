@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { requireSession } from "../../../../lib/hosted/session";
+import { versionedSitePrefix } from "../../../../lib/hosted/jobs";
 import { fetchJobStatus } from "../../../../lib/hosted/queue";
 import { tryPageHtml, privateSitePage, stalePageHtml, failedPageHtml, notFoundSitePage, readTheme } from "../../../../lib/hosted/page_html";
 
@@ -32,6 +33,11 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
   const env = locals.runtime.env;
   const owner = params.owner!;
   const repo = params.repo!;
+  // GitHub owner names have no underscores. Keep internal R2 namespaces
+  // unreachable through the legacy owner/repo lookup.
+  if (!/^[a-z0-9-]+$/i.test(owner) || !/^[a-z0-9_.-]+$/i.test(repo)) {
+    return new Response(null, { status: 404 });
+  }
   const path = params.path ?? "index.html";
 
   // Ownership/visibility gate FIRST — before serving any bytes. owner_repo_jobs
@@ -45,6 +51,17 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
   )
     .bind(owner, repo)
     .first<{ job_id: string; visibility: string | null; owner_login: string | null }>();
+
+  // No registered site means nothing here is ours to serve. Without this the legacy
+  // lookup below would read any `{owner}/{repo}/` prefix, so `/jobs/{id}/input.json`
+  // (which holds a GitHub token until its task starts) or `/thumbs/...` would be
+  // readable with no visibility check at all.
+  if (!jobRow) {
+    return new Response(notFoundSitePage(owner, repo, env.GENERATION_PAUSED === "1", readTheme(cookies)), {
+      status: 404,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
 
   if (jobRow && jobRow.visibility === "private") {
     const viewer = await requireSession(env, cookies);
@@ -71,7 +88,15 @@ export const GET: APIRoute = async ({ params, locals, cookies }) => {
   // chunk silently 404s and the browser gets an HTML fallback page where it
   // expected JavaScript ("Unexpected token '<'").
   const decodedPath = decodeURIComponent(path);
-  const prefix = `${owner.toLowerCase()}/${repo.toLowerCase()}/`;
+  const versionedPrefix = versionedSitePrefix(owner, repo);
+  const pointer = jobRow ? await env.SITES.get(versionedPrefix + "live") : null;
+  const liveJobId = await pointer?.text();
+  if (pointer && (!liveJobId || !/^[a-z0-9]+$/i.test(liveJobId))) {
+    return new Response(null, { status: 503 });
+  }
+  const prefix = liveJobId
+    ? `${versionedPrefix}builds/${liveJobId}/`
+    : `${owner.toLowerCase()}/${repo.toLowerCase()}/`;
 
   // next.config.mjs sets trailingSlash: true, so every generated page's real
   // file on disk is `{slug}/index.html`, not `{slug}/` — a raw key lookup on

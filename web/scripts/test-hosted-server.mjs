@@ -161,7 +161,7 @@ console.log("# removing a deleted site's objects");
     check(`refuses unsafe prefix ${JSON.stringify(bad)}`, (await jobs.deleteR2Prefix(fakeR2({ a: "1" }), bad)) === 0);
   }
   const prefixes = jobs.siteStoragePrefixes([{ owner: "Acme", repo: "Widgets" }, { owner: "acme", repo: "widgets" }, { owner: "..", repo: "x" }], ["abc123", "bad/id"]);
-  check("site, thumbnail and job prefixes are all included", ["Acme/Widgets/", "thumbs/Acme/Widgets/", "acme/widgets/", "jobs/abc123/"].every((p) => prefixes.includes(p)));
+  check("site, thumbnail and job prefixes are all included", ["Acme/Widgets/", "thumbs/Acme/Widgets/", "acme/widgets/", "__deepdoc_sites/acme/widgets/", "jobs/abc123/"].every((p) => prefixes.includes(p)));
   check("traversal names and malformed job ids are dropped", !prefixes.some((p) => p.includes("..")) && !prefixes.includes("jobs/bad/id/"));
 }
 

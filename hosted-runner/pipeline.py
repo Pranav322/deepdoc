@@ -218,77 +218,59 @@ def notify_completion() -> None:
         pass
 
 
-def _iter_r2_keys(client, prefix: str):
-    """Every key under prefix. Paginates — a large docs site easily exceeds the
-    1000-key page limit, and missing the tail would leave stale files behind."""
-    token = None
-    while True:
-        kwargs = {"Bucket": R2_BUCKET, "Prefix": prefix}
-        if token:
-            kwargs["ContinuationToken"] = token
-        page = client.list_objects_v2(**kwargs)
-        for obj in page.get("Contents", []) or []:
-            yield obj["Key"]
-        if not page.get("IsTruncated"):
-            return
-        token = page.get("NextContinuationToken")
-        if not token:
-            return
+def _delete_site_prefix(client, prefix: str) -> None:
+    pages = client.get_paginator("list_objects_v2").paginate(Bucket=R2_BUCKET, Prefix=prefix)
+    for page in pages:
+        keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+        if keys:
+            result = client.delete_objects(Bucket=R2_BUCKET, Delete={"Objects": keys, "Quiet": True})
+            if result.get("Errors"):
+                raise RuntimeError("R2 rejected some object deletions")
 
 
-def upload_site_to_r2(owner: str, repo: str, site_out: Path, log: list) -> None:
+def upload_site_to_r2(owner: str, repo: str, job_id: str, site_out: Path, log: list) -> None:
     client = _r2_client()
     if client is None:
-        log.append("R2 credentials not configured — skipping upload")
-        return
-    prefix = f"{owner.lower()}/{repo.lower()}/"
+        raise RuntimeError("R2 credentials not configured")
+    if not (site_out / "index.html").is_file():
+        raise RuntimeError("Built site is missing index.html")
 
-    files = [p for p in site_out.rglob("*") if p.is_file()]
-
-    # Upload assets before HTML.
-    #
-    # A regenerate writes into the same prefix a live site is being served
-    # from, so ordering decides what a visitor mid-rebuild actually gets.
-    # Uploading in rglob order meant new HTML could land while it still
-    # referenced content-hashed chunks that hadn't been written yet — the
-    # visitor got a missing-chunk error, or Next's "Unexpected token '<'"
-    # when the 404 body came back as HTML. Writing every asset first means
-    # old HTML keeps resolving against old chunks (still present) until the
-    # moment new HTML appears, by which point its chunks are already there.
-    def is_html(p: Path) -> bool:
-        return p.suffix.lower() in (".html", ".htm")
-
-    ordered = [p for p in files if not is_html(p)] + [p for p in files if is_html(p)]
-
-    uploaded_keys = set()
-    for file_path in ordered:
+    site_prefix = f"__deepdoc_sites/{owner.lower()}/{repo.lower()}/"
+    build_prefix = f"{site_prefix}builds/{job_id}/"
+    files = [path for path in site_out.rglob("*") if path.is_file()]
+    for file_path in files:
         rel = file_path.relative_to(site_out).as_posix()
         content_type = mimetypes.guess_type(rel)[0] or "application/octet-stream"
-        key = prefix + rel
         client.put_object(
-            Bucket=R2_BUCKET, Key=key, Body=file_path.read_bytes(), ContentType=content_type
+            Bucket=R2_BUCKET, Key=build_prefix + rel,
+            Body=file_path.read_bytes(), ContentType=content_type,
         )
-        uploaded_keys.add(key)
-    log.append(f"uploaded {len(uploaded_keys)} files to R2 at {prefix}")
 
-    # Sweep whatever the previous build left behind.
-    #
-    # Uploads used to be purely additive, so a page deleted or renamed between
-    # builds stayed reachable forever, and superseded chunk files accumulated
-    # in the prefix indefinitely. Done after the upload rather than before so
-    # the site is never a 404 window; the objects removed here are by
-    # definition ones the new build does not reference.
+    previous = None
     try:
-        stale = [k for k in _iter_r2_keys(client, prefix) if k not in uploaded_keys]
-        for i in range(0, len(stale), 1000):  # delete_objects caps at 1000
-            client.delete_objects(
-                Bucket=R2_BUCKET,
-                Delete={"Objects": [{"Key": k} for k in stale[i : i + 1000]], "Quiet": True},
-            )
-        if stale:
-            log.append(f"removed {len(stale)} stale files left by the previous build")
-    except Exception as exc:  # noqa: BLE001 — a failed sweep must not fail the build
-        log.append(f"stale-file sweep failed (non-fatal): {exc}")
+        response = client.get_object(Bucket=R2_BUCKET, Key=site_prefix + "live")
+        with response["Body"] as body:
+            previous = body.read().decode("ascii")
+    except client.exceptions.NoSuchKey:
+        pass
+    except Exception as exc:
+        log.append(f"could not read previous live build for cleanup: {exc}")
+
+    # Replacing one R2 object makes the complete build visible at once.
+    client.put_object(
+        Bucket=R2_BUCKET, Key=site_prefix + "live",
+        Body=job_id.encode("ascii"), ContentType="text/plain",
+    )
+    log.append(f"published {len(files)} files from {build_prefix}")
+    cleanup_prefixes = [f"{owner.lower()}/{repo.lower()}/"]
+    if previous and previous != job_id and re.fullmatch(r"[a-zA-Z0-9]+", previous):
+        cleanup_prefixes.append(f"{site_prefix}builds/{previous}/")
+    for prefix in cleanup_prefixes:
+        try:
+            _delete_site_prefix(client, prefix)
+        except Exception as exc:
+            log.append(f"cleanup failed for {prefix}: {exc}")
+
 
 
 # The image pre-installs the generated site's npm dependencies here (see the
@@ -496,7 +478,7 @@ def run_generation(
         if not site_out.is_dir():
             raise RuntimeError("deploy finished but site/out/ was not produced")
 
-        upload_site_to_r2(owner, repo, site_out, log)
+        upload_site_to_r2(owner, repo, job_id, site_out, log)
 
         stage("done")
         return {"status": "done", "site_path": str(site_out), "log": log}

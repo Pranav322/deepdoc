@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## [0.7.2] - 2026-12-13
+
+### Hosted generation
+
+- One flagged page no longer discards a whole hosted build. `deepdoc deploy` has a new `--allow-invalid` flag that publishes pages marked invalid or stub and lists them as warnings; failed pages still block. The hosted runner passes it.
+- Build progress is live. The runner publishes the running command's output every few seconds, the progress screen shows the current step under the active stage, and a collapsible build log shows the output as it arrives. The stage list also stays lit while the build machine is starting (`queued`) instead of going blank for a few seconds.
+- The owner of a private site now sees a live, scaled preview of it on the project page. The shared screenshot service is signed out and cannot capture a private site, so it used to show a placeholder.
+
+### Quality
+
+- `ClaimValidator` no longer fails a page for a single unmatched file path or framework mention. Up to 2 of each warn; 3 or more mark the page invalid. This was failing frontend pages on regex false positives.
+
 ## [0.7.1] - 2026-12-12
 
 ### Generated sites

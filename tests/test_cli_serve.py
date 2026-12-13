@@ -295,3 +295,59 @@ def test_serve_reapplies_config_before_starting_next(tmp_path: Path, monkeypatch
     assert "resync" in calls, "serve did not re-apply .deepdoc.yaml"
     assert calls.index("resync") < calls.index("npm"), "resync must precede npm install"
     assert calls.index("resync") < calls.index("next-dev"), "resync must precede next dev"
+
+
+def test_deploy_allow_invalid_publishes_with_warnings(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path
+    (repo_root / "site").mkdir()
+    (repo_root / "docs").mkdir()
+    (repo_root / ".deepdoc").mkdir()
+    (repo_root / "site" / "package.json").write_text('{"name":"s"}\n', encoding="utf-8")
+    (repo_root / "docs" / "start-here.md").write_text(
+        '---\ndeepdoc_status: "invalid"\n---\n', encoding="utf-8"
+    )
+    (repo_root / ".deepdoc" / "generation_quality.json").write_text(
+        '{"pages_failed": 0, "pages_invalid": 1}\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        cli,
+        "_load_or_exit",
+        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}},
+    )
+    monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
+
+    class _Stop(Exception):
+        pass
+
+    def _reached_build(*args, **kwargs):
+        raise _Stop
+
+    monkeypatch.setattr(cli, "_ensure_node_installed", _reached_build)
+
+    result = CliRunner().invoke(cli.main, ["deploy", "--allow-invalid"])
+
+    # Past the quality gate: it got as far as the node check instead of refusing.
+    assert "Refusing to deploy" not in result.output
+    assert "Publishing anyway" in result.output
+    assert "invalid docs present: start-here" in result.output
+
+
+def test_deploy_allow_invalid_still_blocks_failed_pages(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path
+    (repo_root / "site").mkdir()
+    (repo_root / ".deepdoc").mkdir()
+    (repo_root / "site" / "package.json").write_text('{"name":"s"}\n', encoding="utf-8")
+    (repo_root / ".deepdoc" / "generation_quality.json").write_text(
+        '{"pages_failed": 2, "pages_invalid": 0}\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        cli,
+        "_load_or_exit",
+        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}},
+    )
+    monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
+
+    result = CliRunner().invoke(cli.main, ["deploy", "--allow-invalid"])
+
+    assert result.exit_code != 0
+    assert "2 failed page(s)" in result.output

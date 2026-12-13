@@ -7,6 +7,7 @@ source of truth for what a generation actually does.
 from __future__ import annotations
 
 import json
+import re
 import mimetypes
 import os
 import shutil
@@ -107,6 +108,23 @@ def _current_execution_name() -> str | None:
         return None
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def current_step(log: list | None) -> str | None:
+    """A short human label for what the build is doing right now: the most recent
+    meaningful output line, with terminal control codes and progress-bar redraws
+    stripped. Shown under the stage list while a build runs."""
+    if not log:
+        return None
+    text = _ANSI_RE.sub("", "\n".join(log)[-2000:])
+    for raw in reversed(text.replace("\r", "\n").splitlines()):
+        line = raw.strip()
+        if len(line) >= 4 and not line.startswith("$ ") and any(c.isalpha() for c in line):
+            return line[:140]
+    return None
+
+
 def write_status(job_id: str, status: str, error: str | None = None, log: list | None = None) -> None:
     """Best-effort publish of jobs/{job_id}/status.json to R2 — this is what the
     Worker reads to report progress, now that there's no long-lived runner to
@@ -118,7 +136,8 @@ def write_status(job_id: str, status: str, error: str | None = None, log: list |
         "job_id": job_id,
         "status": status,
         "error": error,
-        "log_tail": ("\n".join(log)[-4000:] if log else None),
+        "step": current_step(log),
+        "log_tail": (_ANSI_RE.sub("", "\n".join(log)[-4000:]).replace("\r", "\n") if log else None),
         "execution_name": _current_execution_name(),
         "updated_at": int(time.time()),
     }
@@ -242,12 +261,16 @@ def upload_site_to_r2(owner: str, repo: str, site_out: Path, log: list) -> None:
         log.append(f"stale-file sweep failed (non-fatal): {exc}")
 
 
+PROGRESS_INTERVAL = float(os.environ.get("DEEPDOC_PROGRESS_INTERVAL", "2.5"))
+
+
 def _run(
     cmd: list[str],
     cwd: Path,
     log: list,
     extra_env: dict[str, str] | None = None,
     redact: str | None = None,
+    on_progress: "Callable[[list[str]], None] | None" = None,
 ) -> None:
     echoed = " ".join(cmd)
     if redact:
@@ -272,9 +295,18 @@ def _run(
     )
     output_lines: list[str] = []
     assert proc.stdout is not None
+    last_flush = time.monotonic()
     for line in proc.stdout:
         print(line, end="", flush=True)
         output_lines.append(line)
+        # Publish live progress at most every PROGRESS_INTERVAL seconds so the UI
+        # sees the build move instead of one update per stage.
+        if on_progress is not None and time.monotonic() - last_flush >= PROGRESS_INTERVAL:
+            last_flush = time.monotonic()
+            try:
+                on_progress(output_lines)
+            except Exception:  # noqa: BLE001 — progress is best-effort
+                pass
     proc.wait()
     combined = "".join(output_lines)
     log.append(combined)
@@ -349,8 +381,16 @@ def run_generation(
     job_dir = WORK_ROOT / job_id
     repo_dir = job_dir / "repo"
 
+    current = ["queued"]
+
     def stage(s: str, err: str | None = None) -> None:
+        current[0] = s
         on_status(s, err, log)
+
+    def progress(lines: list[str]) -> None:
+        # The running command's output is appended to `log` only when it exits,
+        # so publish the lines seen so far on top of the committed log.
+        on_status(current[0], None, log + ["".join(lines)])
 
     try:
         stage("cloning")
@@ -373,15 +413,18 @@ def run_generation(
             )
 
         stage("generating")
-        _run([DEEPDOC_BIN, "generate", "--clean", "--yes"], cwd=repo_dir, log=log, extra_env=budget_env(job_dir))
+        _run([DEEPDOC_BIN, "generate", "--clean", "--yes"], cwd=repo_dir, log=log, extra_env=budget_env(job_dir), on_progress=progress)
 
         stage("building")
         # basePath baked at build time to match the /{owner}/{repo}/ serving path.
+        # --allow-invalid: a page the claim validator flagged must not discard the
+        # whole site; it is published and listed as a warning in the build log.
         _run(
-            [DEEPDOC_BIN, "deploy"],
+            [DEEPDOC_BIN, "deploy", "--allow-invalid"],
             cwd=repo_dir,
             log=log,
             extra_env={"NEXT_PUBLIC_BASE_PATH": f"/{owner}/{repo}"},
+            on_progress=progress,
         )
 
         site_out = repo_dir / "site" / "out"

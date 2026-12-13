@@ -481,7 +481,10 @@ export function tryPageHtml(theme: Theme = "dark"): string {
   .win-open { justify-self: end; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-muted);
     transition: color 0.15s var(--ease); }
   .win-open svg { width: 13px; height: 13px; }
-  a.detail-preview:hover .win-open { color: var(--ink); }
+  a.detail-preview:hover .win-open, .detail-preview.is-live:hover .win-open { color: var(--ink); }
+  .live-frame { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; background: #fff;
+    transform-origin: 0 0; pointer-events: none; }
+  .live-hit { position: absolute; inset: 0; z-index: 1; }
   .win-body { position: relative; aspect-ratio: 16 / 10; background: var(--surface-high); overflow: hidden; }
   .win-body img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block;
     transition: transform 0.7s var(--ease), opacity 0.4s var(--ease); }
@@ -630,6 +633,14 @@ export function tryPageHtml(theme: Theme = "dark"): string {
   .stage-row.done .stage-label { color: var(--ink-muted); }
   .stage-cap { display: none; font-size: 12.5px; color: var(--ink-muted); margin: 3px 0 0 31px; line-height: 1.5; }
   .stage-row.active .stage-cap { display: block; animation: rise 0.3s var(--ease); }
+  .stage-live { display: block; margin: 4px 0 0 31px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+    color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gen-log { margin: 6px 0 4px; font-size: 12.5px; color: var(--ink-muted); }
+  .gen-log summary { cursor: pointer; width: fit-content; padding: 4px 0; user-select: none; }
+  .gen-log summary:hover { color: var(--ink); }
+  .gen-log pre { margin: 6px 0 0; max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--surface-high); color: var(--ink-muted);
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
   .gen-actions { display: flex; gap: 8px; margin-top: 14px; }
 
   /* ── The ask — a centered question and one field, the whole hero of the
@@ -1691,11 +1702,15 @@ export function tryPageHtml(theme: Theme = "dark"): string {
       // it is literally a URL — the same window frame as deepdoc.tech's hero.
       const sitePath = '/' + encodeURIComponent(p.owner) + '/' + encodeURIComponent(p.repo) + '/';
       const showShot = isDone && p.visibility === 'public';
+      // A private site has no shared screenshot (the capture service is signed out and
+      // would photograph a 403), but the owner's browser holds the session cookie, so
+      // frame the live site itself, scaled to fit.
+      const showLive = isDone && p.visibility !== 'public';
       const winBar = \`
             <div class="win-bar">
               <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="win-url">\${LOCK_ICON}\${escapeHtml(location.host + '/' + p.owner + '/' + p.repo)}</span>
-              \${showShot ? '<span class="win-open">Open' + EXTERNAL_ICON + '</span>' : '<span></span>'}
+              \${(showShot || showLive) ? '<span class="win-open">Open' + EXTERNAL_ICON + '</span>' : '<span></span>'}
             </div>\`;
       const previewHtml = showShot
         ? \`<a class="detail-preview" href="\${sitePath}" target="_blank" rel="noreferrer">
@@ -1708,13 +1723,20 @@ export function tryPageHtml(theme: Theme = "dark"): string {
                     width="1280" height="800" loading="eager" decoding="async" onerror="this.remove()" />
              </div>
            </a>\`
+        : showLive
+        ? \`<div class="detail-preview is-live">
+             \${winBar}
+             <div class="win-body" id="live-body">
+               <div class="shot-wire">\${WIRE_SVG}</div>
+               <iframe class="live-frame" id="live-frame" src="\${sitePath}" title="Live preview of \${escapeHtml(p.owner + '/' + p.repo)}" tabindex="-1" loading="lazy"></iframe>
+               <a class="live-hit" href="\${sitePath}" target="_blank" rel="noreferrer" aria-label="Open the site in a new tab"></a>
+             </div>
+           </div>\`
         : \`<div class="detail-preview is-empty">
              \${winBar}
              <div class="win-body">
                <div class="shot-wire">\${WIRE_SVG}</div>
-               \${isDone
-                 ? '<p>This site is private, so there is no shared preview. Open it to view.</p>'
-                 : p.status === 'failed'
+               \${p.status === 'failed'
                    ? '<p>The last build failed, so there is nothing to preview yet.</p>'
                    : '<p>Building. The preview appears once this finishes.</p>'}
              </div>
@@ -1756,7 +1778,17 @@ export function tryPageHtml(theme: Theme = "dark"): string {
           </div>
           <div id="error-slot"></div>
         </div>\`;
+      fitLivePreview();
     }
+
+    // The framed site is laid out at a fixed 1280x800 and scaled to the card width.
+    function fitLivePreview() {
+      const body = document.getElementById('live-body');
+      const frame = document.getElementById('live-frame');
+      if (!body || !frame || !body.clientWidth) return;
+      frame.style.transform = 'scale(' + (body.clientWidth / 1280) + ')';
+    }
+    window.addEventListener('resize', fitLivePreview);
 
     function regenerateProject(owner, repo) {
       const p = state.projects.find(x => x.owner.toLowerCase() === owner.toLowerCase() && x.repo.toLowerCase() === repo.toLowerCase());
@@ -2166,18 +2198,40 @@ export function tryPageHtml(theme: Theme = "dark"): string {
       building: 'Compiling a static site you can open and share.',
     };
     // 'done' marks every stage finished (the moment before the redirect).
-    function renderStageList(currentStage) {
+    function renderStageList(currentStage, liveStep) {
       const list = document.getElementById('stage-list');
       if (!list) return;
-      const currentIdx = currentStage === 'done' ? STAGES.length : STAGES.indexOf(currentStage);
+      // 'queued' is the few seconds a build machine takes to start, before the
+      // clone begins. It is not in STAGES, so indexOf gave -1 and greyed out every
+      // row; it maps onto the first stage instead. Any other unrecognised status
+      // keeps the last known position rather than blanking the list.
+      let currentIdx;
+      if (currentStage === 'done') currentIdx = STAGES.length;
+      else if (currentStage === 'queued') currentIdx = 0;
+      else currentIdx = STAGES.indexOf(currentStage);
+      if (currentIdx < 0) currentIdx = state.stageIdx || 0;
+      state.stageIdx = currentIdx;
+      const queued = currentStage === 'queued';
       list.innerHTML = STAGES.map((s, i) => {
         const cls = i < currentIdx ? 'done' : (i === currentIdx ? 'active' : '');
+        const cap = (queued && i === 0) ? 'Starting the build environment\u2026' : STAGE_CAPTION[s];
+        const live = (i === currentIdx && liveStep) ? '<div class="stage-live">' + escapeHtml(liveStep) + '</div>' : '';
         return \`
           <div class="stage-row \${cls}">
             <div class="stage-head"><span class="stage-dot"></span><span class="stage-label">\${STAGE_LABEL[s]}</span></div>
-            <div class="stage-cap">\${STAGE_CAPTION[s]}</div>
+            <div class="stage-cap">\${cap}</div>
+            \${live}
           </div>\`;
       }).join('');
+    }
+    // Mirror the runner's latest output into the collapsible build log. Replaces
+    // text only, so the drawer stays open and scrolled where the reader left it.
+    function updateGenLog(data) {
+      const pre = document.getElementById('gen-log-pre');
+      if (!pre || !data || typeof data.log_tail !== 'string') return;
+      const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+      pre.textContent = data.log_tail;
+      if (atBottom) pre.scrollTop = pre.scrollHeight;
     }
     // The sweep along the card's top edge is motion, not progress; it has
     // to stop the moment nothing is running any more.
@@ -2190,7 +2244,8 @@ export function tryPageHtml(theme: Theme = "dark"): string {
       document.body.dataset.view = 'app';
       renderAppBar();
       state.currentGenInfo = info;
-      state.currentStage = 'cloning';
+      state.currentStage = 'queued';
+      state.stageIdx = 0;
       // info.createdAt is the real server-side job-creation timestamp (D1
       // projects.created_at) — using it instead of Date.now() means the
       // elapsed timer survives a page refresh instead of resetting to 0:00.
@@ -2216,6 +2271,7 @@ export function tryPageHtml(theme: Theme = "dark"): string {
             </div>
           <div class="gen-col">
             <div id="stage-list"></div>
+            <details class="gen-log" id="gen-log"><summary>Build log</summary><pre id="gen-log-pre" tabindex="0"></pre></details>
             <div id="result-slot"></div>
             <!-- startJob() writes failures into #error-slot. This screen used
                  to omit it, so the "Retry" button on a failed generation hit
@@ -2227,7 +2283,7 @@ export function tryPageHtml(theme: Theme = "dark"): string {
             <p class="gen-note">\${CLOCK_ICON}Usually 2 to 5 minutes. Safe to close this tab; the build keeps going.</p>
           </div>
         </div>\`;
-      renderStageList('cloning');
+      renderStageList('queued');
       updateElapsed();
       state.genTimer = setInterval(updateElapsed, 1000);
     }
@@ -2326,6 +2382,7 @@ export function tryPageHtml(theme: Theme = "dark"): string {
       if (data.status === 'failed') {
         stopGenTimer();
         setGenCardState('is-stopped');
+        updateGenLog(data);
         // Terminal state, and Retry runs without a route change — release the
         // submit guard here or the Retry button below is inert.
         startInFlight = false;
@@ -2339,7 +2396,8 @@ export function tryPageHtml(theme: Theme = "dark"): string {
         return;
       }
       state.currentStage = data.status;
-      renderStageList(data.status);
+      renderStageList(data.status, typeof data.step === 'string' ? data.step : '');
+      updateGenLog(data);
       setTimeout(() => poll(jobId, owner, repo), POLL_BASE_MS);
     }
 

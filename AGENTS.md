@@ -8,7 +8,7 @@ Guidance for coding agents working in this repository.
 - **IMPORTANT**: Whenever you need more knowledge about the exact execution flows, functions, classes, invariants, and cross-file relationships, take reference from [`deepdoc/CONCEPTS.md`](deepdoc/CONCEPTS.md). It is the exhaustive semantic and architectural map of the codebase.
 
 ## Repo Summary
-- Project name: `deepdoc` (v0.7.1)
+- Project name: `deepdoc` (v0.7.2)
 - Language/runtime: Python `>=3.10`
 - Packaging: setuptools via `pyproject.toml`
 - CLI entrypoint: `deepdoc = deepdoc.cli:main`
@@ -210,7 +210,7 @@ Chatbot is opt-in. When `chatbot.enabled` is false, no `/ask` route, chatbot com
 - Bucket size is primarily controlled by three knobs in `planner/topology.py`: `_MAX_CLUSTER_DEPTH`, `_MERGE_JACCARD`, `_FOUNDATIONAL_FRACTION`. Loosening these creates mega-clusters (90+ owned files, heavy evidence compression, cascading validator warnings). See `docs/planner_tuning.md` for current values, rationale, and the verification checklist before changing them.
 - Most validator checks are **warning-only**. Hard-fails remain only for: truncated output (`word_count < 100`), leaked placeholders (`placeholder_sections`), and hallucinated file paths (`_check_hallucinated_paths`). All other checks — missing sections, low file coverage, out-of-evidence refs, hallucinated symbols, unmatched routes, flow grounding, contract concepts, runtime entities, config keys, integration grounding — log warnings only and do not trigger Step 6 / Step 6.5 retries. See `docs/validator_demotions.md` for the per-check rationale and the future fix that would let each one return to hard-fail.
 - Provenance frontmatter (`deepdoc_generated_*`, `deepdoc_status`, `deepdoc_evidence_files`) on all generated pages; commit badge in the scaffold.
-- `deepdoc deploy` quality gate refuses to export when failed/invalid/stub pages exist.
+- `deepdoc deploy` quality gate refuses to export when failed/invalid/stub pages exist. `deepdoc deploy --allow-invalid` downgrades invalid/stub pages to printed warnings and still blocks on failed pages; the hosted runner passes it so one flagged page cannot discard a whole site. `ClaimValidator` tolerates up to 2 unmatched file references and 2 unmatched framework mentions per page as warnings (`_MAX_UNMATCHED_*` in `claims.py`); only a cluster of them marks a page invalid.
 
 ### Glossary limits
 `bucket_injection.py` caps glossary evidence at 10 model files. The domain-glossary prompt enforces a 40-term hard cap, skips generic fields (`id`, `created_at`, `email`, etc.), uses `/// details | Domain` grouped output, one Mermaid diagram max, and 300-line page length limit.
@@ -305,7 +305,7 @@ Notes:
 - `deepdoc status` — shows all generated pages, staleness, and quality status.
 - `deepdoc performance` — shows the latest sanitized generate/update timing and LLM usage record from the 10 MB rotating local history.
 - `deepdoc benchmark` — runs the planner quality scorecard against a gold manifest catalog.
-- `deepdoc deploy` — runs `npm install` (if needed) + `next build` inside configured `site_dir` and exports static HTML to `<site_dir>/out/`; blocked by the quality gate if failed/invalid/stub pages exist. Requires Node.js ≥18 (no Python site deps needed).
+- `deepdoc deploy` — runs `npm install` (if needed) + `next build` inside configured `site_dir` and exports static HTML to `<site_dir>/out/`; blocked by the quality gate if failed/invalid/stub pages exist unless `--allow-invalid` is passed (failed pages always block). Requires Node.js ≥18 (no Python site deps needed).
 - `deepdoc serve` and `deepdoc deploy` assume generated site files already exist under configured `site_dir`.
 - `deepdoc update` is commit-based: diffs `.deepdoc/state.json`'s last synced commit against `HEAD`, compares saved scan cache for semantic endpoint changes, then refreshes docs and chatbot state.
 - `deepdoc generate --clean --yes` performs a managed rebuild only: it removes exact DeepDoc-owned files, preserves authored files, and refuses remaining output collisions.

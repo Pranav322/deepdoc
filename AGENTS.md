@@ -385,7 +385,7 @@ web/
     lib/nav.ts              ← header/footer links AND the docs reading order (`docsSections`)
     content.config.ts       ← `docs` collection (glob over src/content/docs/**/*.mdx)
     content/docs/**.mdx     ← the product docs
-    components/             ← Header, Footer, Logo, PixelField + VideoStage (hero), home/ (landing sections), docs/ (MDX components)
+    components/             ← Header, Footer, Logo, PixelField + home/RepoFlow (hero), VideoStage (demo), home/ (landing sections), docs/ (MDX components)
     scripts/motion.ts       ← shared Motion helpers for the landing page
     pages/index.astro       ← marketing (NOT prerendered, see below) · pages/docs/[...slug].astro + search.json.ts · pages/changelog.astro
     pages/cloud/            ← the hosted app (see Hosted-generation)
@@ -410,7 +410,7 @@ Surfaces are warm charcoal in dark mode (`#0D0D0C`/`#151513`/`#1F1F1C`, cream in
 Theme crosses the subdomain via a `dd_theme` cookie on `.deepdoc.tech` (localStorage is per hostname). `Header.astro` writes it alongside localStorage; `Layout.astro`'s inline script prefers the cookie; the hosted app reads it server-side. **Omit `domain=` on localhost** or the browser drops the cookie.
 
 ### Landing hero (`components/PixelField.astro`, `components/VideoStage.astro`)
-`PixelField` is a dependency-free canvas that fills its parent section; on the landing page that is the **entire hero** (headline and video), edge to edge, fading in under the header. Cells spark sparsely on their own in the `--p1`..`--p5` ramp, and the pointer paints a fading trail anywhere in the hero. Colours are re-read on theme change; the loop pauses off-screen and ambient sparks stop under `prefers-reduced-motion`. `VideoStage` is just the demo recording in a window (width-capped at 1100px) and its caption, directly under the hero text; it autoplays muted and loops while visible. **Do not** box the grid, move the video down the page, or replace it with an abstract demo (all rejected). The video is `web/public/demo.mp4` with poster `web/public/demo-poster.jpg`, both produced from `deepdoc/video` (see "Demo video" below).
+The centered hero ends with `home/RepoFlow.astro`, whose four illustrative examples connect repository inputs to outputs. Keep manual selection available with reduced motion. The hero and demo share a single `PixelField` in `.home-intro`. The grid fades behind the recording before the captions. The closing section uses the same mask and dimmed pointer trails. Hide both canvases for reduced motion. The hero badge reads “Not backed by Y Combinator”. License copy uses “Source-available” (PolyForm Internal Use License 1.0.0). `VideoStage` occupies its own section immediately below the hero, with a frame capped at 1100px. The frame straightens from a 16° tilt as it scrolls into view and stays level with reduced motion. It autoplays muted and loops while visible. The video is `web/public/demo.mp4` with poster `web/public/demo-poster.jpg`, both produced from `deepdoc/video` (see "Demo video" below).
 
 ### Demo video (`deepdoc/video/`, Remotion)
 A 42-second piece built to read as real, in the site's design (charcoal, vermilion, pixel grid; tokens mirrored by hand in `src/constants.ts`). Four parts, no title cards:
@@ -433,7 +433,7 @@ An earlier version of these sections (text cards, a plain list, a static chat) w
 
 ### Animation (Motion)
 The landing page uses the vanilla `motion` package (the library formerly called Framer Motion; no React). Shared helpers are in `src/scripts/motion.ts`: `motionOn()`, `loopInView()` (runs a demo repeatedly only while it is on screen), `revealWords()`, `spotlight()`.
-- Hero: **pure CSS, deliberately.** Headline words (`.hero-title .w`, `--i`) and `.rise` blocks (`--d`) animate with CSS keyframes in `index.astro`, so they play on first paint. It used to be Motion-driven behind `html.motion`, which made the grid paint first and the text arrive only after the JS bundle ran (reported as "background loads first, then the text"). Do not move first-screen content behind a script. The video frame (`#demo-frame`) is scroll-linked with Motion, tilting upright from `rotateX(16deg)`.
+- Hero: **pure CSS, deliberately.** Headline words (`.hero-title .w`, `--i`) and `.rise` blocks (`--d`) animate with CSS keyframes in `index.astro`, so they play on first paint. It used to be Motion-driven behind `html.motion`, which made the grid paint first and the text arrive only after the JS bundle ran (reported as "background loads first, then the text"). Do not move first-screen content behind a script.
 - Below the fold: `[data-reveal]` blocks rise once in view; `[data-words]` headings arrive word by word.
 - **Start states are CSS, not JS.** `Layout.astro`'s inline head script adds `html.motion` before first paint (only when reduced motion is off), and `site.css` (plus each component, for its own demo) hides animated elements under that class, so nothing flashes. The same script removes the class after 2.5s if no page module loads; importing `scripts/motion.ts` cancels that. A new animated attribute needs a matching start-state rule.
 - Every component must check `motionOn()` and leave static markup untouched when it is false.

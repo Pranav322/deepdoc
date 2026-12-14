@@ -17,6 +17,7 @@
    Plain CSS only, and no backslashes: this text is also embedded in a
    JavaScript string. */
 :root {
+  --yc-orange: #FF6600;
   --surface: #0D0D0C;
   --surface-raised: #151513;
   --surface-high: #1F1F1C;
@@ -74,6 +75,7 @@
 }
 
 html[data-theme="light"] {
+  --yc-orange: #FF6600;
   --surface: #F5F4F0;
   --surface-raised: #ECEAE4;
   --surface-high: #E2E0DA;

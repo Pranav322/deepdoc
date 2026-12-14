@@ -1,0 +1,193 @@
+---
+import Logo from "../Logo.astro";
+
+const examples = [
+  {
+    input: 'Source code', output: 'Guides',
+    question: 'How does sign-in work?',
+    answer: 'The sign-in handler checks the password, creates a session, and returns a secure cookie.',
+    files: ['auth/login.ts', 'session.ts'],
+    icons: ['M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18', 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+  },
+  {
+    input: 'Routes', output: 'API reference',
+    question: 'How do I list projects?',
+    answer: 'Send GET /projects with a bearer token. The response includes only projects you can access.',
+    files: ['routes.py', 'permissions.py'],
+    icons: ['M6 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM22 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM6 5h10a3.5 3.5 0 0 1 0 7H8a3.5 3.5 0 0 0 0 7h10', 'M9 3H7q-2 0-2 3v3q0 3-3 3 3 0 3 3v3q0 3 2 3h2M15 3h2q2 0 2 3v3q0 3 3 3-3 0-3 3v3q0 3-2 3h-2'],
+  },
+  {
+    input: 'Models', output: 'Chat answers',
+    question: 'Where are roles stored?',
+    answer: 'Roles live on the membership record. A user can be an admin in one workspace and a viewer in another.',
+    files: ['models.py', 'membership.py'],
+    icons: ['M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0', 'M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2ZM8 9h8m-8 4h5'],
+  },
+  {
+    input: 'Commits', output: 'Changelog',
+    question: 'What changed in this commit?',
+    answer: 'The retry limit increased from three to five attempts. Only the background jobs guide needs an update.',
+    files: ['worker.go', 'retry.go'],
+    icons: ['M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M2 12h5m10 0h5', 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2'],
+  },
+];
+const tracks = examples.map((_,i) => {
+  const y = 36 + i*80;
+  const dir = y < 156 ? 1 : -1;
+  const bend = i === 0 || i === 3 ? 205 : 233;
+  return `M0 ${y} H${bend-18} q18 0 18 ${18*dir} V${156-18*dir} q0 ${18*dir} 18 ${18*dir} H430`;
+});
+---
+<div class="repo-flow" role="group" aria-label="Explore an example repository">
+  {['inputs','outputs'].map((side,col) => (
+    <div class:list={['wing', side]}>
+      <svg class="tracks" viewBox="0 0 430 312" preserveAspectRatio="none" fill="none" aria-hidden="true">
+        {tracks.map((d,i) => (
+          <g data-step={i} class:list={{current: i===0}}>
+            <path d={d} vector-effect="non-scaling-stroke"/>
+            <path class="signal" d={d} pathLength="100" vector-effect="non-scaling-stroke"/>
+          </g>
+        ))}
+      </svg>
+      {examples.map((item,i) => (
+        <button type="button" class="node" data-step={i} style={`--row:${(36+i*80)/312*100}%`} aria-pressed={i===0?'true':'false'}>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={item.icons[col]}/></svg>
+          <span>{col ? item.output : item.input}</span>
+        </button>
+      ))}
+      <span class="step">{col ? 'Publish' : 'Scan'}</span>
+    </div>
+  ))}
+  <div class="preview">
+    <div class="rings" aria-hidden="true"></div>
+    <div class="bar">
+      <Logo variant="mark" size={24}/>
+      <button type="button" class="next" aria-label="Show next example">
+        {examples.map((item,i) => <span hidden={i!==0}>{item.question}</span>)}
+        <svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg>
+      </button>
+    </div>
+    {examples.map((item,i) => (
+      <div class="answer" hidden={i!==0}>
+        <p>{item.answer}</p>
+        <div class="files">{item.files.map(file => <code>{file}</code>)}</div>
+      </div>
+    ))}
+    <div class="controls">
+      <span>Example repo</span>
+      <button type="button" class="pause" aria-label="Pause examples">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+          <path class="stop" d="M4 3h3v10H4zm5 0h3v10H9z"/>
+          <path class="start" d="M4 2l10 6-10 6z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .repo-flow { position:relative; max-width:1200px; margin:42px auto 0; height:312px; display:grid; place-items:center; }
+  .wing { position:absolute; top:0; bottom:0; width:36%; }
+  .inputs { left:0; }
+  .outputs { right:0; }
+  .tracks { width:100%; height:100%; stroke:var(--line-strong); mask-image:linear-gradient(90deg,transparent,black 17%); }
+  .outputs .tracks { transform:scaleX(-1); }
+  .tracks .current { stroke:var(--accent-line); }
+  .signal { display:none; stroke:var(--accent); stroke-width:2; stroke-linecap:round; stroke-dasharray:7 103; }
+  .current .signal { display:block; animation:travel 3.8s linear infinite; }
+  /* The reversed path moves during the second half of the same cycle. */
+  .outputs .signal { animation-direction:reverse; }
+  @keyframes travel { from { stroke-dashoffset:8; } 50%,to { stroke-dashoffset:-101; } }
+  .repo-flow:not(.running) .signal { animation-play-state:paused; }
+  button { cursor:pointer; color:inherit; background:none; border:0; padding:0; }
+  .node,.step { position:absolute; top:var(--row,50%); left:29%; transform:translate(-50%,-50%); border-radius:50%; display:grid; place-items:center; }
+  .node { width:42px; height:42px; color:var(--ink-muted); border:1px solid var(--line-strong); background:var(--card); box-shadow:var(--shadow-sm); transition:color .3s,box-shadow .3s,border-color .3s; }
+  .node span { position:absolute; top:calc(100% + 3px); white-space:nowrap; font-size:12px; font-weight:500; }
+  .node[aria-pressed=true],.node:hover { color:var(--accent); border-color:var(--accent-line); box-shadow:0 0 0 4px var(--accent-dim); }
+  .step { left:69%; background:var(--solid); color:var(--solid-ink); border-radius:20px; padding:5px 14px; font-size:12px; font-weight:600; }
+  .outputs .node { left:71%; }
+  .outputs .step { left:31%; }
+  .preview { position:relative; width:32%; min-height:234px; border-radius:19px; background:var(--card); border:1px solid var(--line-strong); box-shadow:var(--shadow-card); display:flex; flex-direction:column; }
+  .bar { position:relative; margin:22px -6% 0; display:flex; align-items:center; padding:12px 15px; gap:9px; background:var(--surface-raised); border:1px solid var(--line-strong); border-radius:13px; box-shadow:var(--shadow-pop); }
+  .next { flex:1; display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:600; text-align:left; font-size:14px; }
+  .next svg { flex:none; color:var(--ink-muted); transform:rotate(-90deg); }
+  .answer { position:relative; padding:17px 20px 10px; font-size:14px; line-height:1.55; animation:arrive .5s var(--ease); }
+  @keyframes arrive { from { opacity:0; transform:translateY(5px); } }
+  .files { display:flex; flex-wrap:wrap; gap:5px; margin-top:12px; }
+  .files code { font:11px var(--font-mono); border:1px solid var(--line); padding:4px 7px; background:var(--surface); border-radius:6px; color:var(--ink-muted); }
+  .rings { position:absolute; inset:0; border-radius:inherit; background:repeating-radial-gradient(circle at 50% 105%, transparent 0 21px,var(--line) 22px,transparent 23px); mask-image:linear-gradient(transparent 72%,black); }
+  .controls { margin-top:auto; position:relative; padding:0 14px 9px 20px; display:flex; justify-content:space-between; align-items:center; font:11px var(--font-mono); color:var(--ink-muted); }
+  .pause { width:30px; height:30px; display:grid; place-items:center; border-radius:50%; }
+  .pause:hover { background:var(--hover); }
+  .paused .stop,.repo-flow:not(.paused) .start { display:none; }
+  @media(max-width:980px) {
+    .preview { width:39%; }
+    .wing { width:31%; }
+    .step { padding:4px 9px; }
+    .node span { font-size:11px; }
+  }
+  @media(max-width:760px) {
+    .repo-flow { width:min(94%,440px); height:auto; gap:20px; }
+    .wing { position:relative; display:flex; width:100%; height:82px; justify-content:space-around; }
+    .outputs { order:2; }
+    .tracks,.step { display:none; }
+    .wing .node { position:relative; top:0; left:auto; transform:none; }
+    .node span { font-size:clamp(9px,2.8vw,12px); }
+    .preview { width:88%; }
+    .node[aria-pressed=true]::after { content:""; position:absolute; width:1px; height:36px; top:calc(100% + 25px); background:var(--accent-line); }
+    .outputs .node[aria-pressed=true]::after { top:auto; bottom:100%; height:21px; }
+  }
+  @media(prefers-reduced-motion:reduce) { .repo-flow .signal,.pause { display:none; } }
+</style>
+
+<script>
+  const flow = document.querySelector<HTMLElement>('.repo-flow')!;
+  const answers = flow.querySelectorAll<HTMLElement>('.answer');
+  const questions = flow.querySelectorAll<HTMLElement>('.next span');
+  const nodes = flow.querySelectorAll<HTMLButtonElement>('.node');
+  const pause = flow.querySelector<HTMLButtonElement>('.pause')!;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let current = 0;
+  let timer: number | undefined;
+  let visible = false;
+
+  function schedule() {
+    clearTimeout(timer);
+    const running = visible && !document.hidden && !reduced.matches && !flow.classList.contains('paused');
+    flow.classList.toggle('running',running);
+    if (running && !flow.querySelector('.node:hover, .node:focus-visible, .next:hover, .next:focus-visible')) {
+      timer = window.setTimeout(() => show((current + 1) % answers.length), 7600);
+    }
+  }
+
+  function show(index: number) {
+    current = index;
+    questions.forEach((question,i) => question.hidden = i !== index);
+    answers.forEach((answer,i) => answer.hidden = i !== index);
+    nodes.forEach(node => node.setAttribute('aria-pressed',String(Number(node.dataset.step) === index)));
+    flow.querySelectorAll('g[data-step]').forEach(track => track.classList.toggle('current',Number(track.getAttribute('data-step')) === index));
+    schedule();
+  }
+  nodes.forEach(node => {
+    const select = () => show(Number(node.dataset.step));
+    node.addEventListener('click',select);
+    node.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') select(); });
+  });
+  flow.querySelector('.next')!.addEventListener('click', () => show((current+1)%answers.length));
+  pause.addEventListener('click', () => {
+    const paused = flow.classList.toggle('paused');
+    pause.setAttribute('aria-label',paused ? 'Play examples' : 'Pause examples');
+    schedule();
+  });
+  flow.addEventListener('pointerover',schedule);
+  flow.addEventListener('pointerout',() => queueMicrotask(schedule));
+  flow.addEventListener('pointerleave',schedule);
+  flow.addEventListener('focusin',schedule);
+  flow.addEventListener('focusout',() => queueMicrotask(schedule));
+  document.addEventListener('visibilitychange',schedule);
+  reduced.addEventListener('change',schedule);
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    schedule();
+  }).observe(flow);
+</script>

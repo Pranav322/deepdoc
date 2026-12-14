@@ -6,7 +6,7 @@
 
   [![PyPI version](https://img.shields.io/pypi/v/deepdoc)](https://pypi.org/project/deepdoc/)
   [![Python versions](https://img.shields.io/pypi/pyversions/deepdoc)](https://pypi.org/project/deepdoc/)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+  [![License: PolyForm Internal Use](https://img.shields.io/badge/License-PolyForm%20Internal%20Use-blue.svg)](./LICENSE)
 
   <a href="https://deepdoc.tech/docs"><b>Docs</b></a> ·
   <a href="https://cloud.deepdoc.tech"><b>Try it in the browser</b></a> ·
@@ -115,4 +115,8 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, code style, testing an
 
 ## License
 
-MIT
+DeepDoc is source-available under the [PolyForm Internal Use License 1.0.0](./LICENSE).
+
+You can use DeepDoc to generate and host documentation for your own projects and for your company's internal work. You may not distribute the software, or sell it or anything built from it. Documentation you generate with DeepDoc belongs to you.
+
+Versions released before this change were published under the MIT License and remain available under those terms.

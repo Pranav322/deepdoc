@@ -3,7 +3,7 @@ title: DeepDoc vs DeepWiki
 description: "How DeepDoc differs from Cognition's DeepWiki: where it runs, what it produces, which model it uses and how updates work."
 ---
 
-DeepWiki, from Cognition, is a hosted service that generates a wiki-style explanation of a GitHub repository. DeepDoc is open-source software you run yourself. They solve a similar problem in different ways, and which fits depends on where your code lives and what you want to own.
+DeepWiki, from Cognition, is a hosted service that generates a wiki-style explanation of a GitHub repository. DeepDoc is source-available software you run yourself. They solve a similar problem in different ways, and which fits depends on where your code lives and what you want to own.
 
 This page is about the differences that are easy to verify. We have not tried to compare answer quality, because that depends on your codebase and the model you choose. Details about DeepWiki come from [Cognition's announcement](https://cognition.ai/blog/deepwiki) and may have changed since; check it for current terms.
 
@@ -18,7 +18,7 @@ This page is about the differences that are easy to verify. We have not tried to
 | **Model** | Your choice: Anthropic, OpenAI, Azure, Gemini, or a local model through Ollama | Chosen by the service |
 | **Output** | A static site and Markdown you own, brandable and deployable anywhere | Pages on the hosted service |
 | **Staying current** | `deepdoc update` regenerates only pages affected by your commits, and runs in CI | Handled by the service |
-| **License** | MIT | Proprietary service |
+| **License** | [PolyForm Internal Use License 1.0.0](https://github.com/Pranav322/deepdoc/blob/main/LICENSE) | Proprietary service |
 
 ## When DeepDoc is the better fit
 

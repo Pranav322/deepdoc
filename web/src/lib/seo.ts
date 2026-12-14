@@ -11,7 +11,7 @@ export const SITE_NAME = "DeepDoc";
 export const VERSION = pyproject.match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? "";
 
 // The hero headline is the brand line; the <title> carries the words people search for.
-export const DEFAULT_TITLE = "DeepDoc: open-source documentation generator for code";
+export const DEFAULT_TITLE = "DeepDoc: source-available documentation generator for code";
 // Kept under ~160 characters so it survives SERP truncation.
 export const DEFAULT_DESCRIPTION =
   "Generate a docs site from your repository, with a chatbot that cites real files. DeepDoc then regenerates only the pages your commits touch.";

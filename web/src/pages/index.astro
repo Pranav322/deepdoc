@@ -8,13 +8,14 @@ import Layout from "../layouts/Layout.astro";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import PixelField from "../components/PixelField.astro";
+import RepoFlow from "../components/home/RepoFlow.astro";
 import VideoStage from "../components/VideoStage.astro";
 import Bento from "../components/home/Bento.astro";
 import Pipeline from "../components/home/Pipeline.astro";
 import WaysIn from "../components/home/WaysIn.astro";
 import Stacks from "../components/home/Stacks.astro";
 import Faq from "../components/home/Faq.astro";
-import { CLOUD, GITHUB } from "../lib/nav";
+import { CLOUD } from "../lib/nav";
 import { homeGraph } from "../lib/seo";
 
 const headline = "Documentation that keeps pace with your".split(" ");
@@ -24,35 +25,40 @@ const headline = "Documentation that keeps pace with your".split(" ");
   <Header />
 
   <main>
-    <!-- Hero: the paintable grid covers the whole section, headline and video. -->
-    <section class="hero" id="hero">
+    <div class="home-intro">
       <PixelField />
-      <div class="wrap hero-inner">
-        <p class="rise eyebrow" style="--d:0"><span class="px"></span>Open source · MIT · Not backed by YC</p>
-        <h1 class="display hero-title">
-          {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif" style={`--i:${headline.length}`}>codebase.</span>
-        </h1>
-        <p class="rise lede hero-lede" style="--d:2">
-          DeepDoc reads your repository and writes a docs site with a chatbot that cites real files,
-          then regenerates only the pages your commits touch.
-        </p>
-        <div class="rise hero-cta" style="--d:3">
-          <a class="btn vivid" href={CLOUD}>
-            Generate docs for a repo
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-          </a>
-          <button class="btn secondary mono copy" type="button" data-copy="pip install deepdoc" aria-label="Copy install command">
-            <span class="copy-text">pip install deepdoc</span>
-            <svg class="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-            <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
-          </button>
+      <section class="hero" id="hero">
+        <div class="wrap hero-inner">
+          <p class="rise hero-badge" style="--d:0">
+            <span>Not backed by <span class="yc-mark">Y</span> Combinator</span>
+          </p>
+          <h1 class="display hero-title">
+            {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif" style={`--i:${headline.length}`}>codebase.</span>
+          </h1>
+          <p class="rise lede hero-lede" style="--d:2">
+            DeepDoc reads your repository and writes a docs site with a chatbot that cites real files,
+            then regenerates only the pages your commits touch.
+          </p>
+          <div class="rise hero-cta" style="--d:3">
+            <a class="btn vivid" href={CLOUD}>
+              Generate docs for a repo
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </a>
+            <button class="btn secondary mono copy" type="button" data-copy="pip install deepdoc" aria-label="Copy install command">
+              <span class="copy-text">pip install deepdoc</span>
+              <svg class="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+              <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+            </button>
+          </div>
+          <p class="rise hero-meta faint" style="--d:4">Python 3.10+ · Bring your own model</p>
         </div>
-        <p class="rise hero-meta faint" style="--d:4">Python 3.10+ · Bring your own model · <a class="link" href={GITHUB} target="_blank" rel="noreferrer">View on GitHub</a></p>
-      </div>
-      <div class="rise stage-wrap" style="--d:5">
+        <div class="rise" style="--d:5"><RepoFlow /></div>
+      </section>
+
+      <section class="demo-section" aria-label="DeepDoc in action">
         <VideoStage />
-      </div>
-    </section>
+      </section>
+    </div>
 
     <Bento />
     <Pipeline />
@@ -81,7 +87,8 @@ const headline = "Documentation that keeps pace with your".split(" ");
 
 <style is:global>
   /* Hero */
-  .hero { position: relative; overflow: hidden; padding: 96px 0 64px; border-bottom: 1px solid var(--line); }
+  .home-intro { position: relative; isolation: isolate; }
+  .hero { position: relative; padding: clamp(32px, 6vh, 62px) 0 44px; }
   .hero-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
   .hero-title { margin-top: 20px; max-width: 860px; font-size: clamp(2.5rem, 6.2vw, 4.75rem); }
   /* Words are separated by real spaces, so the heading reads as a sentence to crawlers and screen readers. */
@@ -93,13 +100,48 @@ const headline = "Documentation that keeps pace with your".split(" ");
      site.css, which leaves everything in its final state. */
   .hero-title .w { animation: hero-word 0.9s var(--ease) both; animation-delay: calc(var(--i, 0) * 55ms + 80ms); }
   .hero .rise { animation: hero-rise 0.9s var(--ease) both; animation-delay: calc(var(--d, 0) * 90ms + 240ms); }
-  .hero .pixel-field { animation: fade 1.2s var(--ease) both; }
-  @keyframes hero-word { from { opacity: 0; transform: translateY(0.45em); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
-  @keyframes hero-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+  .hero-meta.faint { color: var(--ink-muted); }
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 11px; padding: 5px 13px;
+    border: 1px solid var(--line-strong); border-radius: 999px; background: var(--card);
+    color: var(--ink-muted); font-size: 12px; font-weight: 500; line-height: 1.35;
+  }
+  .hero-badge > * { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .yc-mark {
+    display: inline-grid; place-items: center; width: 1.35em; height: 1.35em;
+    background: var(--yc-orange); color: white; font: 12px/1 Arial, sans-serif;
+  }
+  @media (max-width: 360px) {
+    .hero-badge { font-size: 11px; padding-inline: 8px; gap: 7px; }
+  }
+  .home-intro .pixel-field { z-index: -1; animation: fade 1.2s var(--ease) both; }
+  .closing { --quiet-center: 50%; }
+  :is(.home-intro, .closing) .pixel-field {
+    mask-image: radial-gradient(ellipse min(90vw, 630px) 480px at 50% var(--quiet-center, 260px), transparent 60%, black 100%),
+                linear-gradient(transparent, black 150px);
+    mask-composite: intersect;
+  }
+  :is(.home-intro, .closing) .pixel-field canvas { opacity: .32; }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.home-intro, .closing) .pixel-field canvas { display: none; }
+  }
+  @keyframes hero-word { from { opacity: 0; transform: translateY(0.45em); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
+  @keyframes hero-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
   .hero-lede { margin-top: 22px; max-width: 580px; }
   .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 32px; }
   .hero-meta { margin-top: 22px; font-size: 13px; }
-  .stage-wrap { position: relative; z-index: 1; margin-top: 64px; }
+  /* The shared grid stays aligned across the section boundary and fades before the captions. */
+  .demo-section {
+    padding: 32px 0 0;
+    background: linear-gradient(transparent 16%, var(--surface) calc(100% - 80px));
+  }
+  @media (min-width: 861px) and (max-height: 800px) {
+    .hero { padding: 28px 0 24px; }
+    .hero-title { margin-top: 12px; font-size: clamp(2.5rem, 5vw, 4rem); }
+    .hero-lede, .hero-meta { margin-top: 14px; }
+    .hero-cta { margin-top: 20px; }
+    .hero .repo-flow { margin-top: 20px; height: clamp(270px, 100vh - 450px, 312px); }
+  }
   .copy { gap: 10px; }
   .copy .check-icon { display: none; }
   .copy.is-copied .copy-icon { display: none; }
@@ -119,14 +161,14 @@ const headline = "Documentation that keeps pace with your".split(" ");
 
   @media (max-width: 860px) {
     .hero { padding: 56px 0 44px; }
-    .stage-wrap { margin-top: 44px; }
+    .demo-section { padding-top: 12px; }
     .block { padding: 72px 0; }
     .closing { padding: 96px 0 88px; }
   }
 </style>
 
 <script>
-  import { animate, inView, scroll, stagger } from "motion";
+  import { animate, inView, scroll } from "motion";
   import { ease, motionOn, revealWords, spotlight } from "../scripts/motion";
 
   // Copy-to-clipboard for the install command.
@@ -144,11 +186,6 @@ const headline = "Documentation that keeps pace with your".split(" ");
 
   // Page-level motion. The section demos animate themselves (components/home).
   if (motionOn()) {
-    const each = <T extends Element>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
-
-    // The hero entrance is CSS (see the .rise rules above); nothing to do here.
-
-    // The video window starts tilted back and stands upright as it scrolls in.
     const frame = document.getElementById("demo-frame");
     if (frame) {
       scroll(animate(frame, { rotateX: [16, 0], scale: [0.9, 1], y: [48, 0] }, { ease: "linear" }), {

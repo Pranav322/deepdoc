@@ -185,7 +185,15 @@ export const POST: APIRoute = async ({ request, locals, cookies }) => {
     const savedCountRow = await env.DB.prepare("SELECT COUNT(*) AS n FROM projects WHERE user_login = ?")
       .bind(user.login)
       .first<{ n: number }>();
-    if ((savedCountRow?.n ?? 0) >= MAX_SAVED_PROJECTS) {
+    // Regenerating a repo this user already saved reuses its row (the INSERT
+    // below upserts on user_login/owner/repo), so it takes no new slot. Only a
+    // repo that is not saved yet counts against the project limit.
+    const alreadySaved = await env.DB.prepare(
+      "SELECT 1 FROM projects WHERE user_login = ? AND LOWER(owner) = LOWER(?) AND LOWER(repo) = LOWER(?)",
+    )
+      .bind(user.login, owner, repo)
+      .first();
+    if (!alreadySaved && (savedCountRow?.n ?? 0) >= MAX_SAVED_PROJECTS) {
       return new Response(
         JSON.stringify({ error: `you already have ${MAX_SAVED_PROJECTS} saved projects — delete one first` }),
         { status: 400 },

@@ -29,9 +29,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
       <PixelField />
       <section class="hero" id="hero">
         <div class="wrap hero-inner">
-          <p class="rise hero-badge" style="--d:0">
-            <span>Not backed by <span class="yc-mark">Y</span> Combinator</span>
-          </p>
+          <p class="rise eyebrow" style="--d:0"><span class="px"></span>Not backed by YC</p>
           <h1 class="display hero-title">
             {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif" style={`--i:${headline.length}`}>codebase.</span>
           </h1>
@@ -100,20 +98,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
      site.css, which leaves everything in its final state. */
   .hero-title .w { animation: hero-word 0.9s var(--ease) both; animation-delay: calc(var(--i, 0) * 55ms + 80ms); }
   .hero .rise { animation: hero-rise 0.9s var(--ease) both; animation-delay: calc(var(--d, 0) * 90ms + 240ms); }
-  .hero-meta.faint { color: var(--ink-muted); }
-  .hero-badge {
-    display: inline-flex; align-items: center; gap: 11px; padding: 5px 13px;
-    border: 1px solid var(--line-strong); border-radius: 999px; background: var(--card);
-    color: var(--ink-muted); font-size: 12px; font-weight: 500; line-height: 1.35;
-  }
-  .hero-badge > * { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .yc-mark {
-    display: inline-grid; place-items: center; width: 1.35em; height: 1.35em;
-    background: var(--yc-orange); color: white; font: 12px/1 Arial, sans-serif;
-  }
-  @media (max-width: 360px) {
-    .hero-badge { font-size: 11px; padding-inline: 8px; gap: 7px; }
-  }
+  .hero-inner .eyebrow, .hero-meta.faint { color: var(--ink-muted); }
   .home-intro .pixel-field { z-index: -1; animation: fade 1.2s var(--ease) both; }
   .closing { --quiet-center: 50%; }
   :is(.home-intro, .closing) .pixel-field {

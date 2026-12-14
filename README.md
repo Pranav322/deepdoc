@@ -36,7 +36,7 @@ No install? [cloud.deepdoc.tech](https://cloud.deepdoc.tech) runs the same gener
 - **Answers that cite real files.** An optional chatbot ships with the site. Every answer points to a file path and line range, in a fast mode or a deeper research mode.
 - **Updates that touch only what changed.** `deepdoc update` diffs against the last synced commit and regenerates only the affected pages.
 - **Theming that costs nothing.** Colours, logo, fonts, layout and navigation are re-applied from your saved plan on `deepdoc serve`, with no regeneration and no LLM calls.
-- **A quality gate.** `deepdoc deploy` refuses to publish pages that failed validation; `--allow-invalid` publishes pages marked invalid or stub anyway (failed pages still block).
+- **A quality gate you opt into.** By default `deepdoc deploy` publishes everything and prints a warning for pages marked invalid or stub. Set `quality.strict: true` in `.deepdoc.yaml` to make those block instead (`--allow-invalid` overrides that for one run). Pages that failed outright always block.
 
 ## Commands
 

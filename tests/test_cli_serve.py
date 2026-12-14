@@ -90,7 +90,7 @@ def test_deploy_refuses_invalid_generated_docs(monkeypatch, tmp_path: Path) -> N
     monkeypatch.setattr(
         cli,
         "_load_or_exit",
-        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}},
+        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}, "quality": {"strict": True}},
     )
     monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
 
@@ -330,6 +330,48 @@ def test_deploy_allow_invalid_publishes_with_warnings(monkeypatch, tmp_path: Pat
     assert "Refusing to deploy" not in result.output
     assert "Publishing anyway" in result.output
     assert "invalid docs present: start-here" in result.output
+
+
+def _invalid_repo(tmp_path: Path, monkeypatch, cfg_extra: dict):
+    repo_root = tmp_path
+    for d in ("site", "docs", ".deepdoc"):
+        (repo_root / d).mkdir()
+    (repo_root / "site" / "package.json").write_text('{"name":"s"}\n', encoding="utf-8")
+    (repo_root / "docs" / "start-here.md").write_text(
+        '---\ndeepdoc_status: "invalid"\n---\n', encoding="utf-8"
+    )
+    (repo_root / ".deepdoc" / "generation_quality.json").write_text(
+        '{"pages_failed": 0, "pages_invalid": 1}\n', encoding="utf-8"
+    )
+    cfg = {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}, **cfg_extra}
+    monkeypatch.setattr(cli, "_load_or_exit", lambda: cfg)
+    monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
+
+    def _reached_build(*args, **kwargs):
+        raise RuntimeError("reached build")
+
+    monkeypatch.setattr(cli, "_ensure_node_installed", _reached_build)
+
+
+def test_deploy_publishes_flagged_pages_by_default(monkeypatch, tmp_path: Path) -> None:
+    """A new user running `deepdoc deploy` with no flags and no config is not blocked."""
+    _invalid_repo(tmp_path, monkeypatch, {})
+    result = CliRunner().invoke(cli.main, ["deploy"])
+    assert "Refusing to deploy" not in result.output
+    assert "Publishing anyway" in result.output
+
+
+def test_deploy_quality_strict_config_blocks(monkeypatch, tmp_path: Path) -> None:
+    _invalid_repo(tmp_path, monkeypatch, {"quality": {"strict": True}})
+    result = CliRunner().invoke(cli.main, ["deploy"])
+    assert result.exit_code != 0
+    assert "Refusing to deploy" in result.output
+
+
+def test_deploy_allow_invalid_overrides_strict_config(monkeypatch, tmp_path: Path) -> None:
+    _invalid_repo(tmp_path, monkeypatch, {"quality": {"strict": True}})
+    result = CliRunner().invoke(cli.main, ["deploy", "--allow-invalid"])
+    assert "Refusing to deploy" not in result.output
 
 
 def test_deploy_allow_invalid_still_blocks_failed_pages(monkeypatch, tmp_path: Path) -> None:

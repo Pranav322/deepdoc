@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+### Changed
+
+- `deepdoc deploy` no longer blocks on pages marked invalid or stub by default. They are published with a warning, so a false positive from the claim validator cannot stop a new user from getting a site. Set `quality.strict: true` in `.deepdoc.yaml` to restore the blocking behaviour; `--allow-invalid` still overrides it for a single run. Pages that failed outright always block.
+
 ## [0.7.2] - 2026-12-13
 
 ### Hosted generation

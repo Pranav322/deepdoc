@@ -6,8 +6,7 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_LOCAL,
-    _strip_strings_and_comments, LANGUAGE_BUILTINS,
+    CallExtractor, _strip_strings_and_comments, LANGUAGE_BUILTINS,
 )
 
 _GO_CALL_RE = re.compile(r"(?:(\w+)\.(\w+)\s*\(|(?<![\w.])(\w+)\s*\()")

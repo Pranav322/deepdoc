@@ -814,7 +814,6 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
     # Clean up nav_structure
     new_nav = {}
     remaining_slugs = {b.slug for b in new_buckets}
-    from .nav_shaping import _flatten_nav_entries
     for section_name, entries in plan.nav_structure.items():
         cleaned = []
         for entry in entries:

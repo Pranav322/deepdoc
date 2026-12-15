@@ -542,7 +542,6 @@ class SmartUpdater:
                     f"  [dim]Removed {len(deleted_paths)} doc(s) for deleted bucket(s): "
                     f"{', '.join(removed_slugs)}[/dim]"
                 )
-            from .planner.nav_shaping import _flatten_nav_entries
 
             clean_nav = {}
             for section, entries in plan.nav_structure.items():

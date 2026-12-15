@@ -24,7 +24,7 @@ from rich.table import Table
 
 from . import __version__
 from .config import CONFIG_FILE, DEFAULT_CONFIG, find_config, load_config, save_config
-from .llm import ModelCapabilityError, resolve_completion_capabilities
+from .llm import resolve_completion_capabilities
 from .output_safety import (
     assert_safe_for_generation,
     clean_owned_outputs,

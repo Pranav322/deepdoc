@@ -6,8 +6,7 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_EVENT, CALL_KIND_LOCAL,
-    _strip_strings_and_comments, LANGUAGE_BUILTINS,
+    CallExtractor, CALL_KIND_EVENT, _strip_strings_and_comments, LANGUAGE_BUILTINS,
     CallEdge, GraphRelation,
     REL_KIND_REFERENCES,
 )

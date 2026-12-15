@@ -15,7 +15,7 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_LOCAL, CALL_KIND_EXTERNAL, CallEdge,
+    CallExtractor,
 )
 
 
@@ -32,7 +32,6 @@ class JavaCallExtractor(CallExtractor):
         ctx: Any, caller_class: str | None = None,
         celery_tasks: set | None = None,
     ) -> None:
-        from ..call_graph import _emit_call, _resolve_bare_call, _resolve_member_call
 
         try:
             from tree_sitter import Parser, Language

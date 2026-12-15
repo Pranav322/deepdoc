@@ -12,12 +12,11 @@ and the scan loop's behaviour is identical, just sourced from this registry.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from .parser.base import ParsedFile
 
 # ---------------------------------------------------------------------------
 # Language support descriptor

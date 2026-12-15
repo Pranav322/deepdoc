@@ -37,12 +37,10 @@ from rich.progress import (
 
 from .. import __version__ as DEEPDOC_VERSION
 from ..llm import LLMClient, fit_prompt_sections, is_retryable_llm_error
-from ..parser import parse_file, supported_extensions
-from ..parser.base import ParsedFile, Symbol
 from ..plan_contract import bucket_output_path, validate_plan_contract
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..prompts import SYSTEM_V2, get_prompt_for_bucket
-from ..scanner import _build_import_lookup, _classify_file_role, _normalize_import
+from ..scanner import _build_import_lookup, _normalize_import
 from ..openapi import parse_openapi_spec, spec_to_context_string
 
 console = Console()

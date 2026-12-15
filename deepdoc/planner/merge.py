@@ -6,7 +6,6 @@ import copy
 import dataclasses
 
 from ..v2_models import DocBucket, DocPlan, RepoScan, build_bucket_semantic_id
-from .nav_shaping import _flatten_nav_entries
 from .heuristics import _deduplicate_bucket_slugs
 
 # Global-only bucket types (injected once, post-merge, by

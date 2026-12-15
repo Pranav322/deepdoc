@@ -1,5 +1,4 @@
 from .common import *
-from .bucket_refinement import _bucket_semantic_tokens
 from .bucket_injection import _canonical_section_for_bucket
 
 _PATH_SECTION_PREFIXES = (

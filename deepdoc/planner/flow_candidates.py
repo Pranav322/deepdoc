@@ -11,7 +11,7 @@ from ..call_graph import (
     CALL_KIND_SIGNAL,
     CallEdge,
 )
-from ..scanner.common import EndpointBundle, RuntimeScan, RuntimeTask, RuntimeScheduler
+from ..scanner.common import RuntimeScan, RuntimeTask, RuntimeScheduler
 from ..v2_models import RepoScan
 
 

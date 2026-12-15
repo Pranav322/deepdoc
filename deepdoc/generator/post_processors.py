@@ -14,30 +14,10 @@ from __future__ import annotations
 
 import html
 import re
-import time
-from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from rich.console import Console
-from rich.panel import Panel
-from rich.progress import (
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-    BarColumn,
-    TaskProgressColumn,
-)
 
-from ..llm import LLMClient
-from ..parser import parse_file, supported_extensions
-from ..parser.base import ParsedFile, Symbol
-from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
-from ..prompts import SYSTEM_V2, get_prompt_for_bucket
-from ..scanner import _classify_file_role
-from ..openapi import parse_openapi_spec, spec_to_context_string
 
 console = Console()
 

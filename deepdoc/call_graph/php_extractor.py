@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_LOCAL, CALL_KIND_EXTERNAL,
+    CallExtractor, CALL_KIND_EXTERNAL,
     _strip_strings_and_comments, LANGUAGE_BUILTINS,
 )
 

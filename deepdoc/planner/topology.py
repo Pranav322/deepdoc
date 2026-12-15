@@ -12,7 +12,7 @@ The resulting TopologyMap drives:
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
 

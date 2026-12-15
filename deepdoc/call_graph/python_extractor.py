@@ -6,8 +6,8 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_LOCAL, CALL_KIND_CELERY, CALL_KIND_SIGNAL,
-    _strip_strings_and_comments, LANGUAGE_BUILTINS, CallEdge, GraphRelation,
+    CallExtractor, CALL_KIND_CELERY, CALL_KIND_SIGNAL,
+    _strip_strings_and_comments, LANGUAGE_BUILTINS, CallEdge,
 )
 
 _PY_CALL_RE = re.compile(

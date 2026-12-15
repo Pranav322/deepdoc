@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from pathlib import Path
 import re
 from typing import Any
 
 from ..llm import ModelCapabilityError
-from .constants import DOC_SUFFIXES, STOPWORD_TOKENS
+from .constants import STOPWORD_TOKENS
 from .persistence import (
     query_lexical_index,
-    similarity_search,
 )
 from .types import (
     RetrievedChunk,

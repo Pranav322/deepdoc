@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import re
 
 
 def call_name(node: ast.AST) -> str:

@@ -17,7 +17,6 @@ from ..parser.base import ParsedFile
 from ..parser.go_parser import go_runtime_facts
 from ..parser.js_ts_parser import JsBoundCall, js_bound_calls
 from ..parser.php_parser import (
-    PhpClassDeclaration,
     php_class_declarations,
     php_dispatches,
     php_schedules,

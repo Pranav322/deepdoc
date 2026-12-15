@@ -679,11 +679,6 @@ def _php_top_level_scopes(root) -> tuple[tuple[str, tuple], ...]:
     return tuple(scopes)
 
 
-def _php_import_aliases(scope) -> dict[str, str]:
-    """Validated class-import aliases owned directly by one PHP namespace scope."""
-    return _php_import_aliases_from_nodes(_php_scope_children(scope))
-
-
 def _php_import_aliases_from_nodes(candidates) -> dict[str, str]:
     """Validated class-import aliases for an already-isolated lexical scope."""
     aliases: dict[str, str] = {}
@@ -743,11 +738,6 @@ def _php_import_aliases_from_nodes(candidates) -> dict[str, str]:
             if alias:
                 aliases[alias.lower()] = target
     return aliases
-
-
-def _php_shadowed_helpers(scope) -> frozenset[str]:
-    """Laravel helper names rebound by imports or declarations in this namespace."""
-    return _php_shadowed_helpers_from_nodes(_php_scope_children(scope))
 
 
 def _php_shadowed_helpers_from_nodes(children) -> frozenset[str]:

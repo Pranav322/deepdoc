@@ -267,24 +267,6 @@ def _merge_ordered(existing: list[str], incoming: list[str]) -> list[str]:
     return merged
 
 
-def _replace_specialized_buckets(
-    buckets: list[DocBucket],
-    *,
-    prefixes: tuple[str, ...],
-    prompt_styles: set[str],
-) -> list[DocBucket]:
-    filtered: list[DocBucket] = []
-    for bucket in buckets:
-        hints = bucket.generation_hints or {}
-        style = hints.get("prompt_style", "")
-        if style in prompt_styles:
-            continue
-        if any(bucket.slug.startswith(prefix) for prefix in prefixes):
-            continue
-        filtered.append(bucket)
-    return filtered
-
-
 def _build_database_buckets(scan: RepoScan, cfg: dict[str, Any]) -> list[DocBucket]:
     artifact_scan = getattr(scan, "artifact_scan", None)
     db_scan = getattr(artifact_scan, "database_scan", None) if artifact_scan else None

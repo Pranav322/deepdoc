@@ -145,50 +145,6 @@ class FileEntry:
 
 
 # ---------------------------------------------------------------------------
-# Import record
-# ---------------------------------------------------------------------------
-
-
-class ImportResolutionStatus(str, Enum):
-    RESOLVED = "resolved"
-    UNRESOLVED = "unresolved"
-    EXTERNAL = "external"  # third-party package
-    NOT_APPLICABLE = "not_applicable"  # no resolution attempted
-
-
-@dataclass
-class ImportRecord:
-    """A single import statement from a file."""
-
-    raw_text: str
-    resolved_to: str | None = None
-    resolution_status: ImportResolutionStatus = ImportResolutionStatus.NOT_APPLICABLE
-    source_file: str = ""  # file this import was found in
-
-
-# ---------------------------------------------------------------------------
-# Symbol entry — language-agnostic symbol reference
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class SymbolEntry:
-    """A code symbol stored in the persistent index.
-
-    Lightweight reference to avoid duplicating parser/base.py Symbol dataclass
-    fields. The full Symbol object remains in parsed_files for backward compat.
-    """
-
-    name: str
-    kind: str  # function, class, method, interface, type, route, constant, enum, component, hook
-    file_path: str
-    start_line: int = 0
-    end_line: int = 0
-    signature: str = ""
-    is_exported: bool = False
-
-
-# ---------------------------------------------------------------------------
 # Coverage report — what did we find and how well did we understand it?
 # ---------------------------------------------------------------------------
 
@@ -481,9 +437,6 @@ __all__ = [
     "SourceKind",
     "LanguageInfo",
     "FileEntry",
-    "ImportRecord",
-    "ImportResolutionStatus",
-    "SymbolEntry",
     "LanguageCoverage",
     "SourceKindCoverage",
     "CoverageReport",

@@ -654,14 +654,6 @@ ENDPOINT_DOMAIN_KEYWORDS: dict[str, set[str]] = {
 }
 
 
-def _first_meaningful_segment(path: str) -> str:
-    """Extract the first non-version, non-api path segment. /api/v2/orders -> orders"""
-    import re as _re
-    clean = _re.sub(r"^/?(api/)?v\d+/", "", (path or "").lstrip("/"))
-    seg = clean.split("/")[0].lower().strip()
-    return seg if len(seg) >= 2 and not seg.startswith("{") else ""
-
-
 def _build_repo_endpoint_keywords(
     scan: RepoScan,
     cfg: dict[str, Any],

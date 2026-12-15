@@ -261,41 +261,6 @@ def _language_for_path(rel_path: str) -> str:
     }.get(suffix, suffix.lstrip("."))
 
 
-def _repo_has_archiveable_files(
-    repo_root: Path,
-    *,
-    max_file_bytes: int,
-    exclude_patterns: list[str],
-) -> bool:
-    for root, dirs, file_names in os.walk(repo_root):
-        root_path = Path(root)
-        rel_dir = (
-            root_path.relative_to(repo_root).as_posix()
-            if root_path != repo_root
-            else "."
-        )
-        dirs[:] = [
-            directory
-            for directory in dirs
-            if not _matches_any_exclude(directory, exclude_patterns)
-            and not _matches_any_exclude(
-                f"{rel_dir}/{directory}" if rel_dir != "." else directory,
-                exclude_patterns,
-            )
-        ]
-        for file_name in file_names:
-            rel_path = (root_path / file_name).relative_to(repo_root).as_posix()
-            content = _read_archiveable_text(
-                repo_root,
-                rel_path,
-                max_file_bytes=max_file_bytes,
-                exclude_patterns=exclude_patterns,
-            )
-            if content is not None:
-                return True
-    return False
-
-
 def _source_archive_exclude_patterns(cfg: dict[str, Any]) -> list[str]:
     indexing_cfg = cfg.get("chatbot", {}).get("indexing", {})
     return (

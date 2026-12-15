@@ -1830,18 +1830,6 @@ def _python_crontab_bindings(
     }
 
 
-def _python_assignment_names_if_any(node: ast.AST) -> set[str]:
-    if isinstance(node, ast.Delete):
-        return _python_delete_names(node)
-    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-        if isinstance(node, ast.AnnAssign) and node.value is None:
-            return set()
-        return _python_assignment_names(node)
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return {node.name}
-    return set()
-
-
 def _discover_django_runtime(
     file_contents: dict[str, str],
     trees: dict[str, ast.Module] | None = None,

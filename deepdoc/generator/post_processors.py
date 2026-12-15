@@ -770,34 +770,6 @@ def fix_bare_language_markers(content: str) -> str:
     return content
 
 
-def unwrap_markdown_trapped_in_code_fences(content: str) -> str:
-    """Detect code fences that contain markdown content and unwrap them.
-
-    The LLM sometimes forgets to close a code fence, leaving section headers
-    (## ...), callout blocks (/// ...), and horizontal rules (---) trapped
-    inside a code block. These render as literal text instead of rich content.
-    """
-    # Pattern: a fenced block that contains markdown indicators
-    MD_INDICATORS = re.compile(
-        r"^(?:#{1,6}\s|///\s|\-\-\-\s*$|^\*\*\*\s*$)",
-        re.MULTILINE,
-    )
-
-    def maybe_unwrap(m: re.Match) -> str:
-        lang = m.group(1)  # may be empty for plain ```
-        body = m.group(2)
-        # If body contains markdown indicators, unwrap it
-        if MD_INDICATORS.search(body):
-            return body
-        return m.group(0)  # leave intact
-
-    return re.sub(
-        r"```([A-Za-z0-9_+-]*)\n([\s\S]*?)\n```",
-        maybe_unwrap,
-        content,
-    )
-
-
 def extract_glossary_terms(glossary_content: str) -> list[tuple[str, str]]:
     """Parse `### TermName` (h3) headings from glossary MDX → [(term, anchor-slug)].
 

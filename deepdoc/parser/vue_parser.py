@@ -192,23 +192,6 @@ def executable_script_view(content: str) -> str:
     )
 
 
-def _extract_script_block(content: str) -> tuple[str, str, bool]:
-    """Extract the preferred script for legacy single-script parser consumers.
-
-    Runtime scanning uses ``_extract_script_blocks`` so a normal script and a
-    script-setup block remain separate executable binding scopes.
-    """
-    blocks = _extract_script_blocks(content)
-    setup_blocks = [block for block in blocks if block[2]]
-    if setup_blocks:
-        script, lang, _ = setup_blocks[-1]
-        return script, lang, True
-    if blocks:
-        script, lang, _ = blocks[-1]
-        return script, lang, False
-    return "", "js", False
-
-
 def _top_level_vue_script_blocks(content: str):
     """Yield ``(attrs, body)`` only for top-level SFC scripts."""
     for attrs, start, end in _top_level_vue_script_spans(content):

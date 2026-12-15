@@ -927,42 +927,6 @@ class SmartUpdater:
         ]
         return sorted(filtered)
 
-    def _discover_new_source_files(self, plan_files: set[str]) -> list[str]:
-        """Find source files on disk that are not yet covered by the saved plan."""
-
-        ignored_dirs = {
-            ".git",
-            ".deepdoc",
-            ".pytest_cache",
-            ".venv",
-            ".venv-help",
-            "__pycache__",
-            "node_modules",
-            "build",
-        }
-        discovered: list[str] = []
-
-        for path in self.repo_root.rglob("*"):
-            if not path.is_file():
-                continue
-            if any(part in ignored_dirs for part in path.parts):
-                continue
-            try:
-                path.relative_to(self.output_dir)
-                continue
-            except ValueError:
-                pass
-
-            rel_path = path.relative_to(self.repo_root).as_posix()
-            if self._is_deepdoc_managed_path(rel_path):
-                continue
-            if rel_path in plan_files:
-                continue
-            if self._is_source_file(rel_path):
-                discovered.append(rel_path)
-
-        return sorted(set(discovered))
-
     def _map_files_to_stale_slugs(
         self, plan: DocPlan, changed_files: set[str]
     ) -> list[str]:

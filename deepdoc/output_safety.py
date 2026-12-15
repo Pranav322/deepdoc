@@ -221,16 +221,6 @@ def output_dir_collision_reason(inspection: RootInspection) -> str:
     return inspection.state
 
 
-def _is_build_cache_only(inspection: RootInspection) -> bool:
-    """Return True if unmanaged files are only transient build artifacts."""
-    BUILD_ARTIFACT_DIRS = {".next", "node_modules", "out", ".turbo", ".cache"}
-    for path in inspection.unmanaged_files:
-        parts = path.relative_to(inspection.root).parts if inspection.root in path.parents else path.parts
-        if not any(p in BUILD_ARTIFACT_DIRS for p in parts):
-            return False
-    return bool(inspection.unmanaged_files)
-
-
 def clean_owned_outputs(
     repo_root: Path,
     cfg: dict[str, Any],

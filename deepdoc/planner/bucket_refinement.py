@@ -386,25 +386,6 @@ def _apply_page_contracts(
     return plan
 
 
-def _build_file_summaries_for_bucket(bucket: DocBucket, scan: RepoScan) -> str:
-    """Build condensed file summaries for decomposition context."""
-    lines = []
-    for fpath in bucket.owned_files:
-        pf = scan.parsed_files.get(fpath)
-        line_count = scan.file_line_counts.get(fpath, 0)
-        if not pf:
-            lines.append(f"### {fpath} ({line_count} lines)\n(no parse data)\n")
-            continue
-        symbol_names = [f"{s.kind}:{s.name}" for s in pf.symbols[:12]]
-        lines.append(f"### {fpath} ({line_count} lines)")
-        if symbol_names:
-            lines.append(f"Symbols: {', '.join(symbol_names)}")
-        if pf.imports:
-            lines.append(f"Key imports: {', '.join(pf.imports[:8])}")
-        lines.append("")
-    return "\n".join(lines)
-
-
 def _should_decompose(bucket: DocBucket, scan: RepoScan, threshold: int) -> bool:
     """Decide whether a bucket is broad enough to warrant decomposition.
 

@@ -38,7 +38,7 @@ Guidance for coding agents working in this repository.
 - `deepdoc/planner/specializations.py` — `_ensure_database_runtime_and_interface_buckets`, `_attach_flow_hints_to_cluster_buckets` (replaces the removed `_ensure_flow_buckets`), `_build_database_buckets`, `_build_runtime_buckets`, `_build_graphql_buckets`
 - `deepdoc/planner/nav_shaping.py` — `_shape_plan_nav()` (canonical; orders sections by topology depth via `_section_sort_key()` — no `_compute_section_tier`, tier computed purely from `section_depth`), `_normalize_nav_section` (canonical; heuristics.py duplicate removed)
 - `deepdoc/planner/bucket_refinement.py` — bucket ownership, decomposition, consolidation; contains the single canonical `_decompose_buckets`; tracks `merge_target_slugs` to prevent double-absorption
-- `deepdoc/planner/bucket_injection.py` — start-here/glossary/debug bucket injection; publication tier assignment; `_looks_like_path_slug_section()`, `_is_backend_placeholder_section()`
+- `deepdoc/planner/bucket_injection.py` — start-here/glossary/debug bucket injection; publication tier assignment; `_looks_like_path_slug_section()`
 - `deepdoc/planner/endpoint_refs.py` — per-endpoint reference page auto-generation
 - `deepdoc/planner/common.py`, `deepdoc/planner/utils.py` — shared helpers (`_format_topology_clusters()`, `_build_named_clusters_str()`)
 
@@ -86,7 +86,6 @@ Guidance for coding agents working in this repository.
   - The template deliberately has **no Tailwind** (`postcss.config.mjs` ships empty `plugins` to shadow ancestor configs — see `eef8106`). Do not `@import 'tailwindcss'` or a `fumadocs-ui/css/*.css` preset: presets are Tailwind `@theme` blocks and would half-apply, breaking light mode.
 - `deepdoc/site/builder/next_template/` — shipped as package-data; contains the full Next.js + Fumadocs shell (`package.json`, `app/layout.tsx`, `app/[[...slug]]/page.tsx`, `lib/docs.ts`, `lib/nav.ts`, `components/chatbot.tsx`, etc.). Content from configured `output_dir` is read at build time by `lib/docs.ts` via a **remark/rehype pipeline only** — no MDX JSX compiler ever runs on LLM-generated content, so `{`, `<Tag>` etc. in code blocks cannot crash a build.
 - `MermaidRunner` must select `HTMLElement` nodes (`querySelectorAll<HTMLElement>`) because current Mermaid types reject a generic `NodeListOf<Element>`.
-- `deepdoc/site/builder/mdx_utils.py` — frontmatter helpers (operate on generated `*.md`)
 - Generated pages are plain CommonMark `.md`. The LLM emits GitHub Alert callouts (`> [!NOTE]`, `> [!WARNING]`) and native HTML `<details>` for accordions — no MkDocs pymdownx blocks, no JSX.
 - **Chatbot UX** — React `ChatbotWidget` component (`components/chatbot.tsx`): FAB + dock popup using `usePathname()` for SPA-aware navigation (replaces vanilla JS `window.document$` dependency). The `/ask` page (`app/ask/page.tsx`) is a React client component. Brand colors flow via `--brand` / `--brand-light` / `--brand-dark` CSS vars set from `deepdoc.config.json` at generate time. Chatbot backend URL is read client-side from `window.__DD_CONFIG__` (injected by the layout from `deepdoc.config.json`).
 
@@ -108,7 +107,7 @@ Guidance for coding agents working in this repository.
 - `deepdoc/prompts/page_types.py` — page-type prompts; all templates include `{flow_context}` placeholder
 - `deepdoc/prompts/bucket_types.py` — bucket-type prompts; all templates include `{flow_context}` placeholder
 - `deepdoc/prompts/update.py` — `UPDATE_PAGE_V2`
-- `deepdoc/prompts/selectors.py` — `get_prompt_for_bucket`, `get_prompt_for_page_type`
+- `deepdoc/prompts/selectors.py` — `get_prompt_for_bucket`
 - `deepdoc/parser/routes/` — per-framework route detection and repo-aware resolution (`repo_resolver.py`)
 - `deepdoc/scanner/` — runtime, integration, artifact, database extraction
 - `deepdoc/scanner/runtime.py` — runtime evidence is fail-closed: Python imports retain exact defining-file identities, PHP schedule rebinding is source ordered (including closure callbacks), Go registrations require a proven `Start` call on the same receiver provenance, and JS/Vue evidence must come from executable syntax (including unconditional IIFEs, never lazy/nested execution). Files carrying any document role (`authored_docs`, `docs_config`, generated references, AI exports, built sites, or unknown generated docs) are excluded before runtime parsing and linking. `dispatch_evidence` is file-scoped and must be filtered in planning sub-scans. The regex-only `_discover_nestjs_runtime()` remains intentionally unwired; see GitHub issue #18 for a syntax-backed implementation.

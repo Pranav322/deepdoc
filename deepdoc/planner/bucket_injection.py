@@ -547,22 +547,3 @@ def _looks_like_path_slug_section(section: str) -> bool:
     if lower.endswith(("-ts", "-js", "-tsx", "-jsx", "-py", "-php", "-go")):
         return True
     return lower.startswith(_PATH_SECTION_PREFIXES) and lower.count("-") >= 2
-
-
-def _is_backend_placeholder_section(section: str, primary_type: str) -> bool:
-    if primary_type not in {"backend_service", "backend_api", "falcon_backend"}:
-        return False
-    return section.strip().lower() in {
-        "architecture",
-        "async tasks",
-        "background processing",
-        "core",
-        "customer support",
-        "features",
-        "jobs",
-        "platform utilities",
-        "runtime & frameworks",
-        "services",
-        "subsystems",
-        "utilities",
-    }

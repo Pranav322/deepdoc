@@ -1700,21 +1700,3 @@ Re-run `deepdoc generate` to retry.
                     )
         except Exception:
             pass
-
-    def update_manifest(self, results: list[GenerationResult]):
-        """Update the manifest with new file hashes for all successfully generated pages."""
-        from ..manifest import Manifest
-
-        manifest = Manifest(self.output_dir)
-
-        for result in results:
-            if result.content and not result.error:
-                for src_file in tracked_bucket_files(result.bucket):
-                    content_hash = self._source_hash(src_file)
-                    if content_hash:
-                        manifest.update(
-                            src_file,
-                            content_hash,
-                            bucket_output_path(result.bucket),
-                        )
-        manifest.save()

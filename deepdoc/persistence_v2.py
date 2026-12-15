@@ -692,18 +692,6 @@ def load_scan_cache(repo_root: Path) -> dict | None:
         return None
 
 
-def scan_cache_age_seconds(repo_root: Path) -> float | None:
-    """Return how many seconds ago the scan cache was written, or None if missing."""
-    path = _state_dir(repo_root) / SCAN_CACHE_FILE
-    if not path.exists():
-        return None
-    try:
-        mtime = path.stat().st_mtime
-        return datetime.now(tz=timezone.utc).timestamp() - mtime
-    except Exception:
-        return None
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Generation ledger
 # ─────────────────────────────────────────────────────────────────────────────

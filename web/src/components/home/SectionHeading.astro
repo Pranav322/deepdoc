@@ -1,0 +1,21 @@
+---
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+
+<div class="section-heading">
+  <h2 class="h2">{title}</h2>
+  {Astro.slots.has("default") && <div class="section-summary"><slot /></div>}
+</div>
+
+<style>
+  .section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; }
+  .h2 { font-size: clamp(1.875rem, 3.4vw, 2.875rem); line-height: 1.12; }
+  .section-summary { max-width: 40ch; color: var(--ink-muted); font-size: 16px; line-height: 1.55; text-wrap: pretty; }
+  @media (max-width: 860px) {
+    .section-heading { flex-direction: column; align-items: flex-start; gap: 16px; }
+    .section-summary { max-width: 54ch; }
+  }
+</style>

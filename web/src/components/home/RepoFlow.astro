@@ -101,23 +101,25 @@ const tracks = examples.map((_,i) => {
   .repo-flow:not(.running) .signal { animation-play-state:paused; }
   button { cursor:pointer; color:inherit; background:none; border:0; padding:0; }
   .node,.step { position:absolute; top:var(--row,50%); left:29%; transform:translate(-50%,-50%); border-radius:50%; display:grid; place-items:center; }
-  .node { width:42px; height:42px; color:var(--ink-muted); border:1px solid var(--line-strong); background:var(--card); box-shadow:var(--shadow-sm); transition:color .3s,box-shadow .3s,border-color .3s; }
-  .node span { position:absolute; top:calc(100% + 3px); white-space:nowrap; font-size:12px; font-weight:500; }
-  .node[aria-pressed=true],.node:hover { color:var(--accent); border-color:var(--accent-line); box-shadow:0 0 0 4px var(--accent-dim); }
+  .node { width:max-content; transform:translate(-50%,-22px); color:var(--ink-muted); border-radius:6px; gap:3px; }
+  .node svg { width:44px; height:44px; padding:11px; border-radius:50%; border:1px solid var(--line-strong); background:var(--card); box-shadow:var(--shadow-sm); transition:color .3s,box-shadow .3s,border-color .3s; }
+  .node span { white-space:nowrap; font-size:12px; font-weight:500; }
+  .node:is([aria-pressed=true],:hover) { color:var(--accent); }
+  .node:is([aria-pressed=true],:hover) svg { border-color:var(--accent-line); box-shadow:0 0 0 4px var(--accent-dim); }
   .step { left:69%; background:var(--solid); color:var(--solid-ink); border-radius:20px; padding:5px 14px; font-size:12px; font-weight:600; }
   .outputs .node { left:71%; }
   .outputs .step { left:31%; }
   .preview { position:relative; width:32%; min-height:234px; border-radius:19px; background:var(--card); border:1px solid var(--line-strong); box-shadow:var(--shadow-card); display:flex; flex-direction:column; }
-  .bar { position:relative; margin:22px -6% 0; display:flex; align-items:center; padding:12px 15px; gap:9px; background:var(--surface-raised); border:1px solid var(--line-strong); border-radius:13px; box-shadow:var(--shadow-pop); }
-  .next { flex:1; display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:600; text-align:left; font-size:14px; }
+  .bar { position:relative; display:flex; align-items:center; padding:6px 16px; gap:9px; background:var(--surface-raised); border-bottom:1px solid var(--line-strong); border-radius:18px 18px 0 0; }
+  .next { flex:1; min-height:44px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:600; text-align:left; font-size:14px; }
   .next svg { flex:none; color:var(--ink-muted); transform:rotate(-90deg); }
   .answer { position:relative; padding:17px 20px 10px; font-size:14px; line-height:1.55; animation:arrive .5s var(--ease); }
   @keyframes arrive { from { opacity:0; transform:translateY(5px); } }
   .files { display:flex; flex-wrap:wrap; gap:5px; margin-top:12px; }
   .files code { font:11px var(--font-mono); border:1px solid var(--line); padding:4px 7px; background:var(--surface); border-radius:6px; color:var(--ink-muted); }
   .rings { position:absolute; inset:0; border-radius:inherit; background:repeating-radial-gradient(circle at 50% 105%, transparent 0 21px,var(--line) 22px,transparent 23px); mask-image:linear-gradient(transparent 72%,black); }
-  .controls { margin-top:auto; position:relative; padding:0 14px 9px 20px; display:flex; justify-content:space-between; align-items:center; font:11px var(--font-mono); color:var(--ink-muted); }
-  .pause { width:30px; height:30px; display:grid; place-items:center; border-radius:50%; }
+  .controls { margin-top:auto; position:relative; padding:0 8px 4px 20px; min-height:48px; display:flex; justify-content:space-between; align-items:center; font:11px var(--font-mono); color:var(--ink-muted); }
+  .pause { width:44px; height:44px; display:grid; place-items:center; border-radius:50%; }
   .pause:hover { background:var(--hover); }
   .paused .stop,.repo-flow:not(.paused) .start { display:none; }
   @media(max-width:980px) {
@@ -131,10 +133,10 @@ const tracks = examples.map((_,i) => {
     .wing { position:relative; display:flex; width:100%; height:82px; justify-content:space-around; }
     .outputs { order:2; }
     .tracks,.step { display:none; }
-    .wing .node { position:relative; top:0; left:auto; transform:none; }
+    .wing .node { position:relative; top:0; left:auto; transform:none; width:25%; align-self:flex-start; }
     .node span { font-size:clamp(9px,2.8vw,12px); }
-    .preview { width:88%; }
-    .node[aria-pressed=true]::after { content:""; position:absolute; width:1px; height:36px; top:calc(100% + 25px); background:var(--accent-line); }
+    .preview { width:calc(100% - 30px); }
+    .node[aria-pressed=true]::after { content:""; position:absolute; width:1px; height:calc(102px - 100% - 3px); top:calc(100% + 3px); background:var(--accent-line); }
     .outputs .node[aria-pressed=true]::after { top:auto; bottom:100%; height:21px; }
   }
   @media(prefers-reduced-motion:reduce) { .repo-flow .signal,.pause { display:none; } }

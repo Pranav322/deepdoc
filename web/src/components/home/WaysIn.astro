@@ -1,4 +1,5 @@
 ---
+import SectionHeading from "./SectionHeading.astro";
 /**
  * Two ways to start, each shown as the thing itself: the hosted repo picker
  * being used, and the CLI being typed. Both rest in their finished state when
@@ -22,15 +23,14 @@ const lines: [string, "cmd" | "out"][] = [
 ];
 ---
 
-<section class="block ruled" id="start">
+<section class="block" id="start">
   <div class="wrap">
-    <div class="block-head">
-      <p class="eyebrow" data-reveal><span class="px"></span>Get started</p>
-      <h2 class="h2 block-title" data-words>Two ways in.</h2>
-    </div>
+    <SectionHeading title="Cloud or command line?">
+      Choose a hosted site with GitHub sign-in or build locally with your own model.
+    </SectionHeading>
 
     <div class="ways">
-      <article class="way spot" data-reveal>
+      <article class="way spot">
         <div class="way-viz" data-picker aria-hidden="true">
           <div class="pk">
             <div class="pk-search">
@@ -57,7 +57,7 @@ const lines: [string, "cmd" | "out"][] = [
         </div>
       </article>
 
-      <article class="way spot" data-reveal>
+      <article class="way spot">
         <div class="way-viz" aria-hidden="true">
           <div class="tw" data-typewriter>
             {lines.map(([text, kind]) => (
@@ -68,7 +68,7 @@ const lines: [string, "cmd" | "out"][] = [
         </div>
         <div class="way-text">
           <h3>In your terminal</h3>
-          <p>Install the CLI, bring your own model, and keep everything on your machine. Works with a local model too.</p>
+          <p>Install the CLI with Python 3.10 or later. Preview your docs locally with Ollama or a hosted model provider.</p>
           <a class="btn secondary" href="/docs/quickstart/">Read the quickstart</a>
         </div>
       </article>
@@ -77,7 +77,7 @@ const lines: [string, "cmd" | "out"][] = [
 </section>
 
 <style is:global>
-  .ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 56px; }
+  .ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: var(--section-gap); }
   .way {
     position: relative; overflow: hidden; display: flex; flex-direction: column;
     border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--card);
@@ -85,10 +85,10 @@ const lines: [string, "cmd" | "out"][] = [
   }
   .way:hover { border-color: var(--accent-line); }
   .way-viz { display: flex; align-items: center; justify-content: center; min-height: 290px; padding: 32px; border-bottom: 1px solid var(--line); background: var(--surface); }
-  .way-text { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 26px 28px 28px; }
+  .way-text { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 26px 28px 28px; }
   .way-text h3 { font-size: 20px; font-weight: 600; letter-spacing: -0.025em; }
-  .way-text p { font-size: 14.5px; line-height: 1.55; color: var(--ink-muted); max-width: 44ch; }
-  .way-text .btn { margin-top: 10px; }
+  .way-text p { margin-bottom: 10px; font-size: 14.5px; line-height: 1.55; color: var(--ink-muted); max-width: 44ch; }
+  .way-text .btn { margin-top: auto; min-height: 44px; }
 
   .caret { display: inline-block; width: 7px; height: 1.05em; vertical-align: text-bottom; background: var(--accent); animation: caret-blink 1s steps(2) infinite; }
   @keyframes caret-blink { 50% { opacity: 0; } }
@@ -118,7 +118,10 @@ const lines: [string, "cmd" | "out"][] = [
 
   @media (max-width: 860px) {
     .ways { grid-template-columns: minmax(0, 1fr); }
-    .way-viz { min-height: 0; padding: 22px; }
+    .way-viz { min-height: 0; padding: 16px; }
+    .tw { overflow-wrap: anywhere; min-width: 0; font-size: 12px; padding: 14px; }
+    .pk-name { overflow-wrap: anywhere; }
+    .pk-foot { gap: 6px; flex-wrap: wrap; }
   }
 </style>
 

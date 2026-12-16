@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="210" height="84" viewBox="0 0 210 84">
+  <!-- A translucent base preserves the letter shapes between lines of code. -->
+  <rect width="210" height="84" fill="white" opacity=".68"/>
+  <g fill="white" font-family="monospace" font-size="8" font-weight="bold">
+    <text y="7">const files = await glob('src/**/*.ts');</text>
+    <text y="14">def read(path): return Path(path).read_text()</text>
+    <text y="21">files.map(f => parse(f)).filter(Boolean);</text>
+    <text y="28">fn main() { println!("Hello, world!"); }</text>
+    <text y="35">if (node.type === 'call') visit(node.args);</text>
+    <text y="42">for i, line in enumerate(src.splitlines()):</text>
+    <text y="49">const refs = nodes.flatMap(n => n.links);</text>
+    <text y="56">let pages: Vec&lt;_&gt; = paths.iter().collect();</text>
+    <text y="63">return docs.map(d => render(d)).join('');</text>
+    <text y="70">async fn build() -> Result&lt;Site, Error&gt; {</text>
+    <text y="77">print(f"{path}:{line} {node.name}()")</text>
+    <text y="84">export const run = () => build(config);</text>
+  </g>
+</svg>

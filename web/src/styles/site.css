@@ -141,6 +141,7 @@ code, kbd, .mono { font-family: var(--font-mono); }
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
 }
 .site-header-inner { display: flex; align-items: center; justify-content: space-between; height: 52px; gap: 16px; }
+.site-header:not(.is-wide) .site-header-inner { height: 64px; }
 .site-header.is-wide .site-header-inner { max-width: none; }
 .brand-link { display: inline-flex; align-items: center; text-decoration: none; border-radius: 6px; transition: opacity 0.15s var(--ease); }
 .brand-link:hover { opacity: 0.8; }
@@ -175,11 +176,11 @@ html[data-theme="light"] .theme-toggle .icon-moon { display: block; }
 .site-footer-inner {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 16px 24px; padding-top: 28px; padding-bottom: 28px;
-  font-size: 13px; color: var(--ink-faint);
+  font-size: 13px; color: var(--ink-muted);
 }
 .site-footer-brand { display: flex; align-items: center; gap: 12px; }
-.site-footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; }
-.site-footer a { color: var(--ink-faint); text-decoration: none; transition: color 0.15s var(--ease); }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.site-footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-muted); text-decoration: none; transition: color 0.15s var(--ease); }
 .site-footer a:hover { color: var(--ink); }
 
 /* ── Window frame: the browser/terminal chrome used for every demo ────── */

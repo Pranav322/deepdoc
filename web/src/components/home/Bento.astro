@@ -1,16 +1,17 @@
 ---
+import SectionHeading from "./SectionHeading.astro";
 /**
- * "What it does", shown rather than told: four cards, each a small looping
+ * "What it does", shown rather than told: four cards, each a small
  * demo of one behaviour. Without motion (reduced-motion, or no JS) every demo
  * rests in its finished state, so the markup below is the complete picture.
  */
 const files = [
-  { name: "auth/middleware.ts", g: "auth" },
+  { name: "auth/login.ts", g: "auth" },
   { name: "auth/session.py", g: "auth" },
   { name: "billing/routes.py", g: "billing" },
   { name: "billing/usage.py", g: "billing" },
   { name: "db/models.py", g: "data" },
-  { name: "workers/sync.go", g: "data" },
+  { name: "jobs/sync.go", g: "data" },
 ];
 const pages = [
   { title: "Auth & Permissions", g: "auth" },
@@ -28,14 +29,13 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
 
 <section class="block" id="what">
   <div class="wrap">
-    <div class="block-head">
-      <p class="eyebrow" data-reveal><span class="px"></span>What it does</p>
-      <h2 class="h2 block-title" data-words>One command. A docs site your team won’t ignore.</h2>
-    </div>
+    <SectionHeading title="Inside your docs site">
+      Explore how DeepDoc groups related files, cites source code and keeps pages current.
+    </SectionHeading>
 
     <div class="bento">
       <!-- 1. Files become pages -->
-      <article class="bn bn-map spot" data-reveal>
+      <article class="bn bn-map spot">
         <div class="bn-viz map" data-map aria-hidden="true">
           <ul class="map-files">
             {files.map((f) => <li data-g={f.g}>{f.name}</li>)}
@@ -51,30 +51,22 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
           </ul>
         </div>
         <div class="bn-text">
-          <h3>Organised the way readers look</h3>
-          <p>Architecture, endpoints, integrations and schemas grouped by domain, not one noisy page per file.</p>
+          <h3>Pages grouped by feature</h3>
+          <p>Each guide brings the routes, models and integrations for one feature together.</p>
         </div>
       </article>
 
       <!-- 2. Answers cite files -->
-      <article class="bn bn-chat spot" data-reveal>
+      <article class="bn bn-chat spot">
         <div class="bn-viz chat" aria-hidden="true">
           <div class="chat-top"><span class="chat-title">Ask the docs</span><span class="chat-modes"><b>fast</b><i>deep</i></span></div>
           <div class="chat-log" data-chat>
-          <p class="bubble user" data-msg>Where does billing verification happen?</p>
+          <p class="bubble user" data-msg>Where do we check billing limits?</p>
           <div class="bot-wrap">
             <span class="typing" data-typing><i></i><i></i><i></i></span>
             <div class="bubble bot" data-msg>
-              In the billing flow, persisted through usage records.
-              <span class="refs"><span class="ref">billing/routes.py:41-88</span><span class="ref">services/usage.py:12-57</span></span>
-            </div>
-          </div>
-          <p class="bubble user" data-msg>How does the widget token flow work?</p>
-          <div class="bot-wrap">
-            <span class="typing" data-typing><i></i><i></i><i></i></span>
-            <div class="bubble bot" data-msg>
-              It fetches a short-lived token, then attaches it to every chat request.
-              <span class="refs"><span class="ref">api/widget.ts:18-64</span></span>
+              The billing route checks usage against the plan limit before it accepts a request.
+              <span class="refs"><span class="ref">billing/routes.py:41-88</span><span class="ref">billing/usage.py:12-57</span></span>
             </div>
           </div>
           </div>
@@ -82,12 +74,12 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
         </div>
         <div class="bn-text">
           <h3>Answers that cite real files</h3>
-          <p>An assistant ships with the site. Every answer points to a file path and line range in your source.</p>
+          <p>Enable the optional chatbot to ask a question and follow citations to files and line numbers.</p>
         </div>
       </article>
 
       <!-- 3. Only what changed -->
-      <article class="bn bn-update spot" data-reveal>
+      <article class="bn bn-update spot">
         <div class="bn-viz upd" data-update aria-hidden="true">
           <p class="upd-cmd"><span class="p">$</span> deepdoc update <span class="upd-chip">3 files changed</span></p>
           <ul>
@@ -107,20 +99,20 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
       </article>
 
       <!-- 4. Theming is free -->
-      <article class="bn bn-theme spot" data-reveal>
-        <div class="bn-viz thm" data-theme-demo aria-hidden="true" style={`--tm:${swatches[0]}`}>
+      <article class="bn bn-theme spot">
+        <div class="bn-viz thm" data-theme-demo style={`--tm:${swatches[0]}`}>
           <div class="thm-page">
             <div class="thm-side"><i class="on"></i><i></i><i></i><i></i></div>
             <div class="thm-main"><span class="ttl"></span><i></i><i></i><i class="short"></i><u></u></div>
           </div>
           <div class="thm-row">
-            {swatches.map((c, i) => <button type="button" class:list={["thm-sw", i === 0 && "on"]} data-c={c} style={`--c:${c}`} tabindex="-1"></button>)}
+            {swatches.map((c, i) => <button type="button" class:list={["thm-sw", i === 0 && "on"]} data-c={c} style={`--c:${c}`} aria-label={`Preview ${c}`} aria-pressed={i === 0 ? "true" : "false"}></button>)}
           </div>
           <p class="thm-code">primary: <span data-hex>"{swatches[0]}"</span></p>
         </div>
         <div class="bn-text">
-          <h3>Restyle it for free</h3>
-          <p>Colours, logo and navigation re-apply from the saved plan. No LLM calls.</p>
+          <h3>Your branding and navigation</h3>
+          <p>Change colours, logos and navigation without regenerating pages.</p>
         </div>
       </article>
     </div>
@@ -128,8 +120,7 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
 </section>
 
 <style is:global>
-  .block-head { max-width: 680px; }
-  .bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-top: 56px; }
+  .bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: var(--section-gap); }
   .bn {
     position: relative; overflow: hidden; display: flex; flex-direction: column;
     border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--card);
@@ -137,10 +128,6 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
     transition: border-color 0.3s var(--ease);
   }
   .bn:hover { border-color: var(--accent-line); }
-  .bn-map { grid-column: 1 / 8; }
-  .bn-chat { grid-column: 8 / 13; grid-row: 1 / 3; }
-  .bn-update { grid-column: 1 / 5; }
-  .bn-theme { grid-column: 5 / 8; }
   .bn-viz { position: relative; flex: 1; min-height: 220px; padding: 28px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .bn-text { padding: 22px 28px 26px; }
   .bn-text h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
@@ -177,7 +164,7 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
   .map-wires path.live { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 1; stroke-dashoffset: 0; }
 
   /* 2. chat */
-  .bn-viz.chat { display: flex; flex-direction: column; gap: 16px; min-height: 420px; padding: 20px; }
+  .bn-viz.chat { display: flex; flex-direction: column; gap: 16px; min-height: 300px; padding: 20px; }
   .chat-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 14px; border-bottom: 1px solid var(--line); }
   .chat-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
   .chat-modes { display: flex; gap: 4px; padding: 3px; border-radius: 999px; border: 1px solid var(--line-strong); font-family: var(--font-mono); font-size: 10.5px; }
@@ -237,24 +224,33 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
   .thm-main i.short { width: 60%; }
   .thm-main u { display: block; width: 38%; height: 12px; margin-top: 3px; border-radius: 4px; background: var(--tm); transition: background 0.4s var(--ease); }
   .thm-row { display: flex; gap: 8px; }
-  .thm-sw { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; background: var(--c); cursor: pointer; outline: 1.5px solid transparent; outline-offset: 2px; transition: outline-color 0.2s var(--ease), transform 0.2s var(--ease); }
+  .thm-sw { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 10px solid var(--surface); background: var(--c); cursor: pointer; outline: 1.5px solid transparent; outline-offset: 2px; transition: outline-color 0.2s var(--ease), transform 0.2s var(--ease); }
   .thm-sw:hover { transform: scale(1.12); }
-  .thm-sw.on { outline-color: var(--ink); }
+  .thm-sw.on { outline-color: var(--ink); outline-offset: -6px; }
+  .thm-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
   .thm-code { font-family: var(--font-mono); font-size: 11px; color: var(--ink-faint); }
   .thm-code span { color: var(--ink); }
 
   /* Start states (only while html.motion is set). */
   html.motion .bn [data-msg] { opacity: 0; }
 
-  @media (max-width: 960px) {
+  @media (max-width: 860px) {
     .bn-map, .bn-chat, .bn-update, .bn-theme { grid-column: 1 / -1; grid-row: auto; }
     .bn-viz.chat { min-height: 0; }
   }
   @media (max-width: 520px) {
-    .map { gap: 28px; }
+    .map { gap: 20px; }
+    .map-files li, .map-pages li { white-space: normal; max-width: 100%; }
+    .upd-cmd { flex-wrap: wrap; }
     .map-files li { font-size: 10.5px; padding: 4px 7px; }
     .map-pages li { font-size: 12.5px; padding: 10px; }
-    .bn-viz { padding: 20px; }
+    .bn-viz { padding: 16px; }
+  }
+  @media (max-width: 380px) {
+    .map { padding-inline: 10px; gap: 14px; }
+    .map-pages li { padding: 8px; }
+    .map-pages li svg { display: none; }
+    .map-files li { padding-inline: 4px; font-size: 10px; }
   }
 </style>
 
@@ -379,20 +375,15 @@ const swatches = ["#FF5A2B", "#2F6BF2", "#1F9D6B", "#8B5CF6"];
   if (thm) {
     const swatches = Array.from(thm.querySelectorAll<HTMLButtonElement>(".thm-sw"));
     const hex = thm.querySelector<HTMLElement>("[data-hex]")!;
-    let index = 0, pausedUntil = 0;
     const pick = (i: number) => {
-      index = i;
       const c = swatches[i].dataset.c!;
       thm.style.setProperty("--tm", c);
       hex.textContent = `"${c}"`;
-      swatches.forEach((s, n) => s.classList.toggle("on", n === i));
+      swatches.forEach((s, n) => {
+        s.classList.toggle("on", n === i);
+        s.setAttribute("aria-pressed", String(n === i));
+      });
     };
-    swatches.forEach((s, i) => s.addEventListener("click", () => { pausedUntil = performance.now() + 6000; pick(i); }));
-    if (motionOn()) {
-      loopInView(thm, async (alive) => {
-        await sleep(2200);
-        if (alive() && performance.now() > pausedUntil) pick((index + 1) % swatches.length);
-      }, 0.5);
-    }
+    swatches.forEach((s, i) => s.addEventListener("click", () => pick(i)));
   }
 </script>

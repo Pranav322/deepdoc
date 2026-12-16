@@ -1,4 +1,5 @@
 ---
+import SectionHeading from "./SectionHeading.astro";
 /**
  * Plain questions with short answers, as <details>. The homepage is mostly demos, so this is
  * where the words people search for (cost, languages, privacy, local models, freshness) live
@@ -7,7 +8,7 @@
 const items = [
   {
     q: "What does DeepDoc cost?",
-    a: "DeepDoc is source-available under the PolyForm Internal Use License 1.0.0. You can use it free of charge for your own projects and internal work. Only generate and update call a language model, so you pay your provider for those calls, roughly one per page, and updates pay only for the pages your change touched. Theming and everything else is free.",
+    a: "DeepDoc is source-available under the PolyForm Internal Use License 1.0.0. You can use it free of charge for your own projects and internal work. Model providers may charge for generation, updates and chatbot use. You can change the site theme without any model calls.",
     href: "/docs/costs/", link: "What it costs",
   },
   {
@@ -17,7 +18,7 @@ const items = [
   },
   {
     q: "Does my code leave my machine?",
-    a: "Scanning, planning inputs and the site build run locally. The excerpts needed to write each page go to the model provider you configure. With a local model through Ollama, nothing leaves your machine.",
+    a: "The CLI scans your files locally and sends relevant excerpts to the model provider you choose. You can use a local model through Ollama. DeepDoc Cloud needs access to your GitHub repository to generate the site.",
     href: "/docs/providers/", link: "Providers",
   },
   {
@@ -38,13 +39,10 @@ const items = [
 ];
 ---
 
-<section class="block ruled faq-block" id="faq">
-  <div class="wrap">
-    <div class="block-head">
-      <p class="eyebrow" data-reveal><span class="px"></span>Questions</p>
-      <h2 class="h2 block-title" data-words>Before you try it.</h2>
-    </div>
-    <div class="faq" data-reveal>
+<section class="block faq-block" id="faq">
+  <div class="wrap split-section">
+    <SectionHeading title="Common questions" />
+    <div class="faq">
       {items.map((it) => (
         <details name="faq">
           <summary>{it.q}</summary>
@@ -56,7 +54,7 @@ const items = [
 </section>
 
 <style is:global>
-  .faq { margin-top: 48px; max-width: 760px; border-top: 1px solid var(--line); }
+  .faq { border-top: 1px solid var(--line-strong); }
   .faq details { border-bottom: 1px solid var(--line); }
   .faq summary {
     display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 20px 0; cursor: pointer; list-style: none;

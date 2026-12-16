@@ -8,6 +8,7 @@ import Layout from "../layouts/Layout.astro";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import PixelField from "../components/PixelField.astro";
+import SectionHeading from "../components/home/SectionHeading.astro";
 import RepoFlow from "../components/home/RepoFlow.astro";
 import VideoStage from "../components/VideoStage.astro";
 import Bento from "../components/home/Bento.astro";
@@ -29,17 +30,19 @@ const headline = "Documentation that keeps pace with your".split(" ");
       <PixelField />
       <section class="hero" id="hero">
         <div class="wrap hero-inner">
-          <p class="rise eyebrow" style="--d:0"><span class="px"></span>Not backed by YC</p>
+          <p class="rise hero-aside" style="--d:0">
+            <img src="/yc.svg" width="18" height="18" alt="" />
+            Not backed by YC
+          </p>
           <h1 class="display hero-title">
-            {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif" style={`--i:${headline.length}`}>codebase.</span>
+            {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif hero-code" style={`--i:${headline.length}`}><span>codebase</span>.</span>
           </h1>
           <p class="rise lede hero-lede" style="--d:2">
-            DeepDoc reads your repository and writes a docs site with a chatbot that cites real files,
-            then regenerates only the pages your commits touch.
+            DeepDoc turns your repository into a searchable documentation site. Run one command to update the pages affected by each change.
           </p>
           <div class="rise hero-cta" style="--d:3">
             <a class="btn vivid" href={CLOUD}>
-              Generate docs for a repo
+              Generate docs
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </a>
             <button class="btn secondary mono copy" type="button" data-copy="pip install deepdoc" aria-label="Copy install command">
@@ -48,30 +51,38 @@ const headline = "Documentation that keeps pace with your".split(" ");
               <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
             </button>
           </div>
-          <p class="rise hero-meta faint" style="--d:4">Python 3.10+ · Bring your own model</p>
+          <a class="rise hero-meta" style="--d:4" href="#demo">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" stroke="currentColor"/><path d="M8 6.5v7l6-3.5z" fill="currentColor"/></svg>
+            Watch the 42-second demo
+          </a>
         </div>
         <div class="rise" style="--d:5"><RepoFlow /></div>
       </section>
 
-      <section class="demo-section" aria-label="DeepDoc in action">
+      <section class="demo-section block" id="demo">
+        <div class="wrap">
+          <SectionHeading title="From repository to docs">
+            A full run on Pranav322/youtube-notes took 6 minutes and 12 seconds. Watch it in 42 seconds.
+          </SectionHeading>
+        </div>
         <VideoStage />
       </section>
     </div>
 
     <Bento />
     <Pipeline />
-    <WaysIn />
     <Stacks />
+    <WaysIn />
     <Faq />
 
     <!-- Closing: paintable, like the hero. -->
     <section class="closing">
       <PixelField />
       <div class="wrap closing-inner">
-        <h2 class="display closing-title" data-words>Your codebase already tells a story. <span class="em-serif">Let it.</span></h2>
+        <h2 class="display closing-title" data-words>Document your <span class="em-serif">repository.</span></h2>
         <div class="hero-cta" data-reveal>
           <a class="btn vivid" href={CLOUD}>
-            Generate docs for a repo
+            Generate docs
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </a>
           <a class="btn secondary" href="/docs/">Read the docs</a>
@@ -86,11 +97,24 @@ const headline = "Documentation that keeps pace with your".split(" ");
 <style is:global>
   /* Hero */
   .home-intro { position: relative; isolation: isolate; }
-  .hero { position: relative; padding: clamp(32px, 6vh, 62px) 0 44px; }
+  .hero { position: relative; padding: clamp(32px, 5vh, 56px) 0 40px; }
   .hero-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
-  .hero-title { margin-top: 20px; max-width: 860px; font-size: clamp(2.5rem, 6.2vw, 4.75rem); }
+  .hero-aside { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; font-size: 14px; color: var(--ink-muted); }
+  .hero-title { letter-spacing: -.04em; max-width: 880px; font-size: clamp(2.5rem, 6.2vw, 4.75rem); }
   /* Words are separated by real spaces, so the heading reads as a sentence to crawlers and screen readers. */
   .hero-title .w { display: inline-block; }
+  /* Keep the real word selectable. Only its ink is patterned. */
+  @media screen and (forced-colors: none) {
+    .hero-code span {
+      color: color-mix(in oklab, var(--accent) 93%, var(--ink));
+      -webkit-text-stroke: .014em currentColor;
+      padding-inline: .04em;
+      margin-inline: -.04em;
+      display: inline-block;
+      mask: url("../styles/code-type.svg?inline") left center / auto .79em repeat;
+    }
+  }
+  .hero .repo-flow { margin-top: 26px; }
 
   /* The hero entrance is pure CSS on purpose. It used to wait for the Motion
      bundle, so the grid painted first and the text arrived late. Now it plays
@@ -98,7 +122,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
      site.css, which leaves everything in its final state. */
   .hero-title .w { animation: hero-word 0.9s var(--ease) both; animation-delay: calc(var(--i, 0) * 55ms + 80ms); }
   .hero .rise { animation: hero-rise 0.9s var(--ease) both; animation-delay: calc(var(--d, 0) * 90ms + 240ms); }
-  .hero-inner .eyebrow, .hero-meta.faint { color: var(--ink-muted); }
+  .hero-meta { color: var(--ink-muted); }
   .home-intro .pixel-field { z-index: -1; animation: fade 1.2s var(--ease) both; }
   .closing { --quiet-center: 50%; }
   :is(.home-intro, .closing) .pixel-field {
@@ -112,20 +136,26 @@ const headline = "Documentation that keeps pace with your".split(" ");
   }
   @keyframes hero-word { from { opacity: 0; transform: translateY(0.45em); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
   @keyframes hero-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-  .hero-lede { margin-top: 22px; max-width: 580px; }
+  .hero-lede { margin-top: 22px; max-width: 550px; text-wrap: balance; }
   .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 32px; }
-  .hero-meta { margin-top: 22px; font-size: 13px; }
-  /* The shared grid stays aligned across the section boundary and fades before the captions. */
-  .demo-section {
-    padding: 32px 0 0;
-    background: linear-gradient(transparent 16%, var(--surface) calc(100% - 80px));
-  }
+  .hero-meta { display: inline-flex; gap: 7px; align-items: center; margin-top: 10px; min-height: 44px; font-size: 14px; text-decoration: none; }
+  .hero-meta:hover { color: var(--accent); }
+  .hero-cta .btn { height: 46px; padding-inline: 22px; }
+  .hero-cta .btn:hover { transform: translateY(-2px); }
+  .hero-cta .btn:active { transform: scale(.985); }
+  .demo-section { background: linear-gradient(transparent, var(--surface) 26%); }
+  .demo-section .wrap { margin-bottom: var(--section-gap); }
   @media (min-width: 861px) and (max-height: 800px) {
-    .hero { padding: 28px 0 24px; }
-    .hero-title { margin-top: 12px; font-size: clamp(2.5rem, 5vw, 4rem); }
+    .hero { padding: 26px 0 24px; }
+    .hero-title { font-size: clamp(2.5rem, 5vw, 4rem); }
     .hero-lede, .hero-meta { margin-top: 14px; }
     .hero-cta { margin-top: 20px; }
     .hero .repo-flow { margin-top: 20px; height: clamp(270px, 100vh - 450px, 312px); }
+  }
+  @media (max-width: 520px) {
+    .hero-cta { width: 100%; max-width: 340px; flex-direction: column; }
+    .hero-lede { font-size: 16px; }
+    .hero-title { font-size: clamp(2rem, 10vw, 2.625rem); }
   }
   .copy { gap: 10px; }
   .copy .check-icon { display: none; }
@@ -133,9 +163,14 @@ const headline = "Documentation that keeps pace with your".split(" ");
   .copy.is-copied .check-icon { display: block; }
 
   /* Section frame, shared by the components in components/home/. */
-  .block { padding: 120px 0; }
-  .block.ruled { border-top: 1px solid var(--line); }
-  .block-title { margin-top: 16px; }
+  main { --section-gap: clamp(28px, 4vw, 48px); --ink-faint: var(--ink-muted); }
+  .block { position: relative; padding-block: clamp(68px, 7vw, 100px); scroll-margin-top: 64px; }
+  .block::before {
+    content: ""; display: block; height: 1px; background: var(--line-strong);
+    position: absolute; inset: 0 24px auto; max-width: 1104px; margin: auto;
+  }
+  .split-section { display: grid; grid-template-columns: 2fr 3fr; align-items: start; gap: var(--section-gap); }
+  @media (max-width: 860px) { .split-section { grid-template-columns: 1fr; } }
   [data-words] .w { display: inline-block; }
 
   /* Closing */
@@ -145,15 +180,13 @@ const headline = "Documentation that keeps pace with your".split(" ");
   .closing .hero-cta { margin-top: 40px; }
 
   @media (max-width: 860px) {
-    .hero { padding: 56px 0 44px; }
-    .demo-section { padding-top: 12px; }
-    .block { padding: 72px 0; }
+    .hero { padding: 40px 0 44px; }
     .closing { padding: 96px 0 88px; }
   }
 </style>
 
 <script>
-  import { animate, inView, scroll } from "motion";
+  import { animate, inView } from "motion";
   import { ease, motionOn, revealWords, spotlight } from "../scripts/motion";
 
   // Copy-to-clipboard for the install command.
@@ -171,15 +204,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
 
   // Page-level motion. The section demos animate themselves (components/home).
   if (motionOn()) {
-    const frame = document.getElementById("demo-frame");
-    if (frame) {
-      scroll(animate(frame, { rotateX: [16, 0], scale: [0.9, 1], y: [48, 0] }, { ease: "linear" }), {
-        target: frame,
-        offset: ["start end", "start 0.38"],
-      });
-    }
-
-    // Headings arrive word by word; everything else marked data-reveal rises.
+    // Only the closing message enters on scroll.
     revealWords();
     inView("[data-reveal]", (el) => { animate(el, { opacity: [0, 1], y: [28, 0] }, { duration: 0.85, ease }); }, { amount: 0.25 });
   }

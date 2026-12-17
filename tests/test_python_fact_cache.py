@@ -220,3 +220,32 @@ def test_shape_invalid_entry_with_valid_checksum_is_rejected():
     payload = '[[],[],[],[["Name","@1:Name",[],true,false,[0,0,1,0]]],[],[]]'
     checksum = hashlib.sha256(payload.encode()).hexdigest()
     assert decode_facts(payload, checksum) is None
+
+
+def test_cache_version_tracks_extractor_source(tmp_path, monkeypatch):
+    from deepdoc import python_fact_cache
+    from deepdoc.parser import python_facts
+
+    original = python_fact_cache._source_fingerprint()
+    edited = tmp_path / "python_facts.py"
+    edited.write_bytes(Path(python_facts.__file__).read_bytes() + b"\n# changed\n")
+    monkeypatch.setattr(python_facts, "__file__", str(edited))
+    assert python_fact_cache._source_fingerprint() != original
+    assert original in CACHE_VERSION
+
+
+def test_index_write_failure_is_logged_and_scan_survives(tmp_path, monkeypatch, caplog):
+    from deepdoc.persistent_index import PersistentIndex
+
+    def fail(*args, **kwargs):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(PersistentIndex, "sync_python_facts", fail)
+    _write(tmp_path, "app.py", "import requests\n")
+    with caplog.at_level("DEBUG", logger="deepdoc.planner.engine"):
+        scan = scan_repo(tmp_path, {})
+    assert "app.py" in scan.parsed_files
+    record = next(
+        r for r in caplog.records if "Failed to persist scan index" in r.getMessage()
+    )
+    assert "disk I/O error" in str(record.exc_info[1])

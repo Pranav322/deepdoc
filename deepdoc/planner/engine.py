@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -56,6 +57,8 @@ from .common import (
     time,
 )
 from .common import console
+
+logger = logging.getLogger(__name__)
 
 
 def _record_scan_timing(
@@ -169,7 +172,8 @@ def _persist_scan_index(
                 fact_rows, invalidate=invalidate_facts, retained=retained
             )
     except Exception:
-        pass
+        # The index is a cache; a failed write must not fail the scan.
+        logger.debug("Failed to persist scan index for %s", repo_root, exc_info=True)
 
 
 def plan_docs(

@@ -18,10 +18,25 @@ from .parser.python_facts import (
     SourceSpan,
 )
 
-# Bump when the fact schema or the file-local extractor's semantics change.
+from .parser import python_facts as _python_facts_module
+
+# Bump for changes the source fingerprint below cannot see (rare).
 _EXTRACTOR_VERSION = 1
+
+
+def _source_fingerprint() -> str:
+    """Hash the extractor and this codec so any edit to either invalidates rows."""
+    digest = hashlib.sha256()
+    for module_file in (_python_facts_module.__file__, __file__):
+        try:
+            digest.update(Path(module_file).read_bytes())
+        except (OSError, TypeError):
+            digest.update(b"<unavailable>")
+    return digest.hexdigest()[:16]
+
+
 CACHE_VERSION = (
-    f"{_EXTRACTOR_VERSION}:{sys.implementation.name}:"
+    f"{_EXTRACTOR_VERSION}:{_source_fingerprint()}:{sys.implementation.name}:"
     f"{'.'.join(map(str, sys.version_info[:3]))}"
 )
 SCHEMA = """

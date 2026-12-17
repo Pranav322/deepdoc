@@ -184,7 +184,9 @@ def php_schedules(content: str) -> tuple[PhpSchedule, ...]:
                 != _LARAVEL_CONSOLE_KERNEL_TYPE.lower()
             ):
                 continue
-            for method in _php_laravel_schedule_methods(declaration, aliases, namespace):
+            for method in _php_laravel_schedule_methods(
+                declaration, aliases, namespace
+            ):
                 body = method.child_by_field_name("body")
                 if body is not None:
                     _php_collect_schedule_calls(
@@ -215,7 +217,9 @@ def _php_class_base(node, aliases: dict[str, str], namespace: str) -> str:
     return _php_class_target(base, aliases, namespace) if base is not None else ""
 
 
-def _php_laravel_schedule_methods(node, aliases: dict[str, str], namespace: str) -> tuple:
+def _php_laravel_schedule_methods(
+    node, aliases: dict[str, str], namespace: str
+) -> tuple:
     """Kernel methods with an exact typed Laravel `$schedule` parameter."""
     methods = []
     for body in node.named_children:
@@ -264,8 +268,7 @@ def _php_schedule_target_is_rebound(target) -> bool:
         return target.text.lower() == b"$schedule"
     if target.type in {"list_literal", "pair", "by_ref"}:
         return any(
-            _php_schedule_target_is_rebound(child)
-            for child in target.named_children
+            _php_schedule_target_is_rebound(child) for child in target.named_children
         )
     return False
 
@@ -290,7 +293,11 @@ def _php_unwrap_anonymous_function(node):
     current = node
     while current is not None and current.type == "parenthesized_expression":
         current = next(iter(current.named_children), None)
-    return current if current is not None and current.type == "anonymous_function" else None
+    return (
+        current
+        if current is not None and current.type == "anonymous_function"
+        else None
+    )
 
 
 def _php_by_ref_schedule_closure_rebinds(closure) -> bool:
@@ -324,14 +331,22 @@ def _php_schedule_reassignment_positions(node) -> tuple[int, ...]:
                     positions.append(current.start_byte)
             elif function is not None and function.text.lower() == b"call_user_func":
                 arguments = current.child_by_field_name("arguments")
-                first = arguments.named_children[0] if arguments and arguments.named_children else None
+                first = (
+                    arguments.named_children[0]
+                    if arguments and arguments.named_children
+                    else None
+                )
                 candidate = (
                     first.named_children[0]
-                    if first is not None and first.type == "argument" and first.named_children
+                    if first is not None
+                    and first.type == "argument"
+                    and first.named_children
                     else first
                 )
                 closure = _php_unwrap_anonymous_function(candidate)
-                if closure is not None and _php_by_ref_schedule_closure_rebinds(closure):
+                if closure is not None and _php_by_ref_schedule_closure_rebinds(
+                    closure
+                ):
                     positions.append(current.start_byte)
                 elif (
                     candidate is not None
@@ -341,9 +356,7 @@ def _php_schedule_reassignment_positions(node) -> tuple[int, ...]:
                     positions.append(current.start_byte)
         if current.type == "foreach_statement":
             body = current.child_by_field_name("body")
-            bindings = [
-                child for child in current.named_children if child != body
-            ]
+            bindings = [child for child in current.named_children if child != body]
             target = bindings[-1] if len(bindings) >= 2 else None
             if target is not None and _php_schedule_target_is_rebound(target):
                 positions.append(current.start_byte)
@@ -417,7 +430,9 @@ def _php_class_uses_dispatchable(node, aliases: dict[str, str], namespace: str) 
     return False
 
 
-def _php_class_interfaces(node, aliases: dict[str, str], namespace: str) -> tuple[str, ...]:
+def _php_class_interfaces(
+    node, aliases: dict[str, str], namespace: str
+) -> tuple[str, ...]:
     """Canonical interfaces named by one parser-proven class declaration."""
     interfaces: list[str] = []
     for clause in node.named_children:
@@ -488,19 +503,31 @@ def _php_handle_event(node, aliases: dict[str, str], namespace: str) -> str:
             if name is None or name.text.lower() != b"handle":
                 continue
             parameters = next(
-                (child for child in method.named_children if child.type == "formal_parameters"),
+                (
+                    child
+                    for child in method.named_children
+                    if child.type == "formal_parameters"
+                ),
                 None,
             )
             if parameters is None:
                 continue
             parameter = next(
-                (child for child in parameters.named_children if child.type == "simple_parameter"),
+                (
+                    child
+                    for child in parameters.named_children
+                    if child.type == "simple_parameter"
+                ),
                 None,
             )
             if parameter is None:
                 continue
             named_type = next(
-                (child for child in parameter.named_children if child.type == "named_type"),
+                (
+                    child
+                    for child in parameter.named_children
+                    if child.type == "named_type"
+                ),
                 None,
             )
             type_name = (
@@ -527,7 +554,9 @@ def _php_is_chained_member_call(node) -> bool:
     )
 
 
-def _php_schedule_from_call(node, aliases: dict[str, str], namespace: str) -> PhpSchedule | None:
+def _php_schedule_from_call(
+    node, aliases: dict[str, str], namespace: str
+) -> PhpSchedule | None:
     """Interpret one complete parsed `$schedule` method chain, or fail closed."""
     chain: list[tuple[str, object]] = []
     current = node
@@ -567,7 +596,11 @@ def _php_first_argument(arguments):
     if arguments is None or not arguments.named_children:
         return None
     argument = arguments.named_children[0]
-    return argument.named_children[0] if argument.type == "argument" and argument.named_children else argument
+    return (
+        argument.named_children[0]
+        if argument.type == "argument" and argument.named_children
+        else argument
+    )
 
 
 def _php_string_literal(node) -> str:
@@ -584,7 +617,11 @@ def _php_string_literal(node) -> str:
 
 def _php_schedule_job_target(node, aliases: dict[str, str], namespace: str) -> str:
     """Canonical target of `$schedule->job(new Job(...))`, or empty."""
-    if node is None or node.type != "object_creation_expression" or not node.named_children:
+    if (
+        node is None
+        or node.type != "object_creation_expression"
+        or not node.named_children
+    ):
         return ""
     return _php_class_target(node.named_children[0], aliases, namespace)
 
@@ -679,11 +716,6 @@ def _php_top_level_scopes(root) -> tuple[tuple[str, tuple], ...]:
     return tuple(scopes)
 
 
-def _php_import_aliases(scope) -> dict[str, str]:
-    """Validated class-import aliases owned directly by one PHP namespace scope."""
-    return _php_import_aliases_from_nodes(_php_scope_children(scope))
-
-
 def _php_import_aliases_from_nodes(candidates) -> dict[str, str]:
     """Validated class-import aliases for an already-isolated lexical scope."""
     aliases: dict[str, str] = {}
@@ -711,11 +743,7 @@ def _php_import_aliases_from_nodes(candidates) -> dict[str, str]:
         clauses = (
             group.named_children
             if group is not None
-            else [
-                child
-                for child in children
-                if child.type == "namespace_use_clause"
-            ]
+            else [child for child in children if child.type == "namespace_use_clause"]
         )
         for clause in clauses:
             if clause.type != "namespace_use_clause":
@@ -745,11 +773,6 @@ def _php_import_aliases_from_nodes(candidates) -> dict[str, str]:
     return aliases
 
 
-def _php_shadowed_helpers(scope) -> frozenset[str]:
-    """Laravel helper names rebound by imports or declarations in this namespace."""
-    return _php_shadowed_helpers_from_nodes(_php_scope_children(scope))
-
-
 def _php_shadowed_helpers_from_nodes(children) -> frozenset[str]:
     """Laravel helper shadows within an already-isolated lexical scope."""
     shadows: set[str] = set()
@@ -774,9 +797,7 @@ def _php_shadowed_helpers_from_nodes(children) -> frozenset[str]:
 def _php_function_import_aliases(declaration) -> set[str]:
     """Local spellings established by a structural ``use function`` declaration."""
     declaration_text = declaration.text.decode("utf8", "replace")
-    declaration_is_function = bool(
-        re.match(r"\s*use\s+function\b", declaration_text)
-    )
+    declaration_is_function = bool(re.match(r"\s*use\s+function\b", declaration_text))
     children = declaration.named_children
     group = next(
         (child for child in children if child.type == "namespace_use_group"),
@@ -785,18 +806,14 @@ def _php_function_import_aliases(declaration) -> set[str]:
     clauses = (
         group.named_children
         if group is not None
-        else [
-            child for child in children if child.type == "namespace_use_clause"
-        ]
+        else [child for child in children if child.type == "namespace_use_clause"]
     )
     aliases: set[str] = set()
     for clause in clauses:
         if clause.type != "namespace_use_clause":
             continue
         clause_text = clause.text.decode("utf8", "replace")
-        if not declaration_is_function and not re.match(
-            r"\s*function\b", clause_text
-        ):
+        if not declaration_is_function and not re.match(r"\s*function\b", clause_text):
             continue
         names = [
             child
@@ -844,9 +861,7 @@ def _php_dispatch_argument_target(
     return ""
 
 
-def _php_class_target(
-    node, import_aliases: dict[str, str], namespace: str = ""
-) -> str:
+def _php_class_target(node, import_aliases: dict[str, str], namespace: str = "") -> str:
     """Canonical PHP class identity through imports and lexical namespace."""
     if node.type not in {"name", "qualified_name"}:
         return ""

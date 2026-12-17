@@ -1,5 +1,18 @@
-from .common import *
+from .common import (
+    Any,
+    FILE_EXT_RE,
+    GO_IMPORT_RE,
+    IMPORT_FROM_RE,
+    IMPORT_PLAIN_RE,
+    JS_FROM_RE,
+    JS_REQUIRE_RE,
+    PHP_USE_RE,
+    ParsedFile,
+    defaultdict,
+    re,
+)
 from ..llm.json_utils import parse_llm_json
+
 
 def _build_import_lookup(all_files: set[str]) -> dict[str, set[str]]:
     """Pre-index normalized file suffixes so import resolution avoids full scans."""
@@ -141,4 +154,3 @@ def fnmatch_simple(filename: str, pattern: str) -> bool:
 def _parse_json(response: str) -> dict:
     """Extract JSON from LLM response, handling markdown fences."""
     return parse_llm_json(response)
-

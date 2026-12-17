@@ -1,5 +1,17 @@
-from .common import *
+from .common import (
+    Any,
+    DOC_CONTEXT_FILENAMES,
+    DocPlan,
+    Path,
+    RepoScan,
+    Table,
+    console,
+    defaultdict,
+    json,
+    re,
+)
 from ..llm.json_utils import parse_llm_json
+
 
 def _normalize_repo_rel_path(repo_root: Path, file_path: str) -> str:
     if not file_path:
@@ -133,47 +145,6 @@ def _parse_json_response(response: str) -> dict:
     return parse_llm_json(response)
 
 
-def _format_file_tree_compressed(
-    tree: dict[str, list[str]], summaries: dict[str, str]
-) -> str:
-    """Compress file tree to directory-level summaries so 300+ files fit."""
-    lines = []
-    for dir_path in sorted(tree.keys()):
-        files = tree[dir_path]
-        if not files:
-            continue
-        ext_counts: dict[str, int] = defaultdict(int)
-        for f in files:
-            ext = f.rsplit(".", 1)[-1] if "." in f else "other"
-            ext_counts[ext] += 1
-        ext_summary = ", ".join(
-            f"{count} .{ext}"
-            for ext, count in sorted(ext_counts.items(), key=lambda x: -x[1])
-        )
-        shown = sorted(files)[:5]
-        rest = len(files) - len(shown)
-        file_list = ", ".join(shown) + (f", +{rest} more" if rest > 0 else "")
-        lines.append(f"\n{dir_path}/ ({len(files)} files: {ext_summary})")
-        lines.append(f"  Files: {file_list}")
-        all_symbols: list[str] = []
-        for rel_path, summary in summaries.items():
-            file_dir = "/".join(rel_path.split("/")[:-1]) if "/" in rel_path else "."
-            if file_dir == dir_path and "symbols=[" in summary:
-                try:
-                    sym_part = summary.split("symbols=[")[1].split("]")[0]
-                    names = [
-                        s.split(":")[-1].strip()
-                        for s in sym_part.split(",")
-                        if ":" in s
-                    ]
-                    all_symbols.extend(names[:5])
-                except Exception:
-                    pass
-        if all_symbols:
-            lines.append(f"  Key symbols: {', '.join(all_symbols[:12])}")
-    return "\n".join(lines)
-
-
 def _format_summaries_compressed(summaries: dict[str, str]) -> str:
     """Compressed per-file summaries."""
     lines: list[str] = []
@@ -219,55 +190,6 @@ def _format_endpoints(endpoints: list[dict]) -> str:
         lines.append(
             f"- {ep['method']} {ep['path']} → {ep.get('handler', '?')} ({ep.get('file', '')}:{ep.get('line', 0)})"
         )
-    return "\n".join(lines)
-
-
-def _build_classification_summary(classification: dict) -> str:
-    """Build a human-readable summary of the classification for Step 2."""
-    lines = []
-
-    source_files = classification.get("source_files", {})
-    # Count by primary role
-    role_counts: dict[str, int] = defaultdict(int)
-    domain_counts: dict[str, int] = defaultdict(int)
-    for _path, info in source_files.items():
-        if isinstance(info, dict):
-            role_counts[info.get("primary", "other")] += 1
-            domain = info.get("domain_hint", "unknown")
-            if domain:
-                domain_counts[domain] += 1
-
-    lines.append("### File Roles")
-    for role, count in sorted(role_counts.items(), key=lambda x: -x[1]):
-        lines.append(f"- {role}: {count} files")
-
-    lines.append("\n### Business Domains")
-    for domain, count in sorted(domain_counts.items(), key=lambda x: -x[1]):
-        lines.append(f"- {domain}: {count} files")
-
-    lines.append(
-        f"\n### Setup artifacts: {len(classification.get('setup_artifacts', []))}"
-    )
-    lines.append(f"### Test artifacts: {len(classification.get('test_artifacts', []))}")
-    lines.append(
-        f"### Deploy artifacts: {len(classification.get('deploy_artifacts', []))}"
-    )
-    lines.append(
-        f"### Integration signals: {len(classification.get('integration_signals', []))}"
-    )
-    lines.append(
-        f"### Cross-cutting concerns: {len(classification.get('cross_cutting', []))}"
-    )
-    lines.append(f"### Giant files: {len(classification.get('giant_files', []))}")
-    repo_profile = classification.get("repo_profile", {})
-    if repo_profile:
-        primary_type = repo_profile.get("primary_type", "other")
-        traits = ", ".join(repo_profile.get("secondary_traits", [])) or "none"
-        confidence = repo_profile.get("confidence", "unknown")
-        lines.append(
-            f"### Repo profile: {primary_type} (traits: {traits}; confidence: {confidence})"
-        )
-
     return "\n".join(lines)
 
 
@@ -321,7 +243,9 @@ def _fix_slug_cluster_sections(classification: dict) -> dict:
                 # Drop common filler tokens
                 filler = {"ts", "js", "py", "src", "new", "index", "main"}
                 meaningful = [p.title() for p in parts if p not in filler]
-                info["section"] = " ".join(meaningful[-3:]) if meaningful else "Architecture"
+                info["section"] = (
+                    " ".join(meaningful[-3:]) if meaningful else "Architecture"
+                )
 
     return classification
 
@@ -429,7 +353,6 @@ def _print_plan_summary(plan: DocPlan) -> None:
     )
 
 
-
 def _format_research_context(scan: RepoScan) -> str:
     if not scan.research_contexts and not scan.doc_contexts:
         return "(none)"
@@ -463,7 +386,11 @@ def _format_topology_clusters(scan: Any) -> str:
                 f"\n[foundational — shared infrastructure]\n"
                 f"  Files ({len(cluster.all_files)}): "
                 + ", ".join(cluster.all_files[:8])
-                + (f" +{len(cluster.all_files) - 8} more" if len(cluster.all_files) > 8 else "")
+                + (
+                    f" +{len(cluster.all_files) - 8} more"
+                    if len(cluster.all_files) > 8
+                    else ""
+                )
             )
             continue
 
@@ -494,8 +421,7 @@ def _format_topology_clusters(scan: Any) -> str:
         lines.append(
             f"\n[cluster:{cluster.cluster_id}]\n"
             f"  Entry: {entry_str}\n"
-            f"  Files ({len(owned)}): {owned_str}"
-            + extras_str
+            f"  Files ({len(owned)}): {owned_str}" + extras_str
         )
 
     return "\n".join(lines) if lines else "(none)"
@@ -582,26 +508,9 @@ def _build_named_clusters_str(classification: dict, scan: Any) -> str:
             + (f" | nav_position: {nav_position}" if nav_position else "")
             + f"\n  Description: {description}\n"
             f"  Entry files: {entry_str}\n"
-            f"  Files ({len(owned)}): {owned_str}"
-            + extras_str
+            f"  Files ({len(owned)}): {owned_str}" + extras_str
         )
 
-    return "\n".join(lines) if lines else _format_summaries_compressed(scan.file_summaries)
-
-
-def _format_flow_candidates(candidates: list[Any]) -> str:
-    if not candidates:
-        return "(none)"
-    lines: list[str] = []
-    for candidate in candidates[:12]:
-        entry_labels = []
-        for ep in candidate.entry_points[:4]:
-            entry_labels.append(ep.label)
-        entries = ", ".join(entry_labels) or "(no entrypoints)"
-        files = ", ".join(candidate.involved_files[:5])
-        if len(candidate.involved_files) > 5:
-            files += f" +{len(candidate.involved_files) - 5} more"
-        lines.append(
-            f"- {candidate.title} [{candidate.flow_id}] :: entries: {entries} :: files: {files} :: score={candidate.score:.1f}"
-        )
-    return "\n".join(lines)
+    return (
+        "\n".join(lines) if lines else _format_summaries_compressed(scan.file_summaries)
+    )

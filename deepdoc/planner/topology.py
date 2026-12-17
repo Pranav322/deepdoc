@@ -12,14 +12,19 @@ The resulting TopologyMap drives:
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..v2_models import RepoScan
 
-from ..call_graph import CALL_KIND_CELERY, CALL_KIND_EVENT, CALL_KIND_EXTERNAL, CALL_KIND_SIGNAL
+from ..call_graph import (
+    CALL_KIND_CELERY,
+    CALL_KIND_EVENT,
+    CALL_KIND_EXTERNAL,
+    CALL_KIND_SIGNAL,
+)
 
 _SIDE_EFFECT_KINDS = {CALL_KIND_CELERY, CALL_KIND_SIGNAL, CALL_KIND_EVENT}
 
@@ -52,16 +57,16 @@ class TopologyCluster:
     """A group of repo files that form a cohesive functional unit."""
 
     cluster_id: str
-    entry_files: list[str]       # files at call_depth == 0 (entry points)
-    entry_symbols: list[str]     # key handler/task symbols in entry files
-    all_files: list[str]         # every file owned by this cluster
-    min_depth: int               # shallowest call_depth among owned files
-    max_depth: int               # deepest call_depth among owned files
-    side_effects: list[str]      # celery/signal/event dispatches within cluster
-    external_calls: list[str]    # external service names called within cluster
+    entry_files: list[str]  # files at call_depth == 0 (entry points)
+    entry_symbols: list[str]  # key handler/task symbols in entry files
+    all_files: list[str]  # every file owned by this cluster
+    min_depth: int  # shallowest call_depth among owned files
+    max_depth: int  # deepest call_depth among owned files
+    side_effects: list[str]  # celery/signal/event dispatches within cluster
+    external_calls: list[str]  # external service names called within cluster
     shared_dep_files: list[str]  # foundational files this cluster calls into
-    avg_indegree: float          # mean indegree of owned files
-    is_foundational: bool        # True for the shared-infrastructure cluster
+    avg_indegree: float  # mean indegree of owned files
+    is_foundational: bool  # True for the shared-infrastructure cluster
 
 
 @dataclass
@@ -134,8 +139,7 @@ def build_topology_map(scan: "RepoScan") -> TopologyMap:
     # when they have few direct call-graph edges.
     import_indegree, file_imports = _build_import_maps(scan, repo_files)
     effective_indegree = {
-        f: max(file_indegree.get(f, 0), import_indegree.get(f, 0))
-        for f in repo_files
+        f: max(file_indegree.get(f, 0), import_indegree.get(f, 0)) for f in repo_files
     }
     threshold = max(3, int(len(repo_files) * _FOUNDATIONAL_FRACTION))
     foundational_set = {f for f, deg in effective_indegree.items() if deg >= threshold}
@@ -220,8 +224,7 @@ def build_topology_map(scan: "RepoScan") -> TopologyMap:
     # Files not reached by any entry-point BFS (but not foundational):
     # assign to the cluster whose owned files they have the most calls with
     unassigned = [
-        f for f in repo_files
-        if f not in file_cluster_id and f not in foundational_set
+        f for f in repo_files if f not in file_cluster_id and f not in foundational_set
     ]
     for f in sorted(unassigned):
         best_cid = _best_cluster_for_orphan(
@@ -266,37 +269,43 @@ def build_topology_map(scan: "RepoScan") -> TopologyMap:
         max_d = max(reachable) if reachable else 0
         avg_ind = sum(file_indegree.get(f, 0) for f in files) / max(len(files), 1)
 
-        clusters.append(TopologyCluster(
-            cluster_id=cid,
-            entry_files=entry_files,
-            entry_symbols=list(dict.fromkeys(entry_symbols))[:10],
-            all_files=sorted(files),
-            min_depth=min_d,
-            max_depth=max_d,
-            side_effects=sorted(set(side_effects)),
-            external_calls=sorted(set(ext_calls)),
-            shared_dep_files=sorted(shared_deps),
-            avg_indegree=avg_ind,
-            is_foundational=False,
-        ))
+        clusters.append(
+            TopologyCluster(
+                cluster_id=cid,
+                entry_files=entry_files,
+                entry_symbols=list(dict.fromkeys(entry_symbols))[:10],
+                all_files=sorted(files),
+                min_depth=min_d,
+                max_depth=max_d,
+                side_effects=sorted(set(side_effects)),
+                external_calls=sorted(set(ext_calls)),
+                shared_dep_files=sorted(shared_deps),
+                avg_indegree=avg_ind,
+                is_foundational=False,
+            )
+        )
 
     # ── 9. Foundational cluster ───────────────────────────────────────────
     if foundational_set:
         inf_files = sorted(foundational_set)
-        avg_ind = sum(file_indegree.get(f, 0) for f in inf_files) / max(len(inf_files), 1)
-        clusters.append(TopologyCluster(
-            cluster_id="foundational",
-            entry_files=[],
-            entry_symbols=[],
-            all_files=inf_files,
-            min_depth=999,
-            max_depth=0,
-            side_effects=[],
-            external_calls=[],
-            shared_dep_files=[],
-            avg_indegree=avg_ind,
-            is_foundational=True,
-        ))
+        avg_ind = sum(file_indegree.get(f, 0) for f in inf_files) / max(
+            len(inf_files), 1
+        )
+        clusters.append(
+            TopologyCluster(
+                cluster_id="foundational",
+                entry_files=[],
+                entry_symbols=[],
+                all_files=inf_files,
+                min_depth=999,
+                max_depth=0,
+                side_effects=[],
+                external_calls=[],
+                shared_dep_files=[],
+                avg_indegree=avg_ind,
+                is_foundational=True,
+            )
+        )
         for f in foundational_set:
             file_cluster_id.setdefault(f, "foundational")
 
@@ -314,6 +323,7 @@ def build_topology_map(scan: "RepoScan") -> TopologyMap:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def _empty_map() -> TopologyMap:
     return TopologyMap(

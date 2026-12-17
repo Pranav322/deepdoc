@@ -1,4 +1,16 @@
-from .common import *
+from .endpoint_refs import _stable_specialized_slug
+from .common import (
+    Any,
+    DECOMPOSE_PROMPT,
+    DECOMPOSE_SYSTEM,
+    DocBucket,
+    DocPlan,
+    LLMClient,
+    RepoScan,
+    _normalize_tokens,
+    console,
+    json,
+)
 from ..llm import ModelCapabilityError, fit_prompt_sections
 
 
@@ -264,7 +276,10 @@ def _attach_file_to_best_bucket(
         hints = bucket.generation_hints or {}
         if not include_overview and hints.get("is_introduction_page"):
             continue
-        if bucket.bucket_type in curated_bucket_types and file_path not in bucket.owned_files:
+        if (
+            bucket.bucket_type in curated_bucket_types
+            and file_path not in bucket.owned_files
+        ):
             continue
         bucket_tokens = _bucket_semantic_tokens(bucket)
         score = len(file_tokens & bucket_tokens)
@@ -386,25 +401,6 @@ def _apply_page_contracts(
     return plan
 
 
-def _build_file_summaries_for_bucket(bucket: DocBucket, scan: RepoScan) -> str:
-    """Build condensed file summaries for decomposition context."""
-    lines = []
-    for fpath in bucket.owned_files:
-        pf = scan.parsed_files.get(fpath)
-        line_count = scan.file_line_counts.get(fpath, 0)
-        if not pf:
-            lines.append(f"### {fpath} ({line_count} lines)\n(no parse data)\n")
-            continue
-        symbol_names = [f"{s.kind}:{s.name}" for s in pf.symbols[:12]]
-        lines.append(f"### {fpath} ({line_count} lines)")
-        if symbol_names:
-            lines.append(f"Symbols: {', '.join(symbol_names)}")
-        if pf.imports:
-            lines.append(f"Key imports: {', '.join(pf.imports[:8])}")
-        lines.append("")
-    return "\n".join(lines)
-
-
 def _should_decompose(bucket: DocBucket, scan: RepoScan, threshold: int) -> bool:
     """Decide whether a bucket is broad enough to warrant decomposition.
 
@@ -477,6 +473,7 @@ def _apply_decompose_result(
             sub_slug = f"{sub_slug}-{bucket.slug[:8]}"
         if sub_slug in existing_slugs:
             sub_slug = f"{sub_slug}-{i}"
+        sub_slug = _stable_specialized_slug(sub_slug, existing_slugs)
         existing_slugs.add(sub_slug)
 
         sub_bucket = DocBucket(
@@ -589,11 +586,7 @@ def _decompose_buckets(
             optional_sections=[
                 (
                     "existing_buckets",
-                    [
-                        line
-                        for line in other_titles
-                        if f"({bucket.slug})" not in line
-                    ],
+                    [line for line in other_titles if f"({bucket.slug})" not in line],
                 ),
                 ("file_summaries", summary_records),
             ],
@@ -640,7 +633,9 @@ def _decompose_buckets(
             new_buckets.append(bucket)
             continue
 
-        sub_buckets, _ = _apply_decompose_result(bucket, result, existing_slugs, new_nav)
+        sub_buckets, _ = _apply_decompose_result(
+            bucket, result, existing_slugs, new_nav
+        )
         new_buckets.extend(sub_buckets)
         console.print(
             f"[cyan]  ↳ Decomposed '{bucket.title}' into {len(result['sub_topics'])} sub-topics"
@@ -648,9 +643,12 @@ def _decompose_buckets(
         )
 
     # ── Second pass: re-decompose sub-buckets still above max_files_per_bucket ─
-    _skip_hints = frozenset({"is_introduction_page", "is_endpoint_ref", "is_endpoint_family"})
+    _skip_hints = frozenset(
+        {"is_introduction_page", "is_endpoint_ref", "is_endpoint_family"}
+    )
     oversized = [
-        b for b in new_buckets
+        b
+        for b in new_buckets
         if len(b.owned_files) > max_files_per_bucket
         and not any((b.generation_hints or {}).get(h) for h in _skip_hints)
     ]
@@ -693,7 +691,11 @@ def _decompose_buckets(
         retained = [b for b in new_buckets if b.slug not in oversized_slugs]
         for bucket in oversized:
             result = second_results.get(bucket.slug)
-            if not result or not result.get("sub_topics") or len(result["sub_topics"]) < 2:
+            if (
+                not result
+                or not result.get("sub_topics")
+                or len(result["sub_topics"]) < 2
+            ):
                 console.print(
                     f"[yellow]  ↳ '{bucket.title}' still has {len(bucket.owned_files)} files "
                     f"after second-pass — keeping as-is[/yellow]"
@@ -701,7 +703,9 @@ def _decompose_buckets(
                 retained.append(bucket)
                 continue
 
-            sub_buckets, _ = _apply_decompose_result(bucket, result, existing_slugs, new_nav)
+            sub_buckets, _ = _apply_decompose_result(
+                bucket, result, existing_slugs, new_nav
+            )
             retained.extend(sub_buckets)
             console.print(
                 f"[cyan]  ↳ Second-pass decomposed '{bucket.title}' into "
@@ -723,6 +727,10 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
     """
     threshold = cfg.get("consolidation_similarity_threshold", 0.55)
     buckets = list(plan.buckets)
+    slug_to_bucket = {bucket.slug: bucket for bucket in buckets}
+    if len(slug_to_bucket) != len(buckets):
+        # A slug is the merge identity. Leave ambiguous input for plan validation.
+        return plan
     merged_slugs: set[str] = set()
 
     # Pre-compute token sets for all buckets
@@ -779,15 +787,20 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
         return plan
 
     # Execute merges
-    slug_to_bucket = {b.slug: b for b in buckets}
+    absorbed_slugs: set[str] = set()
     for victim_slug, target_slug in merge_map.items():
         # Follow chains: if target was also merged, find the final target
         final_target = target_slug
-        while final_target in merge_map:
+        visited: set[str] = set()
+        while final_target in merge_map and final_target not in visited:
+            visited.add(final_target)
             final_target = merge_map[final_target]
+        if final_target in visited:
+            continue
 
         target = slug_to_bucket[final_target]
         victim = slug_to_bucket[victim_slug]
+        absorbed_slugs.add(victim_slug)
 
         # Merge owned_files (deduplicated, preserving order)
         existing_files = set(target.owned_files)
@@ -828,12 +841,13 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
             delattr(target, "_semantic_tokens")
 
     # Remove merged buckets
-    new_buckets = [b for b in buckets if b.slug not in merged_slugs]
+    if not absorbed_slugs:
+        return plan
+    new_buckets = [b for b in buckets if b.slug not in absorbed_slugs]
 
     # Clean up nav_structure
     new_nav = {}
     remaining_slugs = {b.slug for b in new_buckets}
-    from .nav_shaping import _flatten_nav_entries
     for section_name, entries in plan.nav_structure.items():
         cleaned = []
         for entry in entries:
@@ -853,10 +867,9 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
     plan.buckets = new_buckets
     plan.nav_structure = new_nav
 
-    if merged_slugs:
-        console.print(
-            f"[green]  Consolidated {len(merged_slugs)} duplicate bucket(s) "
-            f"→ {len(new_buckets)} buckets remaining[/green]"
-        )
+    console.print(
+        f"[green]  Consolidated {len(absorbed_slugs)} duplicate bucket(s) "
+        f"→ {len(new_buckets)} buckets remaining[/green]"
+    )
 
     return plan

@@ -6,9 +6,12 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_EVENT, CALL_KIND_LOCAL,
-    _strip_strings_and_comments, LANGUAGE_BUILTINS,
-    CallEdge, GraphRelation,
+    CallExtractor,
+    CALL_KIND_EVENT,
+    _strip_strings_and_comments,
+    LANGUAGE_BUILTINS,
+    CallEdge,
+    GraphRelation,
     REL_KIND_REFERENCES,
 )
 
@@ -23,11 +26,18 @@ class JSTSCallExtractor(CallExtractor):
     builtins = LANGUAGE_BUILTINS["javascript"]
 
     def extract_calls(
-        self, graph: Any, file_path: str, caller: str, body: str,
-        ctx: Any, caller_class: str | None = None,
+        self,
+        graph: Any,
+        file_path: str,
+        caller: str,
+        body: str,
+        ctx: Any,
+        caller_class: str | None = None,
     ) -> None:
         from ..call_graph import (
-            _emit_call, _resolve_bare_call, _resolve_member_call,
+            _emit_call,
+            _resolve_bare_call,
+            _resolve_member_call,
         )
 
         caller_node = graph.symbol_node(file_path, caller)
@@ -35,17 +45,23 @@ class JSTSCallExtractor(CallExtractor):
         # Event emits
         for m in _JS_EMIT_RE.finditer(body):
             event_name = m.group(2)
-            graph.add_edge(CallEdge(
-                caller_file=file_path, caller_symbol=caller,
-                callee_file="", callee_symbol=f"event:{event_name}",
-                call_kind=CALL_KIND_EVENT,
-            ))
-            graph.add_relation(GraphRelation(
-                src=caller_node,
-                dst=graph.external_node(f"event:{event_name}"),
-                kind=REL_KIND_REFERENCES,
-                metadata={"call_kind": CALL_KIND_EVENT},
-            ))
+            graph.add_edge(
+                CallEdge(
+                    caller_file=file_path,
+                    caller_symbol=caller,
+                    callee_file="",
+                    callee_symbol=f"event:{event_name}",
+                    call_kind=CALL_KIND_EVENT,
+                )
+            )
+            graph.add_relation(
+                GraphRelation(
+                    src=caller_node,
+                    dst=graph.external_node(f"event:{event_name}"),
+                    kind=REL_KIND_REFERENCES,
+                    metadata={"call_kind": CALL_KIND_EVENT},
+                )
+            )
 
         stripped = _strip_strings_and_comments(body, "javascript")
         seen: set[str] = set()

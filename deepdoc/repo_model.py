@@ -145,50 +145,6 @@ class FileEntry:
 
 
 # ---------------------------------------------------------------------------
-# Import record
-# ---------------------------------------------------------------------------
-
-
-class ImportResolutionStatus(str, Enum):
-    RESOLVED = "resolved"
-    UNRESOLVED = "unresolved"
-    EXTERNAL = "external"  # third-party package
-    NOT_APPLICABLE = "not_applicable"  # no resolution attempted
-
-
-@dataclass
-class ImportRecord:
-    """A single import statement from a file."""
-
-    raw_text: str
-    resolved_to: str | None = None
-    resolution_status: ImportResolutionStatus = ImportResolutionStatus.NOT_APPLICABLE
-    source_file: str = ""  # file this import was found in
-
-
-# ---------------------------------------------------------------------------
-# Symbol entry — language-agnostic symbol reference
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class SymbolEntry:
-    """A code symbol stored in the persistent index.
-
-    Lightweight reference to avoid duplicating parser/base.py Symbol dataclass
-    fields. The full Symbol object remains in parsed_files for backward compat.
-    """
-
-    name: str
-    kind: str  # function, class, method, interface, type, route, constant, enum, component, hook
-    file_path: str
-    start_line: int = 0
-    end_line: int = 0
-    signature: str = ""
-    is_exported: bool = False
-
-
-# ---------------------------------------------------------------------------
 # Coverage report — what did we find and how well did we understand it?
 # ---------------------------------------------------------------------------
 
@@ -229,7 +185,9 @@ class CoverageReport:
     total_files_skipped: int = 0  # oversized, binary, excluded
     languages: list[LanguageCoverage] = field(default_factory=list)
     source_kinds: list[SourceKindCoverage] = field(default_factory=list)
-    unsupported_languages: list[str] = field(default_factory=list)  # languages found but no parser
+    unsupported_languages: list[str] = field(
+        default_factory=list
+    )  # languages found but no parser
     total_source_bytes: int = 0
     scan_timestamp: str = ""  # ISO 8601
 
@@ -300,7 +258,13 @@ class RepositoryModel:
             report.total_source_bytes += entry.byte_count
             lang = entry.language.name
             if lang not in by_lang:
-                by_lang[lang] = {"total": 0, "parsed": 0, "partial": 0, "inventory": 0, "skipped": 0}
+                by_lang[lang] = {
+                    "total": 0,
+                    "parsed": 0,
+                    "partial": 0,
+                    "inventory": 0,
+                    "skipped": 0,
+                }
             by_lang[lang]["total"] += 1
             if entry.language.parse_status == ParseStatus.FULL:
                 by_lang[lang]["parsed"] += 1
@@ -330,7 +294,9 @@ class RepositoryModel:
         ]
         report.source_kinds = [
             SourceKindCoverage(kind=kind, count=count)
-            for kind, count in sorted(by_kind.items(), key=lambda kv: kv[1], reverse=True)
+            for kind, count in sorted(
+                by_kind.items(), key=lambda kv: kv[1], reverse=True
+            )
         ]
         report.unsupported_languages = [
             lc.language
@@ -433,7 +399,9 @@ def build_repo_model_from_scan(scan: Any, repo_root: str) -> RepositoryModel:
 
         if was_skipped:
             parse_status = ParseStatus.SKIPPED
-            lang_name = KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(ext, ext.lstrip(".") if ext else "unknown")
+            lang_name = KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(
+                ext, ext.lstrip(".") if ext else "unknown"
+            )
         elif has_parsed:
             pf = parsed[rel]
             parse_status = ParseStatus.FULL
@@ -481,9 +449,6 @@ __all__ = [
     "SourceKind",
     "LanguageInfo",
     "FileEntry",
-    "ImportRecord",
-    "ImportResolutionStatus",
-    "SymbolEntry",
     "LanguageCoverage",
     "SourceKindCoverage",
     "CoverageReport",

@@ -1,4 +1,15 @@
-from .common import *
+from .common import (
+    Any,
+    DocBucket,
+    DocPlan,
+    Path,
+    RepoScan,
+    classify_source_kind,
+    infer_publication_tier,
+    source_kind_counts,
+    supporting_section_for_kinds,
+    tracked_bucket_files,
+)
 from .bucket_refinement import _bucket_semantic_tokens
 
 
@@ -92,10 +103,18 @@ def _inject_start_here_and_debug_buckets(
             artifact_files.extend(
                 [getattr(a, "file_path", a) for a in artifact_scan.setup_artifacts][:10]
             )
-    artifact_files = [path for path in _unique_paths(artifact_files) if _is_high_trust_path(scan, path)][:20]
+    artifact_files = [
+        path
+        for path in _unique_paths(artifact_files)
+        if _is_high_trust_path(scan, path)
+    ][:20]
 
-    trusted_entry_points = [path for path in scan.entry_points if _is_high_trust_path(scan, path)]
-    trusted_config_files = [path for path in scan.config_files if _is_high_trust_path(scan, path)]
+    trusted_entry_points = [
+        path for path in scan.entry_points if _is_high_trust_path(scan, path)
+    ]
+    trusted_config_files = [
+        path for path in scan.config_files if _is_high_trust_path(scan, path)
+    ]
 
     start_here_files = _unique_paths(
         [
@@ -104,12 +123,30 @@ def _inject_start_here_and_debug_buckets(
             *[
                 path
                 for path in high_trust_files
-                if Path(path).name.lower() in {"readme.md", "readme.mdx", "pyproject.toml", "package.json", "go.mod", "composer.json"}
+                if Path(path).name.lower()
+                in {
+                    "readme.md",
+                    "readme.mdx",
+                    "pyproject.toml",
+                    "package.json",
+                    "go.mod",
+                    "composer.json",
+                }
             ],
             *[
                 path
                 for path in high_trust_files
-                if any(token in path.lower() for token in ("cli", "pipeline", "planner", "generator", "scanner", "chatbot"))
+                if any(
+                    token in path.lower()
+                    for token in (
+                        "cli",
+                        "pipeline",
+                        "planner",
+                        "generator",
+                        "scanner",
+                        "chatbot",
+                    )
+                )
             ][:16],
         ]
     )[:24]
@@ -173,7 +210,9 @@ def _inject_start_here_and_debug_buckets(
             )
         )
     ]
-    setup_files = _unique_paths([*trusted_entry_points, *trusted_config_files, *setup_files])[:24]
+    setup_files = _unique_paths(
+        [*trusted_entry_points, *trusted_config_files, *setup_files]
+    )[:24]
 
     if not has_setup:
         plan.buckets.insert(
@@ -286,7 +325,10 @@ def _inject_start_here_and_debug_buckets(
             if signal_file and _is_high_trust_path(scan, signal_file):
                 signal_files.insert(0, signal_file)
             signal_files = _unique_paths(signal_files)
-            if not signal_files and getattr(sig, "signal_type", "") in {"health_endpoint", "background_job"}:
+            if not signal_files and getattr(sig, "signal_type", "") in {
+                "health_endpoint",
+                "background_job",
+            }:
                 continue
             filtered_debug_signals.append((sig, signal_files))
 
@@ -517,9 +559,14 @@ def _canonical_section_for_bucket(bucket: DocBucket, primary_type: str) -> str:
             token in title_tokens for token in {"history", "note", "notes", "glossary"}
         ):
             return "Design & Notes"
-        if any(token in title_tokens for token in {"test", "cypress", "playwright", "spec"}):
+        if any(
+            token in title_tokens for token in {"test", "cypress", "playwright", "spec"}
+        ):
             return "Testing"
-        if any(token in title_tokens for token in {"release", "deploy", "build", "workflow", "ci"}):
+        if any(
+            token in title_tokens
+            for token in {"release", "deploy", "build", "workflow", "ci"}
+        ):
             return "CI/CD and Release"
         return "Supporting Material"
 
@@ -547,22 +594,3 @@ def _looks_like_path_slug_section(section: str) -> bool:
     if lower.endswith(("-ts", "-js", "-tsx", "-jsx", "-py", "-php", "-go")):
         return True
     return lower.startswith(_PATH_SECTION_PREFIXES) and lower.count("-") >= 2
-
-
-def _is_backend_placeholder_section(section: str, primary_type: str) -> bool:
-    if primary_type not in {"backend_service", "backend_api", "falcon_backend"}:
-        return False
-    return section.strip().lower() in {
-        "architecture",
-        "async tasks",
-        "background processing",
-        "core",
-        "customer support",
-        "features",
-        "jobs",
-        "platform utilities",
-        "runtime & frameworks",
-        "services",
-        "subsystems",
-        "utilities",
-    }

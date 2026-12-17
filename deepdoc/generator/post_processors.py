@@ -14,30 +14,10 @@ from __future__ import annotations
 
 import html
 import re
-import time
-from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from rich.console import Console
-from rich.panel import Panel
-from rich.progress import (
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-    BarColumn,
-    TaskProgressColumn,
-)
 
-from ..llm import LLMClient
-from ..parser import parse_file, supported_extensions
-from ..parser.base import ParsedFile, Symbol
-from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
-from ..prompts import SYSTEM_V2, get_prompt_for_bucket
-from ..scanner import _classify_file_role
-from ..openapi import parse_openapi_spec, spec_to_context_string
 
 console = Console()
 
@@ -143,7 +123,7 @@ def _fix_mermaid_diagram(diagram: str) -> str:
         # e.g. ["foo() (`bar.py:10`)"]  →  ["foo() (bar.py:10)"]
         line = re.sub(
             r'("(?:[^"\\]|\\.)*")',
-            lambda m: m.group(0).replace('`', ''),
+            lambda m: m.group(0).replace("`", ""),
             line,
         )
 
@@ -421,6 +401,7 @@ def repair_internal_doc_links(
     )
     return content
 
+
 def repair_unbalanced_code_fences(content: str) -> str:
     """Drop one trailing unmatched fence marker when fence count is odd."""
 
@@ -488,10 +469,9 @@ def repair_dangling_plain_fences(content: str) -> str:
                     next_nonblank = candidate
                     break
 
-            if (
-                any(prev_nonblank.startswith(prefix) for prefix in explanatory_prefixes)
-                or next_nonblank.startswith("</")
-            ):
+            if any(
+                prev_nonblank.startswith(prefix) for prefix in explanatory_prefixes
+            ) or next_nonblank.startswith("</"):
                 continue
 
             repaired.append(line)
@@ -621,17 +601,19 @@ def normalize_html_code_blocks(content: str) -> str:
     return content
 
 
-_PROVENANCE_KEYS = frozenset({
-    "deepdoc_generated_at",
-    "deepdoc_generated_commit",
-    "deepdoc_generated_version",
-    "deepdoc_status",
-    "deepdoc_evidence_files",
-    "deepdoc_evidence_records",
-    "deepdoc_prereqs",
-    "deepdoc_generated_by",
-    "stub",
-})
+_PROVENANCE_KEYS = frozenset(
+    {
+        "deepdoc_generated_at",
+        "deepdoc_generated_commit",
+        "deepdoc_generated_version",
+        "deepdoc_status",
+        "deepdoc_evidence_files",
+        "deepdoc_evidence_records",
+        "deepdoc_prereqs",
+        "deepdoc_generated_by",
+        "stub",
+    }
+)
 
 
 def strip_leaked_provenance_fields(content: str) -> str:
@@ -694,11 +676,12 @@ def fix_frontmatter_description(content: str) -> str:
     The LLM sometimes writes description values that end with :: or ::: which
     the remark-directive plugin then partially parses, corrupting the nav sidebar.
     """
+
     def clean_description(m: re.Match) -> str:
-        prefix = m.group(1)   # "description: "
-        value = m.group(2)    # the value only
-        value = re.sub(r'\s*:{2,3}\s*$', '', value.rstrip())
-        return f'{prefix}{value}'
+        prefix = m.group(1)  # "description: "
+        value = m.group(2)  # the value only
+        value = re.sub(r"\s*:{2,3}\s*$", "", value.rstrip())
+        return f"{prefix}{value}"
 
     return re.sub(
         r'^(description:\s*)(["\']?.*?["\']?)\s*$',
@@ -725,8 +708,8 @@ def fix_bare_mermaid_fences(content: str) -> str:
         ```
     """
     return re.sub(
-        r'(?m)^mermaid\n(?=(sequenceDiagram|flowchart|graph|classDiagram|stateDiagram|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey|quadrantChart|xychart|block|packet|kanban|architecture))',
-        '```mermaid\n',
+        r"(?m)^mermaid\n(?=(sequenceDiagram|flowchart|graph|classDiagram|stateDiagram|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey|quadrantChart|xychart|block|packet|kanban|architecture))",
+        "```mermaid\n",
         content,
     )
 
@@ -768,34 +751,6 @@ def fix_bare_language_markers(content: str) -> str:
         flags=re.MULTILINE,
     )
     return content
-
-
-def unwrap_markdown_trapped_in_code_fences(content: str) -> str:
-    """Detect code fences that contain markdown content and unwrap them.
-
-    The LLM sometimes forgets to close a code fence, leaving section headers
-    (## ...), callout blocks (/// ...), and horizontal rules (---) trapped
-    inside a code block. These render as literal text instead of rich content.
-    """
-    # Pattern: a fenced block that contains markdown indicators
-    MD_INDICATORS = re.compile(
-        r"^(?:#{1,6}\s|///\s|\-\-\-\s*$|^\*\*\*\s*$)",
-        re.MULTILINE,
-    )
-
-    def maybe_unwrap(m: re.Match) -> str:
-        lang = m.group(1)  # may be empty for plain ```
-        body = m.group(2)
-        # If body contains markdown indicators, unwrap it
-        if MD_INDICATORS.search(body):
-            return body
-        return m.group(0)  # leave intact
-
-    return re.sub(
-        r"```([A-Za-z0-9_+-]*)\n([\s\S]*?)\n```",
-        maybe_unwrap,
-        content,
-    )
 
 
 def extract_glossary_terms(glossary_content: str) -> list[tuple[str, str]]:
@@ -911,7 +866,9 @@ def link_glossary_terms(content: str, terms: list[tuple[str, str]]) -> str:
     return "\n".join(out)
 
 
-def inject_source_citations(content: str, known_paths: set[str], git_remote: str = "", commit_sha: str = "") -> str:
+def inject_source_citations(
+    content: str, known_paths: set[str], git_remote: str = "", commit_sha: str = ""
+) -> str:
     """Convert bare `path:line` backtick references into linked source citations.
 
     Only files that exist in the repository are cited. Hallucinated paths are
@@ -945,8 +902,8 @@ def inject_source_citations(content: str, known_paths: set[str], git_remote: str
         line = m.group(2)
         if path not in known_paths:
             return m.group(0)
-        before = m.string[:m.start()]
-        after = m.string[m.end():]
+        before = m.string[: m.start()]
+        after = m.string[m.end() :]
         if before.endswith("[") and after.startswith("]("):
             return m.group(0)
         url = _github_url(git_remote, path, line)

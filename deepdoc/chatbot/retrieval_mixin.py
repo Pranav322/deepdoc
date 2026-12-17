@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from pathlib import Path
 import re
 from typing import Any
 
 from ..llm import ModelCapabilityError
-from .constants import DOC_SUFFIXES, STOPWORD_TOKENS
+from .constants import STOPWORD_TOKENS
 from .persistence import (
     query_lexical_index,
-    similarity_search,
 )
 from .types import (
     RetrievedChunk,
@@ -33,12 +31,16 @@ class RetrievalMixin:
         search_question = original_question or question
 
         queries = self._expand_query(question, retrieval_cfg)
-        code_hits, artifact_hits, doc_hits, relationship_hits, max_raw_semantic_score = (
-            self._search_query_batch(
-                queries,
-                search_question,
-                retrieval_cfg,
-            )
+        (
+            code_hits,
+            artifact_hits,
+            doc_hits,
+            relationship_hits,
+            max_raw_semantic_score,
+        ) = self._search_query_batch(
+            queries,
+            search_question,
+            retrieval_cfg,
         )
 
         followup_queries = self._derive_followup_queries(
@@ -185,7 +187,10 @@ class RetrievalMixin:
             if hits:
                 profile = self._question_support_profile(question)
                 hits.sort(
-                    key=lambda hit: (self._evidence_priority(hit.record, profile), hit.score),
+                    key=lambda hit: (
+                        self._evidence_priority(hit.record, profile),
+                        hit.score,
+                    ),
                     reverse=True,
                 )
                 return hits[:candidate_limit]
@@ -207,11 +212,14 @@ class RetrievalMixin:
     @staticmethod
     def _sqlite_match_query(query_signals: dict[str, Any]) -> str:
         terms = []
-        for term in sorted(set(query_signals.get("exact_terms", set())) | set(query_signals.get("tokens", set()))):
+        for term in sorted(
+            set(query_signals.get("exact_terms", set()))
+            | set(query_signals.get("tokens", set()))
+        ):
             cleaned = re.sub(r"[^A-Za-z0-9_./-]+", " ", str(term)).strip()
             for part in cleaned.split():
                 if len(part) >= 2:
-                    terms.append(part.replace('"', ''))
+                    terms.append(part.replace('"', ""))
         return " OR ".join(f'"{term}"' for term in terms[:8])
 
     def _query_signals(self, questions: list[str]) -> dict[str, Any]:
@@ -423,7 +431,13 @@ class RetrievalMixin:
             else 0.0
         )
 
-        return code_hits, artifact_hits, doc_hits, relationship_hits, max_pure_semantic_score
+        return (
+            code_hits,
+            artifact_hits,
+            doc_hits,
+            relationship_hits,
+            max_pure_semantic_score,
+        )
 
     def _candidate_top_k(self, corpus: str, retrieval_cfg: dict[str, Any]) -> int:
         if corpus == "code":
@@ -906,6 +920,7 @@ class RetrievalMixin:
         system_prompt = "You are a relevance scorer. Output only numbers, one per line."
         fit_prompt = getattr(self.chat_client, "fit_prompt_sections", None)
         if callable(fit_prompt):
+
             def _render(sections: dict[str, str]) -> str:
                 return (
                     f"Question: {sections['question']}\n\n"

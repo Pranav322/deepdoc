@@ -5,6 +5,56 @@ on:
   pull_request:
 
 jobs:
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: python -m pip install ruff==0.17.7
+
+      - name: Lint Python
+        run: ruff check deepdoc tests
+
+      - name: Check formatting of changed Python files
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          base="${PR_BASE:-$PUSH_BASE}"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+          elif ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            if ! git fetch --no-tags origin "$base" ||
+               ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              base=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+            fi
+          fi
+          git diff --diff-filter=ACMR --name-only -z "$base" HEAD -- \
+            ':(glob)deepdoc/**/*.py' ':(glob)tests/**/*.py' \
+            ':(exclude)tests/fixtures/**' > "$RUNNER_TEMP/ruff-format-files"
+          xargs -0 -r ruff format --check -- < "$RUNNER_TEMP/ruff-format-files"
+
+      - name: Measure code complexity
+        run: ruff check --select C901 --exit-zero --output-format json deepdoc > complexity.json
+
+      - name: Upload complexity report
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-complexity
+          path: complexity.json
+          if-no-files-found: error
+
   pytest:
     runs-on: ubuntu-latest
     steps:
@@ -19,10 +69,22 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e . pytest
+          python -m pip install -e . pytest coverage==7.10.7
 
       - name: Run compile smoke check
         run: python -m compileall deepdoc
 
-      - name: Run pytest
-        run: python -m pytest
+      - name: Run pytest under coverage
+        run: python -m coverage run -m pytest
+
+      - name: Generate coverage reports
+        run: |
+          python -m coverage report
+          python -m coverage json -o coverage.json
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-coverage
+          path: coverage.json
+          if-no-files-found: error

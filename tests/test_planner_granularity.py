@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 from deepdoc.benchmark_v2 import score_plan
 from deepdoc.generator import PageValidator
@@ -23,7 +24,9 @@ from deepdoc.planner.common import CLASSIFY_PROMPT, PROPOSE_PROMPT, _normalize_t
 from deepdoc.planner.endpoint_refs import _auto_generate_endpoint_refs
 from deepdoc.planner.heuristics import _build_heuristic_assignment, _validate_coverage
 from deepdoc.planner.nav_shaping import _shape_plan_nav
-from deepdoc.planner.specializations import _ensure_database_runtime_and_interface_buckets
+from deepdoc.planner.specializations import (
+    _ensure_database_runtime_and_interface_buckets,
+)
 from deepdoc.planner.topology import TopologyCluster, TopologyMap
 from deepdoc.prompts import PROMPT_STYLE_TEMPLATES
 from .conftest import make_planner_llm
@@ -274,7 +277,9 @@ def test_auto_generate_endpoint_refs_respects_profile_and_suppresses_noise() -> 
     assert "orders-api" in slugs
     assert "routes.py" in api_family.owned_files
     assert "orders.py" in api_family.owned_files
-    assert not [b for b in expanded.buckets if b.generation_hints.get("is_endpoint_ref")]
+    assert not [
+        b for b in expanded.buckets if b.generation_hints.get("is_endpoint_ref")
+    ]
     assert "get-health" not in slugs
 
     skipped_plan = DocPlan(
@@ -335,10 +340,14 @@ def test_auto_generate_endpoint_refs_matches_semantic_api_families() -> None:
     expanded = _auto_generate_endpoint_refs(plan, scan)
 
     assert [bucket.slug for bucket in expanded.buckets] == ["user-auth-profile"]
-    assert {"routes.py", "auth/views.py", "otp/views.py"} <= set(auth_family.owned_files)
+    assert {"routes.py", "auth/views.py", "otp/views.py"} <= set(
+        auth_family.owned_files
+    )
     assert auth_family.generation_hints["is_endpoint_family"] is True
     assert auth_family.generation_hints["include_endpoint_detail"] is True
-    assert not [b for b in expanded.buckets if b.generation_hints.get("is_endpoint_ref")]
+    assert not [
+        b for b in expanded.buckets if b.generation_hints.get("is_endpoint_ref")
+    ]
 
 
 def test_auto_generate_endpoint_refs_splits_unmatched_fallback_groups() -> None:
@@ -350,26 +359,74 @@ def test_auto_generate_endpoint_refs_splits_unmatched_fallback_groups() -> None:
     )
     scan = _make_scan(
         api_endpoints=[
-            {"method": "GET", "path": "/alpha/red", "handler": "alpha_red", "file": "alpha.py"},
-            {"method": "GET", "path": "/alpha/blue", "handler": "alpha_blue", "file": "alpha.py"},
-            {"method": "GET", "path": "/alpha/green", "handler": "alpha_green", "file": "alpha.py"},
-            {"method": "GET", "path": "/beta/red", "handler": "beta_red", "file": "beta.py"},
-            {"method": "GET", "path": "/beta/blue", "handler": "beta_blue", "file": "beta.py"},
-            {"method": "GET", "path": "/beta/green", "handler": "beta_green", "file": "beta.py"},
-            {"method": "GET", "path": "/gamma/red", "handler": "gamma_red", "file": "gamma.py"},
-            {"method": "GET", "path": "/delta/red", "handler": "delta_red", "file": "delta.py"},
+            {
+                "method": "GET",
+                "path": "/alpha/red",
+                "handler": "alpha_red",
+                "file": "alpha.py",
+            },
+            {
+                "method": "GET",
+                "path": "/alpha/blue",
+                "handler": "alpha_blue",
+                "file": "alpha.py",
+            },
+            {
+                "method": "GET",
+                "path": "/alpha/green",
+                "handler": "alpha_green",
+                "file": "alpha.py",
+            },
+            {
+                "method": "GET",
+                "path": "/beta/red",
+                "handler": "beta_red",
+                "file": "beta.py",
+            },
+            {
+                "method": "GET",
+                "path": "/beta/blue",
+                "handler": "beta_blue",
+                "file": "beta.py",
+            },
+            {
+                "method": "GET",
+                "path": "/beta/green",
+                "handler": "beta_green",
+                "file": "beta.py",
+            },
+            {
+                "method": "GET",
+                "path": "/gamma/red",
+                "handler": "gamma_red",
+                "file": "gamma.py",
+            },
+            {
+                "method": "GET",
+                "path": "/delta/red",
+                "handler": "delta_red",
+                "file": "delta.py",
+            },
         ]
     )
 
     expanded = _auto_generate_endpoint_refs(plan, scan)
     slugs = {bucket.slug for bucket in expanded.buckets}
 
-    assert {"alpha-api-endpoints", "beta-api-endpoints", "additional-api-endpoints"} <= slugs
-    assert not [b for b in expanded.buckets if b.generation_hints.get("is_endpoint_ref")]
+    assert {
+        "alpha-api-endpoints",
+        "beta-api-endpoints",
+        "additional-api-endpoints",
+    } <= slugs
+    assert not [
+        b for b in expanded.buckets if b.generation_hints.get("is_endpoint_ref")
+    ]
     assert len(expanded.buckets) == 3
 
 
-def test_build_heuristic_assignment_preserves_proposed_buckets_after_parse_failure() -> None:
+def test_build_heuristic_assignment_preserves_proposed_buckets_after_parse_failure() -> (
+    None
+):
     scan = _make_scan(
         file_summaries={
             "controllers/UserController.py": "login register profile otp handlers",
@@ -382,15 +439,23 @@ def test_build_heuristic_assignment_preserves_proposed_buckets_after_parse_failu
                 imports=[],
                 symbols=[
                     Symbol(name="login", kind="function", signature="def login()"),
-                    Symbol(name="register", kind="function", signature="def register()"),
+                    Symbol(
+                        name="register", kind="function", signature="def register()"
+                    ),
                 ],
             ),
             "controllers/OrderController.py": _parsed_file(
                 "controllers/OrderController.py",
                 imports=[],
                 symbols=[
-                    Symbol(name="checkout", kind="function", signature="def checkout()"),
-                    Symbol(name="cancel_order", kind="function", signature="def cancel_order()"),
+                    Symbol(
+                        name="checkout", kind="function", signature="def checkout()"
+                    ),
+                    Symbol(
+                        name="cancel_order",
+                        kind="function",
+                        signature="def cancel_order()",
+                    ),
                 ],
             ),
         },
@@ -415,8 +480,12 @@ def test_build_heuristic_assignment_preserves_proposed_buckets_after_parse_failu
     assignment = _build_heuristic_assignment(proposal, scan)
     by_slug = {bucket["slug"]: bucket for bucket in assignment["buckets"]}
 
-    assert "controllers/UserController.py" in by_slug["user-auth-profile"]["owned_files"]
-    assert "controllers/OrderController.py" in by_slug["orders-management"]["owned_files"]
+    assert (
+        "controllers/UserController.py" in by_slug["user-auth-profile"]["owned_files"]
+    )
+    assert (
+        "controllers/OrderController.py" in by_slug["orders-management"]["owned_files"]
+    )
     assert assignment["skipped_files"] == ["tests/test_orders.py"]
 
 
@@ -535,9 +604,19 @@ def test_start_here_injection_filters_fixture_artifacts_and_debug_signals() -> N
 
     injected = _inject_start_here_and_debug_buckets(plan, scan, {})
 
-    start_here = next(bucket for bucket in injected.buckets if bucket.slug == "start-here")
-    setup = next(bucket for bucket in injected.buckets if bucket.slug == "local-development-setup")
-    debug = next(bucket for bucket in injected.buckets if bucket.slug == "debugging-observability")
+    start_here = next(
+        bucket for bucket in injected.buckets if bucket.slug == "start-here"
+    )
+    setup = next(
+        bucket
+        for bucket in injected.buckets
+        if bucket.slug == "local-development-setup"
+    )
+    debug = next(
+        bucket
+        for bucket in injected.buckets
+        if bucket.slug == "debugging-observability"
+    )
 
     assert "tests/fixtures/demo/package.json" not in start_here.artifact_refs
     assert "tests/fixtures/demo/package.json" not in setup.artifact_refs
@@ -1228,8 +1307,6 @@ def test_validate_coverage_prefers_semantic_attachment_over_module_bucket() -> N
     )
 
 
-
-
 def test_prompt_templates_and_prompts_include_new_granularity_support() -> None:
     assert "training" in PROMPT_STYLE_TEMPLATES
     assert "architecture_component" in PROMPT_STYLE_TEMPLATES
@@ -1258,7 +1335,6 @@ def test_scan_repo_collects_research_context(tmp_path: Path) -> None:
     kinds = {item["kind"] for item in scan.research_contexts}
     assert "design_history" in kinds
     assert "experiment_log" in kinds
-
 
 
 def test_normalize_tokens_preserves_expected_token_shapes() -> None:

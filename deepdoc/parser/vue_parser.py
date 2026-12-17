@@ -65,7 +65,9 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
         _extract_vue_runtime_features(body, block_symbols)
         known = {(sym.name, sym.kind, sym.start_line) for sym in symbols}
         symbols.extend(
-            sym for sym in block_symbols if (sym.name, sym.kind, sym.start_line) not in known
+            sym
+            for sym in block_symbols
+            if (sym.name, sym.kind, sym.start_line) not in known
         )
         imports.extend(imp for imp in block.imports if imp not in imports)
 
@@ -98,7 +100,24 @@ _TEMPLATE_PATTERN = re.compile(
 )
 
 
-_VUE_VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"})
+_VUE_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 _VUE_EXECUTABLE_SCRIPT_TYPES = frozenset(
     {
         "module",
@@ -192,23 +211,6 @@ def executable_script_view(content: str) -> str:
     )
 
 
-def _extract_script_block(content: str) -> tuple[str, str, bool]:
-    """Extract the preferred script for legacy single-script parser consumers.
-
-    Runtime scanning uses ``_extract_script_blocks`` so a normal script and a
-    script-setup block remain separate executable binding scopes.
-    """
-    blocks = _extract_script_blocks(content)
-    setup_blocks = [block for block in blocks if block[2]]
-    if setup_blocks:
-        script, lang, _ = setup_blocks[-1]
-        return script, lang, True
-    if blocks:
-        script, lang, _ = blocks[-1]
-        return script, lang, False
-    return "", "js", False
-
-
 def _top_level_vue_script_blocks(content: str):
     """Yield ``(attrs, body)`` only for top-level SFC scripts."""
     for attrs, start, end in _top_level_vue_script_spans(content):
@@ -285,7 +287,7 @@ def _vue_tag_end(content: str, start: int) -> int | None:
         if quote:
             if char == quote:
                 quote = ""
-        elif char in {"\"", "'"}:
+        elif char in {'"', "'"}:
             quote = char
         elif char == ">":
             return index

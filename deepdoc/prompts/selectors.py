@@ -2,14 +2,7 @@
 
 from .page_types import (
     OVERVIEW_V2,
-    ARCHITECTURE_V2,
     GUIDE_V2,
-    MODULE_V2,
-    API_REFERENCE_V2,
-    SETUP_V2,
-    DEPLOYMENT_V2,
-    INTEGRATION_V2,
-    PAGE_TYPE_PROMPTS,
 )
 from .bucket_types import (
     SYSTEM_BUCKET_V2,
@@ -69,13 +62,3 @@ def get_prompt_for_bucket(bucket) -> str:
         return OVERVIEW_V2
     style = hints.get("prompt_style", "general")
     return PROMPT_STYLE_TEMPLATES.get(style, PROMPT_STYLE_TEMPLATES["general"])
-
-
-def get_prompt_for_page_type(page_type: str) -> str:
-    """Legacy compat — select template by page_type string.
-
-    Falls back through: PROMPT_STYLE_TEMPLATES → PAGE_TYPE_PROMPTS → GUIDE_V2.
-    """
-    return PROMPT_STYLE_TEMPLATES.get(
-        page_type, PAGE_TYPE_PROMPTS.get(page_type, GUIDE_V2)
-    )

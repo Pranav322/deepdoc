@@ -1,5 +1,18 @@
-from .common import *
+from .common import (
+    EvidenceUnit,
+    IntegrationCandidate,
+    IntegrationIdentity,
+    LLMClient,
+    ParsedFile,
+    Path,
+    WORD_TOKEN_RE,
+    classify_integration_party,
+    console,
+    defaultdict,
+    re,
+)
 from ..llm import fit_prompt_sections
+
 
 def discover_integrations(
     parsed_files: dict[str, ParsedFile],
@@ -370,19 +383,23 @@ def _detect_integration_edges_in_bundle(
                 # Extract a name hint
                 parts = WORD_TOKEN_RE.findall(imp)
                 for part in parts:
-                    if part.lower() not in (
-                        "import",
-                        "from",
-                        "client",
-                        "sdk",
-                        "api",
-                        "http",
-                        "request",
-                        "requests",
-                        "axios",
-                        "fetch",
-                        "self",
-                    ) and len(part) > 2:
+                    if (
+                        part.lower()
+                        not in (
+                            "import",
+                            "from",
+                            "client",
+                            "sdk",
+                            "api",
+                            "http",
+                            "request",
+                            "requests",
+                            "axios",
+                            "fetch",
+                            "self",
+                        )
+                        and len(part) > 2
+                    ):
                         integration_hints.add(part.lower())
 
     return sorted(integration_hints)

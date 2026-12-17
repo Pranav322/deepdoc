@@ -1,4 +1,10 @@
-from .common import *
+from .common import (
+    Any,
+    DocBucket,
+    DocPlan,
+    RepoScan,
+    defaultdict,
+)
 
 
 def _ensure_database_runtime_and_interface_buckets(
@@ -19,35 +25,57 @@ def _ensure_database_runtime_and_interface_buckets(
     return plan
 
 
-def _find_existing_database_bucket(buckets: list[DocBucket], db_files: set[str]) -> DocBucket | None:
+def _find_existing_database_bucket(
+    buckets: list[DocBucket], db_files: set[str]
+) -> DocBucket | None:
     """Find an LLM-proposed bucket that covers the database surface."""
     for b in buckets:
         hints = b.generation_hints or {}
         if hints.get("include_database_context") or hints.get("is_database_overview"):
             return b
         bt = b.bucket_type.lower()
-        if any(kw in bt for kw in ("database", "schema", "data-model", "data_model", "model")):
+        if any(
+            kw in bt
+            for kw in ("database", "schema", "data-model", "data_model", "model")
+        ):
             return b
         if db_files and len(db_files & set(b.owned_files)) >= min(2, len(db_files)):
             return b
     return None
 
 
-def _find_existing_runtime_bucket(buckets: list[DocBucket], task_files: set[str]) -> DocBucket | None:
+def _find_existing_runtime_bucket(
+    buckets: list[DocBucket], task_files: set[str]
+) -> DocBucket | None:
     """Find an LLM-proposed bucket that covers the background tasks surface."""
     for b in buckets:
         hints = b.generation_hints or {}
         if hints.get("is_runtime_overview"):
             return b
         bt = b.bucket_type.lower()
-        if any(kw in bt for kw in ("job", "worker", "task", "queue", "celery", "scheduler", "background")):
+        if any(
+            kw in bt
+            for kw in (
+                "job",
+                "worker",
+                "task",
+                "queue",
+                "celery",
+                "scheduler",
+                "background",
+            )
+        ):
             return b
-        if task_files and len(task_files & set(b.owned_files)) >= min(2, len(task_files)):
+        if task_files and len(task_files & set(b.owned_files)) >= min(
+            2, len(task_files)
+        ):
             return b
     return None
 
 
-def _find_existing_graphql_bucket(buckets: list[DocBucket], gql_files: set[str]) -> DocBucket | None:
+def _find_existing_graphql_bucket(
+    buckets: list[DocBucket], gql_files: set[str]
+) -> DocBucket | None:
     """Find an LLM-proposed bucket that covers the GraphQL surface."""
     for b in buckets:
         hints = b.generation_hints or {}
@@ -61,7 +89,12 @@ def _find_existing_graphql_bucket(buckets: list[DocBucket], gql_files: set[str])
     return None
 
 
-def _enrich_bucket_hints(bucket: DocBucket, extra_hints: dict, extra_sections: list[str], extra_diagrams: list[str]) -> None:
+def _enrich_bucket_hints(
+    bucket: DocBucket,
+    extra_hints: dict,
+    extra_sections: list[str],
+    extra_diagrams: list[str],
+) -> None:
     """Merge generation_hints and required_sections into an existing bucket without overwriting structure."""
     hints = dict(bucket.generation_hints or {})
     hints.update(extra_hints)
@@ -76,7 +109,9 @@ def _enrich_bucket_hints(bucket: DocBucket, extra_hints: dict, extra_sections: l
             bucket.required_diagrams.append(d)
 
 
-def _enrich_or_create_database_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[str, Any]) -> list[DocBucket]:
+def _enrich_or_create_database_buckets(
+    plan: DocPlan, scan: RepoScan, cfg: dict[str, Any]
+) -> list[DocBucket]:
     artifact_scan = getattr(scan, "artifact_scan", None)
     db_scan = getattr(artifact_scan, "database_scan", None) if artifact_scan else None
     if not db_scan:
@@ -94,9 +129,19 @@ def _enrich_or_create_database_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[
     if existing:
         _enrich_bucket_hints(
             existing,
-            extra_hints={"include_database_context": True, "prompt_style": "database_overview",
-                         "icon": "database", "is_database_overview": True},
-            extra_sections=["overview", "storage_model", "high_level_er_diagram", "migrations", "query_patterns"],
+            extra_hints={
+                "include_database_context": True,
+                "prompt_style": "database_overview",
+                "icon": "database",
+                "is_database_overview": True,
+            },
+            extra_sections=[
+                "overview",
+                "storage_model",
+                "high_level_er_diagram",
+                "migrations",
+                "query_patterns",
+            ],
             extra_diagrams=["er_diagram"],
         )
         # Add any db_files not already owned
@@ -112,7 +157,9 @@ def _enrich_or_create_database_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[
     return plan.buckets + new_buckets
 
 
-def _enrich_or_create_runtime_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[str, Any]) -> list[DocBucket]:
+def _enrich_or_create_runtime_buckets(
+    plan: DocPlan, scan: RepoScan, cfg: dict[str, Any]
+) -> list[DocBucket]:
     runtime_scan = getattr(scan, "runtime_scan", None)
     if not runtime_scan:
         return plan.buckets
@@ -127,8 +174,17 @@ def _enrich_or_create_runtime_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[s
     if existing:
         _enrich_bucket_hints(
             existing,
-            extra_hints={"prompt_style": "runtime_overview", "icon": "cog", "is_runtime_overview": True},
-            extra_sections=["overview", "task_inventory", "scheduling", "error_handling"],
+            extra_hints={
+                "prompt_style": "runtime_overview",
+                "icon": "cog",
+                "is_runtime_overview": True,
+            },
+            extra_sections=[
+                "overview",
+                "task_inventory",
+                "scheduling",
+                "error_handling",
+            ],
             extra_diagrams=[],
         )
         owned = set(existing.owned_files)
@@ -142,12 +198,16 @@ def _enrich_or_create_runtime_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[s
     return plan.buckets + new_buckets
 
 
-def _enrich_or_create_graphql_buckets(plan: DocPlan, scan: RepoScan, cfg: dict[str, Any]) -> list[DocBucket]:
+def _enrich_or_create_graphql_buckets(
+    plan: DocPlan, scan: RepoScan, cfg: dict[str, Any]
+) -> list[DocBucket]:
     gql_interfaces = getattr(scan, "graphql_interfaces", [])
     if not gql_interfaces:
         return plan.buckets
     gql_files = set(
-        getattr(iface, "file_path", "") for iface in gql_interfaces if getattr(iface, "file_path", "")
+        getattr(iface, "file_path", "")
+        for iface in gql_interfaces
+        if getattr(iface, "file_path", "")
     )
 
     existing = _find_existing_graphql_bucket(plan.buckets, gql_files)
@@ -180,6 +240,7 @@ def _attach_flow_hints_to_cluster_buckets(
     candidates = list(getattr(scan, "flow_candidates", []) or [])
     if not candidates and scan.call_graph:
         from .flow_candidates import build_flow_candidates
+
         candidates = build_flow_candidates(scan)
         scan.flow_candidates = candidates
 
@@ -196,8 +257,12 @@ def _attach_flow_hints_to_cluster_buckets(
             file_to_bucket.setdefault(f, bucket)
 
     for candidate in candidates:
-        entry_files = sorted({ep.handler_file for ep in candidate.entry_points if ep.handler_file})
-        entry_symbols = sorted({ep.handler_symbol for ep in candidate.entry_points if ep.handler_symbol})
+        entry_files = sorted(
+            {ep.handler_file for ep in candidate.entry_points if ep.handler_file}
+        )
+        entry_symbols = sorted(
+            {ep.handler_symbol for ep in candidate.entry_points if ep.handler_symbol}
+        )
 
         # Find the bucket that owns the most entry files
         score: dict[str, int] = {}
@@ -248,7 +313,9 @@ def _attach_flow_hints_to_cluster_buckets(
 
         # Ensure sequence diagram is in required_diagrams
         if "sequence_diagram" not in (owner.required_diagrams or []):
-            owner.required_diagrams = list(owner.required_diagrams or []) + ["sequence_diagram"]
+            owner.required_diagrams = list(owner.required_diagrams or []) + [
+                "sequence_diagram"
+            ]
 
         # Update file_to_bucket index for newly added files
         for f in owner.owned_files:
@@ -265,24 +332,6 @@ def _merge_ordered(existing: list[str], incoming: list[str]) -> list[str]:
             merged.append(item)
             seen.add(item)
     return merged
-
-
-def _replace_specialized_buckets(
-    buckets: list[DocBucket],
-    *,
-    prefixes: tuple[str, ...],
-    prompt_styles: set[str],
-) -> list[DocBucket]:
-    filtered: list[DocBucket] = []
-    for bucket in buckets:
-        hints = bucket.generation_hints or {}
-        style = hints.get("prompt_style", "")
-        if style in prompt_styles:
-            continue
-        if any(bucket.slug.startswith(prefix) for prefix in prefixes):
-            continue
-        filtered.append(bucket)
-    return filtered
 
 
 def _build_database_buckets(scan: RepoScan, cfg: dict[str, Any]) -> list[DocBucket]:

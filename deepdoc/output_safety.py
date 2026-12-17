@@ -127,9 +127,17 @@ def inspect_output_root(
         else:
             inspection.unmanaged_files.add(path)
 
-    _BUILD_ARTIFACT_DIRS = {".next", "node_modules", "out", ".turbo", ".cache", "__pycache__"}
+    _BUILD_ARTIFACT_DIRS = {
+        ".next",
+        "node_modules",
+        "out",
+        ".turbo",
+        ".cache",
+        "__pycache__",
+    }
     inspection.unmanaged_files = {
-        p for p in inspection.unmanaged_files
+        p
+        for p in inspection.unmanaged_files
         if not any(
             d in _BUILD_ARTIFACT_DIRS
             for d in (p.relative_to(root).parts if root in p.parents else p.parts)
@@ -154,7 +162,9 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
         inspect_output_root(repo_root, paths.output_dir, kind="output"),
         inspect_output_root(repo_root, paths.site_dir, kind="site"),
     )
-    unsafe = [inspection for inspection in inspections if not inspection.safe_for_generation]
+    unsafe = [
+        inspection for inspection in inspections if not inspection.safe_for_generation
+    ]
     if not unsafe:
         return paths
 
@@ -166,8 +176,7 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
 
     if (
         allow_auto_migrate
-        and
-        output_state in ("tracked_authored", "unmanaged")
+        and output_state in ("tracked_authored", "unmanaged")
         and cfg.get("output_dir") in (None, "docs")
     ):
         cfg["output_dir"] = "deepdoc-docs"
@@ -175,8 +184,7 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
 
     if (
         allow_auto_migrate
-        and
-        site_state in ("tracked_authored", "unmanaged")
+        and site_state in ("tracked_authored", "unmanaged")
         and cfg.get("site_dir") in (None, "site")
     ):
         cfg["site_dir"] = "deepdoc-site"
@@ -200,7 +208,10 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
     details: list[str] = []
     for inspection in unsafe:
         examples = sorted(
-            {_repo_relative(repo_root, p) for p in inspection.tracked_files | inspection.unmanaged_files}
+            {
+                _repo_relative(repo_root, p)
+                for p in inspection.tracked_files | inspection.unmanaged_files
+            }
         )[:5]
         detail = f"{_repo_relative(repo_root, inspection.root)}/ ({inspection.state})"
         if examples:
@@ -219,16 +230,6 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
 def output_dir_collision_reason(inspection: RootInspection) -> str:
     """Return the collision reason for an output root inspection."""
     return inspection.state
-
-
-def _is_build_cache_only(inspection: RootInspection) -> bool:
-    """Return True if unmanaged files are only transient build artifacts."""
-    BUILD_ARTIFACT_DIRS = {".next", "node_modules", "out", ".turbo", ".cache"}
-    for path in inspection.unmanaged_files:
-        parts = path.relative_to(inspection.root).parts if inspection.root in path.parents else path.parts
-        if not any(p in BUILD_ARTIFACT_DIRS for p in parts):
-            return False
-    return bool(inspection.unmanaged_files)
 
 
 def clean_owned_outputs(
@@ -272,25 +273,26 @@ def record_output_ownership(
     output_existing = {
         path for path in output_files if path.exists() and path.is_file()
     }
-    site_existing = {
-        path for path in site_files if path.exists() and path.is_file()
-    }
+    site_existing = {path for path in site_files if path.exists() and path.is_file()}
     payload = {
         "schema_version": 1,
         "output_dir": _repo_relative(repo_root, paths.output_dir),
         "site_dir": _repo_relative(repo_root, paths.site_dir),
-        "output_files": sorted(_repo_relative(repo_root, path) for path in output_existing),
+        "output_files": sorted(
+            _repo_relative(repo_root, path) for path in output_existing
+        ),
         "site_files": sorted(_repo_relative(repo_root, path) for path in site_existing),
         "output_hashes": {
             _repo_relative(repo_root, path): _file_hash(path)
             for path in output_existing
         },
         "site_hashes": {
-            _repo_relative(repo_root, path): _file_hash(path)
-            for path in site_existing
+            _repo_relative(repo_root, path): _file_hash(path) for path in site_existing
         },
     }
-    _ownership_path(repo_root).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _ownership_path(repo_root).write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def _load_ownership(repo_root: Path) -> dict[str, Any]:
@@ -337,9 +339,13 @@ def _resolve_repo_relative(repo_root: Path, value: str, field: str) -> Path:
     try:
         candidate.relative_to(root)
     except ValueError as exc:
-        raise click.ClickException(f"{field} must remain inside the repository.") from exc
+        raise click.ClickException(
+            f"{field} must remain inside the repository."
+        ) from exc
     if candidate == root or candidate.name in {".git", ".deepdoc", "chatbot_backend"}:
-        raise click.ClickException(f"{field} cannot target {candidate.name or 'the repository root'}.")
+        raise click.ClickException(
+            f"{field} cannot target {candidate.name or 'the repository root'}."
+        )
     return candidate
 
 
@@ -364,7 +370,9 @@ def _is_legacy_deepdoc_markdown(path: Path) -> bool:
 def _legacy_owned_output_paths(repo_root: Path, output_root: Path) -> set[Path]:
     """Read legacy ledger doc_path entries without trusting paths outside output."""
     try:
-        ledger = json.loads((repo_root / ".deepdoc" / "ledger.json").read_text(encoding="utf-8"))
+        ledger = json.loads(
+            (repo_root / ".deepdoc" / "ledger.json").read_text(encoding="utf-8")
+        )
     except (OSError, ValueError, TypeError):
         return set()
     owned: set[Path] = set()
@@ -474,7 +482,11 @@ def _file_hash(path: Path) -> str:
 def _save_migrated_config(repo_root: Path, cfg: dict[str, Any]) -> None:
     """Persist auto-migrated output_dir/site_dir to .deepdoc.yaml."""
     try:
-        from .config import find_config as _find, load_config as _load, save_config as _save
+        from .config import (
+            find_config as _find,
+            load_config as _load,
+            save_config as _save,
+        )
     except ImportError:
         return
     config_path = _find(repo_root)

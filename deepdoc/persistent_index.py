@@ -14,7 +14,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 
 class PersistentIndex:
@@ -111,7 +111,15 @@ class PersistentIndex:
                      line_count=excluded.line_count,
                      byte_count=excluded.byte_count,
                      content_hash=excluded.content_hash""",
-                (rel_path, language, source_kind, parse_status, line_count, byte_count, content_hash),
+                (
+                    rel_path,
+                    language,
+                    source_kind,
+                    parse_status,
+                    line_count,
+                    byte_count,
+                    content_hash,
+                ),
             )
             conn.commit()
         return self.file_id_for(rel_path)
@@ -173,7 +181,19 @@ class PersistentIndex:
         ).fetchone()
         if row is None:
             return None
-        return _row_to_dict(row, ("id", "rel_path", "language", "source_kind", "parse_status", "line_count", "byte_count", "content_hash"))
+        return _row_to_dict(
+            row,
+            (
+                "id",
+                "rel_path",
+                "language",
+                "source_kind",
+                "parse_status",
+                "line_count",
+                "byte_count",
+                "content_hash",
+            ),
+        )
 
     def query_symbols_by_file(self, rel_path: str) -> list[dict[str, Any]]:
         conn = self._ensure_read_conn()
@@ -184,7 +204,21 @@ class PersistentIndex:
                WHERE f.rel_path = ?""",
             (rel_path,),
         ).fetchall()
-        return [_row_to_dict(r, ("name", "kind", "start_line", "end_line", "signature", "is_exported", "decorators")) for r in rows]
+        return [
+            _row_to_dict(
+                r,
+                (
+                    "name",
+                    "kind",
+                    "start_line",
+                    "end_line",
+                    "signature",
+                    "is_exported",
+                    "decorators",
+                ),
+            )
+            for r in rows
+        ]
 
     def query_imports_by_file(self, rel_path: str) -> list[str]:
         conn = self._ensure_read_conn()
@@ -201,14 +235,43 @@ class PersistentIndex:
             "FROM files WHERE language = ?",
             (language,),
         ).fetchall()
-        return [_row_to_dict(r, ("id", "rel_path", "source_kind", "parse_status", "line_count", "byte_count", "content_hash")) for r in rows]
+        return [
+            _row_to_dict(
+                r,
+                (
+                    "id",
+                    "rel_path",
+                    "source_kind",
+                    "parse_status",
+                    "line_count",
+                    "byte_count",
+                    "content_hash",
+                ),
+            )
+            for r in rows
+        ]
 
     def query_all_files(self) -> list[dict[str, Any]]:
         conn = self._ensure_read_conn()
         rows = conn.execute(
             "SELECT id, rel_path, language, source_kind, parse_status, line_count, byte_count, content_hash FROM files"
         ).fetchall()
-        return [_row_to_dict(r, ("id", "rel_path", "language", "source_kind", "parse_status", "line_count", "byte_count", "content_hash")) for r in rows]
+        return [
+            _row_to_dict(
+                r,
+                (
+                    "id",
+                    "rel_path",
+                    "language",
+                    "source_kind",
+                    "parse_status",
+                    "line_count",
+                    "byte_count",
+                    "content_hash",
+                ),
+            )
+            for r in rows
+        ]
 
     def file_count(self) -> int:
         conn = self._ensure_read_conn()

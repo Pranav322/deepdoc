@@ -12,7 +12,44 @@ from ..language_support import language_name_for_extension
 from ..source_metadata import KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS
 from ..telemetry import RunTelemetry
 from ..docs_system import classify_doc_role, DocRole
-from .common import *
+from .common import (
+    APIEndpoint,
+    ASSIGN_PROMPT,
+    ASSIGN_SYSTEM,
+    Any,
+    BarColumn,
+    CLASSIFY_PROMPT,
+    CLASSIFY_SYSTEM,
+    CONFIG_FILE_PATTERNS,
+    DocBucket,
+    DocPlan,
+    ENTRY_POINT_NAMES,
+    FRAMEWORK_INDICATORS,
+    LLMClient,
+    PROPOSE_PROMPT,
+    PROPOSE_SYSTEM,
+    Panel,
+    ParsedFile,
+    Path,
+    Progress,
+    RepoScan,
+    SpinnerColumn,
+    TaskProgressColumn,
+    TextColumn,
+    build_call_graph,
+    classify_source_kind,
+    defaultdict,
+    detect_endpoints,
+    discover_debug_signals,
+    endpoint_publication_decision,
+    fnmatch,
+    json,
+    os,
+    parse_file,
+    resolve_repo_endpoints,
+    supported_extensions,
+    time,
+)
 from .common import console
 
 
@@ -29,7 +66,9 @@ def _record_scan_timing(
     return elapsed
 
 
-def _build_repo_model_if_wanted(scan: RepoScan, repo_root: str, cfg: dict[str, Any]) -> None:
+def _build_repo_model_if_wanted(
+    scan: RepoScan, repo_root: str, cfg: dict[str, Any]
+) -> None:
     """Construct a RepositoryModel from the completed scan and attach it to the scan.
 
     Controlled by ``scan.build_repo_model`` config key (default: True).
@@ -65,7 +104,9 @@ def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) ->
                 content_hash = content_store.put(content)
 
                 rel_path_str = str(rel_path)
-                source_kind = getattr(scan, "source_kind_by_file", {}).get(rel_path_str, "product")
+                source_kind = getattr(scan, "source_kind_by_file", {}).get(
+                    rel_path_str, "product"
+                )
                 parsed = getattr(scan, "parsed_files", {}).get(rel_path_str)
                 line_count = getattr(scan, "file_line_counts", {}).get(rel_path_str, 0)
 
@@ -97,7 +138,9 @@ def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) ->
         pass
 
 
-def plan_docs(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Path = Path(".")) -> DocPlan:
+def plan_docs(
+    scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Path = Path(".")
+) -> DocPlan:
     """Run the multi-step planner.
 
     Phase 2 scans (giant-file clustering, endpoint bundles, integration discovery)
@@ -239,9 +282,7 @@ def plan_docs(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Pa
 _MAX_RETRY_SPLITS = 16
 
 
-def _allocate_page_budgets(
-    units: list[PlanningUnit], total_pages: int
-) -> list[int]:
+def _allocate_page_budgets(units: list[PlanningUnit], total_pages: int) -> list[int]:
     """Allocate a finite repository page budget across units deterministically.
 
     Every independently planned unit needs at least one page. Unlimited
@@ -331,7 +372,12 @@ def _plan_unit_with_retry(
                 f"step '{exc.step}' and cannot be split further — marking coarse.[/yellow]"
             )
             coarse_unit = dataclasses.replace(unit, coarse=True)
-            return [(coarse_unit, _coarse_unit_plan(coarse_unit, make_sub_scan(scan, coarse_unit)))]
+            return [
+                (
+                    coarse_unit,
+                    _coarse_unit_plan(coarse_unit, make_sub_scan(scan, coarse_unit)),
+                )
+            ]
 
         console.print(
             f"[yellow]Unit '{unit.slug}' overflowed at step '{exc.step}' — splitting and retrying.[/yellow]"
@@ -462,8 +508,7 @@ def _plan_local(
 
     topology_clusters_str = _format_topology_clusters(scan)
     has_topology = bool(
-        getattr(scan, "topology_map", None)
-        and scan.topology_map.clusters
+        getattr(scan, "topology_map", None) and scan.topology_map.clusters
     )
 
     # Slice B: compact, bounded cross-unit relationship context — remote
@@ -758,6 +803,7 @@ def _plan_local(
 
     step_start = time.perf_counter()
     if unresolved_files:
+
         def _render_assign(sections: dict[str, str]) -> str:
             return ASSIGN_PROMPT.format(
                 proposed_buckets=sections["proposed_buckets"],
@@ -989,11 +1035,15 @@ def _scan_one_source_file(
     started = time.perf_counter()
     # Java controller annotations share names with NestJS. Use Java's
     # import-resolved endpoint evidence below for framework identification.
-    matched_frameworks = [] if language == "java" else [
-        framework
-        for framework, indicators in FRAMEWORK_INDICATORS.items()
-        if any(indicator in content for indicator in indicators)
-    ]
+    matched_frameworks = (
+        []
+        if language == "java"
+        else [
+            framework
+            for framework, indicators in FRAMEWORK_INDICATORS.items()
+            if any(indicator in content for indicator in indicators)
+        ]
+    )
     if language == "go":
         matched_frameworks.append("go")
     if fpath.suffix.lower() == ".vue":
@@ -1106,6 +1156,7 @@ def scan_repo(
     scan_timings: dict[str, float] = {}
     step_start = time.perf_counter()
     from ..scale_utils import TimeoutGuard
+
     timeout_guard = TimeoutGuard(timeout_seconds) if timeout_seconds > 0 else None
     scan_partial = False
     service_boundaries = _detect_service_boundaries(repo_root, cfg)
@@ -1247,7 +1298,9 @@ def scan_repo(
                         built_outputs.append(rel)
                     elif final_role in {DocRole.AUTHORED, DocRole.DOCS_CONFIG}:
                         if fname.lower().endswith(".ipynb"):
-                            summary, context = _summarize_notebook_context(rel, doc_content)
+                            summary, context = _summarize_notebook_context(
+                                rel, doc_content
+                            )
                         else:
                             summary, context = _summarize_doc_context(rel, doc_content)
                         if summary:
@@ -1285,7 +1338,11 @@ def scan_repo(
                     file_line_counts[rel] = content.count("\n") + 1
                     content_hash = file_hash(content)
                     file_content_hashes[rel] = content_hash
-                    lang_name = KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(ext, ext.lstrip(".")) if ext else "unknown"
+                    lang_name = (
+                        KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(ext, ext.lstrip("."))
+                        if ext
+                        else "unknown"
+                    )
                     file_summaries[rel] = (
                         f"Unsupported file ({lang_name}) — inventory only\n"
                         f"Lines: {file_line_counts[rel]}\n"
@@ -1293,7 +1350,9 @@ def scan_repo(
                     )
                     if telemetry is not None:
                         telemetry.counter("scan.unsupported_files_read")
-                        telemetry.counter("scan.unsupported_bytes_read", len(content.encode("utf-8")))
+                        telemetry.counter(
+                            "scan.unsupported_bytes_read", len(content.encode("utf-8"))
+                        )
                 except Exception:
                     pass
                 progress.advance(task)
@@ -1319,7 +1378,10 @@ def scan_repo(
 
             # Detect entry points
             if fname.lower() in ENTRY_POINT_NAMES or Path(fname).stem.lower() in {
-                "main", "app", "server", "index"
+                "main",
+                "app",
+                "server",
+                "index",
             }:
                 entry_points.append(rel)
 
@@ -1340,14 +1402,10 @@ def scan_repo(
 
             source_results = _parallel_results()
         else:
-            source_results = (
-                _scan_one_source_file(*item) for item in source_work
-            )
+            source_results = (_scan_one_source_file(*item) for item in source_work)
 
         for result in source_results:
-            progress.update(
-                task, description=f"[dim]Scanning {result.rel_path}[/dim]"
-            )
+            progress.update(task, description=f"[dim]Scanning {result.rel_path}[/dim]")
             for phase_name, duration in result.timings.items():
                 scan_timings[phase_name] = scan_timings.get(phase_name, 0.0) + duration
                 if telemetry is not None:
@@ -1508,7 +1566,9 @@ def scan_repo(
     return repo_scan
 
 
-def _detect_service_boundaries(repo_root: Path, cfg: dict[str, Any]) -> list[dict[str, Any]]:
+def _detect_service_boundaries(
+    repo_root: Path, cfg: dict[str, Any]
+) -> list[dict[str, Any]]:
     """Detect or load monorepo service roots for service-aware planning."""
     configured = cfg.get("services") or []
     boundaries: list[dict[str, Any]] = []
@@ -1516,7 +1576,9 @@ def _detect_service_boundaries(repo_root: Path, cfg: dict[str, Any]) -> list[dic
         if isinstance(item, str):
             root = item.strip().strip("/")
             if root:
-                boundaries.append({"name": Path(root).name, "root": root, "source": "config"})
+                boundaries.append(
+                    {"name": Path(root).name, "root": root, "source": "config"}
+                )
         elif isinstance(item, dict):
             root = str(item.get("root") or item.get("path") or "").strip().strip("/")
             if root:
@@ -1546,9 +1608,7 @@ def _detect_service_boundaries(repo_root: Path, cfg: dict[str, Any]) -> list[dic
         for child in sorted(p for p in parent.iterdir() if p.is_dir()):
             if any((child / marker).exists() for marker in marker_names):
                 root = child.relative_to(repo_root).as_posix()
-                candidates.append(
-                    {"name": child.name, "root": root, "source": "auto"}
-                )
+                candidates.append({"name": child.name, "root": root, "source": "auto"})
             else:
                 # depth-2: e.g. apps/web/packages/ui
                 for grandchild in sorted(p for p in child.iterdir() if p.is_dir()):
@@ -1568,7 +1628,9 @@ def _service_for_path(rel_path: str, boundaries: list[dict[str, Any]]) -> str:
     return ""
 
 
-def run_phase2_scans(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Path = Path(".")) -> RepoScan:
+def run_phase2_scans(
+    scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Path = Path(".")
+) -> RepoScan:
     """Enrich the basic scan with Phase 2 capabilities.
 
     Runs giant-file clustering, endpoint bundle building, integration discovery,
@@ -1699,7 +1761,9 @@ def run_phase2_scans(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_r
         "artifacts",
         step_start,
     )
-    console.print("  [bold]Discovering runtime surfaces (tasks/schedulers/realtime)...[/bold]")
+    console.print(
+        "  [bold]Discovering runtime surfaces (tasks/schedulers/realtime)...[/bold]"
+    )
     step_start = time.perf_counter()
     scan.runtime_scan = discover_runtime_surfaces(
         scan.parsed_files,
@@ -1778,6 +1842,7 @@ def run_phase2_scans(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_r
 
     # 2.5b Topology analysis (derives nav structure from call graph)
     from .topology import build_topology_map
+
     console.print("  [bold]Analysing call graph topology...[/bold]")
     step_start = time.perf_counter()
     scan.topology_map = build_topology_map(scan)
@@ -1795,7 +1860,9 @@ def run_phase2_scans(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_r
             f"{len(tmap.foundational_files)} foundational file(s)"
         )
     else:
-        console.print("  [dim]No call graph topology detected — falling back to heuristic nav[/dim]")
+        console.print(
+            "  [dim]No call graph topology detected — falling back to heuristic nav[/dim]"
+        )
 
     # 2.6 Debug signal discovery
     console.print("  [bold]Discovering debug signals...[/bold]")
@@ -1829,7 +1896,9 @@ def run_phase2_scans(scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_r
             scan.source_kind_by_file,
             getattr(scan, "doc_role_by_file", {}),
             scan.config_files,
-            ci_artifacts=getattr(scan.artifact_scan, "ci_artifacts", []) if scan.artifact_scan else None,
+            ci_artifacts=getattr(scan.artifact_scan, "ci_artifacts", [])
+            if scan.artifact_scan
+            else None,
         )
     except Exception:
         scan.docs_system = None
@@ -1848,9 +1917,47 @@ def _matches_any(path: str, patterns: list[str]) -> bool:
     return False
 
 
-from .heuristics import _apply_page_contracts, _assign_publication_tiers, _attach_orphans_semantically, _auto_generate_endpoint_refs, _build_heuristic_assignment, _consolidate_similar_buckets, _decompose_buckets, _deduplicate_bucket_slugs, _fallback_plan, _inject_research_context_buckets, _inject_start_here_and_debug_buckets, _llm_step, _merge_partial_assignment, _merge_plan, _normalize_repo_profile, _partition_topology_assignment, _refine_bucket_ownership, _refine_proposal, _shape_plan_nav, _validate_coverage
-from .utils import _build_classification_summary, _build_named_clusters_str, _fix_slug_cluster_sections, _format_endpoints, _format_file_tree_compressed, _format_research_context, _format_summaries_compressed, _format_flow_candidates, _format_topology_clusters, _is_doc_context_candidate, _normalize_repo_rel_path, _print_classification_summary, _print_plan_summary, _print_proposal_summary, _summarize_doc_context, _summarize_notebook_context
-from .specializations import _ensure_database_runtime_and_interface_buckets, _attach_flow_hints_to_cluster_buckets
+from .heuristics import (
+    _apply_page_contracts,
+    _assign_publication_tiers,
+    _attach_orphans_semantically,
+    _auto_generate_endpoint_refs,
+    _build_heuristic_assignment,
+    _consolidate_similar_buckets,
+    _decompose_buckets,
+    _deduplicate_bucket_slugs,
+    _fallback_plan,
+    _inject_research_context_buckets,
+    _inject_start_here_and_debug_buckets,
+    _llm_step,
+    _merge_partial_assignment,
+    _merge_plan,
+    _normalize_repo_profile,
+    _partition_topology_assignment,
+    _refine_bucket_ownership,
+    _refine_proposal,
+    _shape_plan_nav,
+    _validate_coverage,
+)
+from .utils import (
+    _build_named_clusters_str,
+    _fix_slug_cluster_sections,
+    _format_endpoints,
+    _format_research_context,
+    _format_summaries_compressed,
+    _format_topology_clusters,
+    _is_doc_context_candidate,
+    _normalize_repo_rel_path,
+    _print_classification_summary,
+    _print_plan_summary,
+    _print_proposal_summary,
+    _summarize_doc_context,
+    _summarize_notebook_context,
+)
+from .specializations import (
+    _ensure_database_runtime_and_interface_buckets,
+    _attach_flow_hints_to_cluster_buckets,
+)
 from .partitioning import (
     PlanningUnit,
     UnitNeedsSplit,
@@ -1862,5 +1969,10 @@ from .partitioning import (
 )
 from .flow_candidates import build_flow_candidates
 from .merge import merge_unit_plans, missing_files, normalize_plan_disposition
-from .unit_boundaries import compute_boundary_stubs, format_boundary_stubs, local_call_edges, refine_unit_ownership
+from .unit_boundaries import (
+    compute_boundary_stubs,
+    format_boundary_stubs,
+    local_call_edges,
+    refine_unit_ownership,
+)
 from ..plan_contract import validate_plan_contract

@@ -17,7 +17,6 @@ from ..parser.base import ParsedFile
 from ..parser.go_parser import go_runtime_facts
 from ..parser.js_ts_parser import JsBoundCall, js_bound_calls
 from ..parser.php_parser import (
-    PhpClassDeclaration,
     php_class_declarations,
     php_dispatches,
     php_schedules,
@@ -67,9 +66,7 @@ def discover_runtime_surfaces(
     """
     runtime = RuntimeScan()
     kinds = source_kind_by_file or {}
-    doc_roles = _runtime_doc_roles(
-        file_contents, source_kind_by_file, doc_role_by_file
-    )
+    doc_roles = _runtime_doc_roles(file_contents, source_kind_by_file, doc_role_by_file)
     eligible = _eligible_contents(file_contents, source_kind_by_file, doc_roles)
     runtime.scan_stats = {
         "input_files": len(file_contents),
@@ -100,9 +97,7 @@ def discover_runtime_surfaces(
         celery_schedulers,
         celery_task_exports,
         celery_task_definitions,
-    ) = _discover_celery_tasks(
-        python_files, python_trees
-    )
+    ) = _discover_celery_tasks(python_files, python_trees)
     runtime.tasks.extend(celery_tasks)
     runtime.schedulers.extend(celery_schedulers)
     runtime.tasks.extend(_discover_django_runtime(python_files, python_trees))
@@ -245,25 +240,28 @@ def _python_has_unmodelled_module_mutation(tree: ast.Module) -> bool:
             ):
                 return True
         if isinstance(node, ast.Subscript) and _python_is_globals_call(node.value):
-            if isinstance(node.ctx, (ast.Store, ast.Del)) and not _python_string_literal(
-                node.slice
-            ):
+            if isinstance(
+                node.ctx, (ast.Store, ast.Del)
+            ) and not _python_string_literal(node.slice):
                 return True
     return False
 
 
 def _python_has_module_locals_mutation(tree: ast.Module) -> bool:
     """Whether module-level ``locals()`` is used as a mutable globals alias."""
+
     def visit(node: ast.AST) -> bool:
         if node is not tree and isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
         ):
             return False
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if (
-                node.func.attr in {"update", "setdefault", "pop", "__setitem__"}
-                and _python_is_locals_call(node.func.value)
-            ):
+            if node.func.attr in {
+                "update",
+                "setdefault",
+                "pop",
+                "__setitem__",
+            } and _python_is_locals_call(node.func.value):
                 return True
         if isinstance(node, ast.Subscript) and _python_is_locals_call(node.value):
             if isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -399,8 +397,8 @@ def _python_dispatch_evidence(
         file_path, tree, task_definitions_by_path, task_exports_by_path
     )
     local_shadows_by_call = _python_local_shadows_by_call(tree)
-    mutation_positions_by_root, taint_all_positions = _python_dispatch_mutation_positions(
-        tree
+    mutation_positions_by_root, taint_all_positions = (
+        _python_dispatch_mutation_positions(tree)
     )
     calls = sorted(
         (node for node in ast.walk(tree) if isinstance(node, ast.Call)),
@@ -411,19 +409,14 @@ def _python_dispatch_evidence(
         func = call.func
         if not isinstance(func, ast.Attribute):
             continue
-        if _python_call_root_is_shadowed(
-            call, func.value, local_shadows_by_call
-        ):
+        if _python_call_root_is_shadowed(call, func.value, local_shadows_by_call):
             continue
         receiver_root = _python_dotted_name(func.value).split(".", 1)[0]
         call_position = _python_node_position(call)
         root_mutations = mutation_positions_by_root.get(receiver_root, ())
         if (
-            taint_all_positions
-            and bisect_right(taint_all_positions, call_position) > 0
-        ) or (
-            root_mutations and bisect_right(root_mutations, call_position) > 0
-        ):
+            taint_all_positions and bisect_right(taint_all_positions, call_position) > 0
+        ) or (root_mutations and bisect_right(root_mutations, call_position) > 0):
             continue
         if func.attr in {"delay", "apply_async"}:
             target = _python_bound_task_target(
@@ -473,7 +466,10 @@ def _python_dispatch_mutation_positions(
 
     def record_target(target: ast.expr, position: tuple[int, int]) -> None:
         if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Call):
-            if isinstance(target.value.func, ast.Name) and target.value.func.id == "globals":
+            if (
+                isinstance(target.value.func, ast.Name)
+                and target.value.func.id == "globals"
+            ):
                 name = _python_string_literal(target.slice)
                 if name:
                     record_root(name, position)
@@ -501,10 +497,7 @@ def _python_dispatch_mutation_positions(
         elif isinstance(node, ast.Call):
             record_root(_python_setattr_root(node), position)
     return (
-        {
-            name: tuple(sorted(positions))
-            for name, positions in root_positions.items()
-        },
+        {name: tuple(sorted(positions)) for name, positions in root_positions.items()},
         tuple(sorted(taint_all_positions)),
     )
 
@@ -707,17 +700,24 @@ def _python_module_write_events(node: ast.AST) -> list[tuple[str, tuple[int, int
         if isinstance(current, ast.Import):
             for alias in current.names:
                 writes.append(
-                    (alias.asname or alias.name.split(".", 1)[0], _python_node_position(current))
+                    (
+                        alias.asname or alias.name.split(".", 1)[0],
+                        _python_node_position(current),
+                    )
                 )
             return
         if isinstance(current, ast.ImportFrom):
             for alias in current.names:
                 if alias.name != "*":
-                    writes.append((alias.asname or alias.name, _python_node_position(current)))
+                    writes.append(
+                        (alias.asname or alias.name, _python_node_position(current))
+                    )
             return
         if isinstance(current, ast.AnnAssign) and current.value is None:
             return
-        if isinstance(current, ast.Name) and isinstance(current.ctx, (ast.Store, ast.Del)):
+        if isinstance(current, ast.Name) and isinstance(
+            current.ctx, (ast.Store, ast.Del)
+        ):
             writes.append((current.id, _python_node_position(current)))
         for child in ast.iter_child_nodes(current):
             visit(child)
@@ -835,9 +835,11 @@ def _python_local_shadows_by_call(tree: ast.Module) -> dict[int, frozenset[str]]
             class_scope = _python_scope_bound_names(node)
             for statement in node.body:
                 # Class attributes are not lexical variables inside methods.
-                method_scopes = scopes if isinstance(
-                    statement, (ast.FunctionDef, ast.AsyncFunctionDef)
-                ) else (*scopes, class_scope)
+                method_scopes = (
+                    scopes
+                    if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    else (*scopes, class_scope)
+                )
                 visit(statement, method_scopes)
             return
         for child in ast.iter_child_nodes(node):
@@ -1057,9 +1059,7 @@ def _link_runtime_evidence(
                 if normalized:
                     _add_exact_candidate(php_tasks_by_identity, normalized, task)
         else:
-            _add_exact_candidate(
-                tasks_by_alias, f"{task.file_path}::{task.name}", task
-            )
+            _add_exact_candidate(tasks_by_alias, f"{task.file_path}::{task.name}", task)
             for alias in _target_aliases(task.name):
                 _add_exact_candidate(tasks_by_alias, alias, task)
         for trigger in task.triggers:
@@ -1091,9 +1091,7 @@ def _link_runtime_evidence(
                     schedulers_by_terminal_target, aliases[-1], scheduler
                 )
 
-    producer_sets = {
-        id(task): set(task.producer_files) for task in runtime.tasks
-    }
+    producer_sets = {id(task): set(task.producer_files) for task in runtime.tasks}
     producer_orders = {
         id(task): list(dict.fromkeys(task.producer_files)) for task in runtime.tasks
     }
@@ -1214,7 +1212,9 @@ def _link_runtime_evidence(
         task.producer_files = producer_orders.get(id(task), [])
         task.linked_endpoints = sorted(linked_endpoint_sets.get(id(task), set()))
     for scheduler in runtime.schedulers:
-        scheduler.linked_endpoints = sorted(linked_endpoint_sets.get(id(scheduler), set()))
+        scheduler.linked_endpoints = sorted(
+            linked_endpoint_sets.get(id(scheduler), set())
+        )
 
     runtime.scan_stats.update(
         {
@@ -1319,9 +1319,7 @@ def _resolve_exact_candidate(index: dict[Any, Any], aliases: tuple[Any, ...]) ->
     return fallback
 
 
-def _resolve_php_task_candidate(
-    index: dict[str, Any], aliases: tuple[str, ...]
-) -> Any:
+def _resolve_php_task_candidate(index: dict[str, Any], aliases: tuple[str, ...]) -> Any:
     """Resolve PHP direct evidence only by its parser-proven canonical FQCN."""
     if not aliases:
         return None
@@ -1656,11 +1654,7 @@ def _python_is_celery_app_factory(
     if dotted in constructor_names:
         return True
     parts = dotted.split(".") if dotted else []
-    return (
-        len(parts) == 2
-        and parts[0] in celery_module_names
-        and parts[1] == "Celery"
-    )
+    return len(parts) == 2 and parts[0] in celery_module_names and parts[1] == "Celery"
 
 
 def _python_celery_decorator(
@@ -1702,7 +1696,11 @@ def _python_celery_decorator_metadata(decorator: ast.expr) -> tuple[str, str]:
 
 
 def _python_string_literal(node: ast.AST | None) -> str:
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+    return (
+        node.value
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        else ""
+    )
 
 
 def _python_is_beat_schedule_assignment(
@@ -1735,7 +1733,9 @@ def _python_beat_entries(value: ast.expr | None, content: str) -> list[tuple[str
         }
         target = _python_string_literal(fields.get("task"))
         schedule_node = fields.get("schedule")
-        schedule = ast.get_source_segment(content, schedule_node) if schedule_node else ""
+        schedule = (
+            ast.get_source_segment(content, schedule_node) if schedule_node else ""
+        )
         if target and schedule:
             entries.append((target, schedule.strip()[:120]))
     return entries
@@ -1757,9 +1757,7 @@ def _discover_schedulers(
             (node for node in ast.walk(tree) if isinstance(node, ast.Call)),
             key=_python_node_position,
         ):
-            if _python_call_root_is_shadowed(
-                call, call.func, local_shadows_by_call
-            ):
+            if _python_call_root_is_shadowed(call, call.func, local_shadows_by_call):
                 continue
             dotted = _python_dotted_name(call.func)
             binding = bindings.get(dotted)
@@ -1767,10 +1765,7 @@ def _discover_schedulers(
             if binding is None or binding > call_position:
                 continue
             root = dotted.split(".", 1)[0]
-            if any(
-                binding < write <= call_position
-                for write in revokes.get(root, ())
-            ):
+            if any(binding < write <= call_position for write in revokes.get(root, ())):
                 continue
             count += 1
             source = ast.get_source_segment(file_contents[file_path], call) or ""
@@ -1825,21 +1820,8 @@ def _python_crontab_bindings(
         for name, write_position in _python_module_write_events(node):
             revoke_positions.setdefault(name, []).append(write_position)
     return bindings, {
-        name: tuple(sorted(positions))
-        for name, positions in revoke_positions.items()
+        name: tuple(sorted(positions)) for name, positions in revoke_positions.items()
     }
-
-
-def _python_assignment_names_if_any(node: ast.AST) -> set[str]:
-    if isinstance(node, ast.Delete):
-        return _python_delete_names(node)
-    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-        if isinstance(node, ast.AnnAssign) and node.value is None:
-            return set()
-        return _python_assignment_names(node)
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return {node.name}
-    return set()
 
 
 def _discover_django_runtime(
@@ -1926,8 +1908,7 @@ def _discover_django_file_runtime(
             if any(
                 _python_dotted_name(base) in base_command_names
                 or (
-                    _python_dotted_name(base).rsplit(".", 1)[0]
-                    in base_command_modules
+                    _python_dotted_name(base).rsplit(".", 1)[0] in base_command_modules
                     and _python_dotted_name(base).endswith(".BaseCommand")
                 )
                 for base in node.bases
@@ -1965,8 +1946,7 @@ def _discover_django_file_runtime(
             setattr_roots = {
                 root
                 for call in ast.walk(node.value)
-                if isinstance(call, ast.Call)
-                and (root := _python_setattr_root(call))
+                if isinstance(call, ast.Call) and (root := _python_setattr_root(call))
             }
             if setattr_roots:
                 revoke(setattr_roots)
@@ -1985,9 +1965,7 @@ def _discover_django_file_runtime(
                     )
                 )
             continue
-        rebound_names = {
-            name for name, _ in _python_module_write_events(node)
-        }
+        rebound_names = {name for name, _ in _python_module_write_events(node)}
         for name in rebound_names:
             commands_by_name.pop(name, None)
         revoke(rebound_names)
@@ -2022,7 +2000,9 @@ def _python_signal_connect(
     signal = _python_django_signal_name(
         call.func.value, signal_names, signal_module_names
     )
-    handler = call.args[0].id if call.args and isinstance(call.args[0], ast.Name) else ""
+    handler = (
+        call.args[0].id if call.args and isinstance(call.args[0], ast.Name) else ""
+    )
     return signal, handler
 
 
@@ -2064,15 +2044,16 @@ def _discover_laravel_runtime(
         for dispatch in php_dispatches(content)
     ]
     event_dispatch_targets = {
-        dispatch.target.lower() for dispatch in dispatches if dispatch.relation == "event"
+        dispatch.target.lower()
+        for dispatch in dispatches
+        if dispatch.relation == "event"
     }
     event_dispatch_targets.update(
         dispatch.target.lower()
         for dispatch in dispatches
         if dispatch.relation == "dispatch"
-        and (
-            declaration := declarations_by_target.get(dispatch.target.lower())
-        ) is not None
+        and (declaration := declarations_by_target.get(dispatch.target.lower()))
+        is not None
         and declaration.uses_dispatchable
         and not any(
             interface.strip().lstrip("\\").lower() == _LARAVEL_SHOULD_QUEUE.lower()
@@ -2087,8 +2068,7 @@ def _discover_laravel_runtime(
             if declaration_path == file_path
         ):
             is_queued = any(
-                interface.strip().lstrip("\\").lower()
-                == _LARAVEL_SHOULD_QUEUE.lower()
+                interface.strip().lstrip("\\").lower() == _LARAVEL_SHOULD_QUEUE.lower()
                 for interface in declaration.interfaces
             )
             is_listener = (
@@ -2248,9 +2228,7 @@ def _js_bound_runtime_calls(
         path = Path(file_path)
         if source_lang == "tsx":
             path = path.with_suffix(".tsx")
-        calls = js_bound_calls(
-            path, source, language, JS_BOUND_RUNTIME_MODULES
-        )
+        calls = js_bound_calls(path, source, language, JS_BOUND_RUNTIME_MODULES)
         if calls is None:
             # A Vue SFC compiles its executable script blocks as one component;
             # an invalid companion block means no block can be runtime proof.
@@ -2321,7 +2299,9 @@ def _discover_js_runtime(
             if call.module in JS_SQS_MODULES and call.symbol in {"Consumer", "create"}:
                 # `new Consumer(...)` constructs the poller; `Consumer.create`
                 # is the factory. Neither says which queue statically.
-                if (call.is_new and not call.receiver and call.symbol == "Consumer") or (
+                if (
+                    call.is_new and not call.receiver and call.symbol == "Consumer"
+                ) or (
                     not call.is_new
                     and call.symbol == "create"
                     and call.receiver == "Consumer"
@@ -2416,7 +2396,9 @@ def _discover_js_runtime(
                             file_path=file_path,
                             scheduler_type="node_cron",
                             cron=cron,
-                            invoked_targets=[target] if kind == "name" and target else [],
+                            invoked_targets=[target]
+                            if kind == "name" and target
+                            else [],
                         )
                     )
             elif call.symbol == "on":
@@ -2464,12 +2446,8 @@ def _discover_nestjs_runtime(file_contents: dict[str, str]) -> list[RuntimeTask]
     timeout_pattern = re.compile(
         r"""@Timeout\s*\(\s*(\d+)\s*\)\s*\n\s*(?:async\s+)?(\w+)\s*\(""",
     )
-    bull_inject_pattern = re.compile(
-        r"""@InjectQueue\s*\(\s*['"]([^'"]+)['"]?\s*\)"""
-    )
-    bull_processor_pattern = re.compile(
-        r"""@Processor\s*\(\s*['"]([^'"]+)['"]?\s*\)"""
-    )
+    bull_inject_pattern = re.compile(r"""@InjectQueue\s*\(\s*['"]([^'"]+)['"]?\s*\)""")
+    bull_processor_pattern = re.compile(r"""@Processor\s*\(\s*['"]([^'"]+)['"]?\s*\)""")
     bull_process_pattern = re.compile(
         r"""@Process\s*\(\s*(?:['"]([^'"]+)['"]?\s*)?\)\s*\n\s*(?:async\s+)?(\w+)\s*\(""",
     )
@@ -2595,9 +2573,7 @@ def _discover_go_runtime(
     return _dedupe_runtime_tasks(tasks), _dedupe_schedulers(schedulers)
 
 
-_CHANNELS_CONSUMER_TYPES = frozenset(
-    {"AsyncWebsocketConsumer", "WebsocketConsumer"}
-)
+_CHANNELS_CONSUMER_TYPES = frozenset({"AsyncWebsocketConsumer", "WebsocketConsumer"})
 _CHANNELS_WEBSOCKET_MODULE = "channels.generic.websocket"
 _DJANGO_ROUTE_MODULES = frozenset({"django.urls", "django.conf.urls"})
 
@@ -2611,7 +2587,11 @@ def _python_boto3_bindings(tree: ast.Module) -> tuple[set[str], set[str]]:
             for alias in node.names:
                 if alias.name == "boto3":
                     modules.add(alias.asname or "boto3")
-        elif isinstance(node, ast.ImportFrom) and node.module == "boto3" and not node.level:
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "boto3"
+            and not node.level
+        ):
             for alias in node.names:
                 if alias.name in {"client", "resource"}:
                     factories.add(alias.asname or alias.name)
@@ -2676,7 +2656,9 @@ def _discover_python_sqs_consumers(
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 args = node.args
                 for arg in (
-                    *args.posonlyargs, *args.args, *args.kwonlyargs,
+                    *args.posonlyargs,
+                    *args.args,
+                    *args.kwonlyargs,
                     *([args.vararg] if args.vararg else []),
                     *([args.kwarg] if args.kwarg else []),
                 ):
@@ -2687,9 +2669,8 @@ def _discover_python_sqs_consumers(
                         name = _python_dotted_name(leaf)
                         if not name:
                             continue
-                        is_sqs = (
-                            target is leaf
-                            and _python_is_sqs_factory_call(value, modules, factories)
+                        is_sqs = target is leaf and _python_is_sqs_factory_call(
+                            value, modules, factories
                         )
                         verdict[name] = verdict.get(name, True) and is_sqs
         sqs_clients = {name for name, ok in verdict.items() if ok}
@@ -2793,7 +2774,10 @@ def _discover_python_realtime_consumers(
                         "re_path",
                     }:
                         record(route_name_events, local, position, True)
-                    elif module == "channels.auth" and alias.name == "AuthMiddlewareStack":
+                    elif (
+                        module == "channels.auth"
+                        and alias.name == "AuthMiddlewareStack"
+                    ):
                         record(auth_name_events, local, position, True)
                     else:
                         imported_path = _python_import_module_file(
@@ -2844,7 +2828,9 @@ def _discover_python_realtime_consumers(
         def imported_consumer_at(
             name: str, position: tuple[int, int]
         ) -> tuple[str, str] | None:
-            for event_position, target in reversed(consumer_import_events.get(name, ())):
+            for event_position, target in reversed(
+                consumer_import_events.get(name, ())
+            ):
                 if event_position <= position:
                     return target
             return None
@@ -2852,9 +2838,7 @@ def _discover_python_realtime_consumers(
         local_shadows_by_call = _python_local_shadows_by_call(tree)
         routes_by_consumer = {name: set() for name in class_nodes}
         auth_used = any(
-            not _python_call_root_is_shadowed(
-                call, call.func, local_shadows_by_call
-            )
+            not _python_call_root_is_shadowed(call, call.func, local_shadows_by_call)
             and _python_channels_auth_call(
                 call,
                 names_at(auth_name_events, _python_node_position(call)),
@@ -2866,9 +2850,7 @@ def _discover_python_realtime_consumers(
         for call in ast.walk(tree):
             if (
                 not isinstance(call, ast.Call)
-                or _python_call_root_is_shadowed(
-                    call, call.func, local_shadows_by_call
-                )
+                or _python_call_root_is_shadowed(call, call.func, local_shadows_by_call)
                 or not _python_channels_route_call(
                     call,
                     names_at(route_name_events, _python_node_position(call)),

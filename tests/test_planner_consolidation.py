@@ -6,7 +6,10 @@ from pathlib import Path
 
 from deepdoc.parser.base import ParsedFile, Symbol
 from deepdoc.planner import DocBucket, DocPlan, RepoScan
-from deepdoc.planner.bucket_refinement import _consolidate_similar_buckets, _should_decompose
+from deepdoc.planner.bucket_refinement import (
+    _consolidate_similar_buckets,
+    _should_decompose,
+)
 
 
 def _make_scan(
@@ -79,7 +82,15 @@ def test_should_decompose_below_new_threshold():
                 path=Path(f"file{i}.py"),
                 language="python",
                 imports=[],
-                symbols=[Symbol(name=f"func{i}", kind="function", signature=f"def func{i}()", start_line=1, end_line=10)],
+                symbols=[
+                    Symbol(
+                        name=f"func{i}",
+                        kind="function",
+                        signature=f"def func{i}()",
+                        start_line=1,
+                        end_line=10,
+                    )
+                ],
             )
             for i in range(6)
         },
@@ -110,7 +121,13 @@ def test_should_decompose_at_new_threshold():
 def test_should_decompose_symbol_threshold_raised():
     """Symbol-based decompose requires 40+ symbols AND 5+ files now."""
     symbols = [
-        Symbol(name=f"func{i}", kind="function", signature=f"def func{i}()", start_line=i * 10, end_line=i * 10 + 9)
+        Symbol(
+            name=f"func{i}",
+            kind="function",
+            signature=f"def func{i}()",
+            start_line=i * 10,
+            end_line=i * 10 + 9,
+        )
         for i in range(30)  # 30 symbols — above old threshold of 25 but below new 40
     ]
     scan = _make_scan(
@@ -289,7 +306,9 @@ def test_consolidate_skips_introduction_pages():
                 owned_files=["design.py"],
             ),
         ],
-        nav_structure={"Architecture": ["architecture-overview", "architecture-details"]},
+        nav_structure={
+            "Architecture": ["architecture-overview", "architecture-details"]
+        },
         skipped_files=[],
     )
     cfg = {"consolidation_similarity_threshold": 0.3}  # Very low threshold
@@ -391,7 +410,11 @@ def test_consolidate_nav_structure_cleaned():
             ),
         ],
         nav_structure={
-            "Integrations": ["vinculum-overview", "vinculum-status", "juspay-integration"]
+            "Integrations": [
+                "vinculum-overview",
+                "vinculum-status",
+                "juspay-integration",
+            ]
         },
         skipped_files=[],
     )
@@ -507,19 +530,49 @@ def test_consolidate_respects_threshold_config():
 
     # Low threshold — should merge
     plan_low = DocPlan(
-        buckets=[DocBucket(**{k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v for k, v in b.__dict__.items() if not k.startswith("_")}) for b in buckets],
+        buckets=[
+            DocBucket(
+                **{
+                    k: list(v)
+                    if isinstance(v, list)
+                    else dict(v)
+                    if isinstance(v, dict)
+                    else v
+                    for k, v in b.__dict__.items()
+                    if not k.startswith("_")
+                }
+            )
+            for b in buckets
+        ],
         nav_structure={"Integrations": ["vinculum-overview", "vinculum-workflow"]},
         skipped_files=[],
     )
-    result_low = _consolidate_similar_buckets(plan_low, {"consolidation_similarity_threshold": 0.30})
+    result_low = _consolidate_similar_buckets(
+        plan_low, {"consolidation_similarity_threshold": 0.30}
+    )
 
     # Very high threshold — should NOT merge
     plan_high = DocPlan(
-        buckets=[DocBucket(**{k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v for k, v in b.__dict__.items() if not k.startswith("_")}) for b in buckets],
+        buckets=[
+            DocBucket(
+                **{
+                    k: list(v)
+                    if isinstance(v, list)
+                    else dict(v)
+                    if isinstance(v, dict)
+                    else v
+                    for k, v in b.__dict__.items()
+                    if not k.startswith("_")
+                }
+            )
+            for b in buckets
+        ],
         nav_structure={"Integrations": ["vinculum-overview", "vinculum-workflow"]},
         skipped_files=[],
     )
-    result_high = _consolidate_similar_buckets(plan_high, {"consolidation_similarity_threshold": 0.95})
+    result_high = _consolidate_similar_buckets(
+        plan_high, {"consolidation_similarity_threshold": 0.95}
+    )
 
     assert len(result_low.buckets) == 1
     assert len(result_high.buckets) == 2
@@ -552,3 +605,116 @@ def test_consolidate_no_merges_returns_plan_unchanged():
 
     assert len(result.buckets) == 2
     assert result.nav_structure == {"Core": ["orders"], "Integrations": ["payments"]}
+
+
+def test_engine_consolidates_chained_merges_into_surviving_parent():
+    from deepdoc.planner import engine
+
+    # The middle bucket absorbs the smallest before being absorbed itself.
+    middle = _make_bucket("middle", "Warehouse sync", owned_files=["b.py", "shared.py"])
+    small = _make_bucket("small", "Warehouse sync", owned_files=["a.py"])
+    parent = _make_bucket(
+        "parent", "Warehouse sync", owned_files=["c.py", "shared.py", "d.py"]
+    )
+    plan = DocPlan(
+        buckets=[middle, small, parent],
+        nav_structure={
+            "Integrations": [{"parent_slug": "parent", "children": ["middle", "small"]}]
+        },
+        skipped_files=[],
+    )
+
+    result = engine._consolidate_similar_buckets(
+        plan, {"consolidation_similarity_threshold": 0.1}
+    )
+
+    assert result.buckets == [parent]
+    assert parent.owned_files == ["c.py", "shared.py", "d.py", "a.py", "b.py"]
+    assert result.nav_structure == {"Integrations": ["parent"]}
+
+
+def test_empty_nav_sections_preserve_distinct_legacy_defaults():
+    from deepdoc.planner import heuristics, nav_shaping
+
+    for profile in ("backend_service", "falcon_backend", "hybrid"):
+        assert nav_shaping._normalize_nav_section("", profile) == "Architecture"
+        assert heuristics._default_section_for_primary(profile) == "Core Workflows"
+
+    for profile, expected in (
+        ("research_training", "Operations"),
+        ("other", "Architecture"),
+    ):
+        assert nav_shaping._normalize_nav_section("", profile) == expected
+        assert heuristics._default_section_for_primary(profile) == expected
+
+
+def test_planner_entrypoints_share_the_tested_helpers():
+    from deepdoc.planner import (
+        bucket_refinement,
+        common,
+        endpoint_refs,
+        engine,
+        heuristics,
+        nav_shaping,
+    )
+
+    helpers = (
+        common._normalize_tokens,
+        bucket_refinement._attach_orphans_semantically,
+        bucket_refinement._apply_page_contracts,
+        bucket_refinement._should_decompose,
+        bucket_refinement._consolidate_similar_buckets,
+        endpoint_refs._auto_generate_endpoint_refs,
+        endpoint_refs._stable_specialized_slug,
+        nav_shaping._merge_duplicate_setup_bucket,
+        nav_shaping._build_endpoint_reference_nav,
+        nav_shaping._append_nav_slug,
+        nav_shaping._section_top,
+    )
+    for helper in helpers:
+        assert getattr(heuristics, helper.__name__) is helper
+
+    assert (
+        engine._auto_generate_endpoint_refs
+        is endpoint_refs._auto_generate_endpoint_refs
+    )
+    assert (
+        engine._consolidate_similar_buckets
+        is bucket_refinement._consolidate_similar_buckets
+    )
+
+
+def test_decomposition_reserves_a_unique_slug_after_all_suffixes_collide():
+    from deepdoc.planner.bucket_refinement import _apply_decompose_result
+
+    parent = _make_bucket("parent", "Parent")
+    existing = {"parent", "topic", "topic-parent", "topic-parent-0", "topic-parent-0-2"}
+    nav = {"Integrations": ["parent", "topic-parent-0"]}
+
+    buckets, slugs = _apply_decompose_result(
+        parent,
+        {"sub_topics": [{"slug": "topic", "title": "Topic"}]},
+        existing,
+        nav,
+    )
+
+    assert slugs == ["topic-parent-0-3"]
+    assert buckets[0].slug == slugs[0]
+    assert nav["Integrations"] == ["topic-parent-0"]
+    assert nav["Integrations > Parent"] == slugs
+    assert slugs[0] in existing
+
+
+def test_consolidation_preserves_both_buckets_when_input_slugs_collide():
+    first = _make_bucket("topic", "Warehouse sync", owned_symbols=["first"])
+    second = _make_bucket("topic", "Warehouse sync", owned_symbols=["second"])
+    plan = DocPlan(
+        buckets=[first, second],
+        nav_structure={"Integrations": ["topic"]},
+        skipped_files=[],
+    )
+
+    _consolidate_similar_buckets(plan, {})
+
+    assert [bucket.owned_symbols for bucket in plan.buckets] == [["first"], ["second"]]
+    assert plan.nav_structure == {"Integrations": ["topic"]}

@@ -37,7 +37,6 @@ from .selectors import (
     PROMPT_STYLE_TEMPLATES,
     BUCKET_TYPE_PROMPTS,
     get_prompt_for_bucket,
-    get_prompt_for_page_type,
 )
 
 __all__ = [
@@ -74,5 +73,4 @@ __all__ = [
     "PROMPT_STYLE_TEMPLATES",
     "BUCKET_TYPE_PROMPTS",
     "get_prompt_for_bucket",
-    "get_prompt_for_page_type",
 ]

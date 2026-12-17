@@ -11,7 +11,7 @@ from ..call_graph import (
     CALL_KIND_SIGNAL,
     CallEdge,
 )
-from ..scanner.common import EndpointBundle, RuntimeScan, RuntimeTask, RuntimeScheduler
+from ..scanner.common import RuntimeScan, RuntimeTask, RuntimeScheduler
 from ..v2_models import RepoScan
 
 
@@ -88,7 +88,9 @@ def _build_endpoint_flow_candidates(
     for bundle in bundles:
         if not bundle.handler_file:
             continue
-        handler_symbols = [s for s in bundle.handler_symbols if s] if bundle.handler_symbols else []
+        handler_symbols = (
+            [s for s in bundle.handler_symbols if s] if bundle.handler_symbols else []
+        )
         entry_points = [
             EntryPoint(
                 kind="endpoint",
@@ -109,10 +111,12 @@ def _build_endpoint_flow_candidates(
             max_edges=max_edges_per_flow,
         )
 
-        involved_files, involved_symbols, external, side_effects = _collect_edge_context(
-            edges,
-            entry_files=[bundle.handler_file],
-            entry_symbols=[(bundle.handler_file, s) for s in handler_symbols],
+        involved_files, involved_symbols, external, side_effects = (
+            _collect_edge_context(
+                edges,
+                entry_files=[bundle.handler_file],
+                entry_symbols=[(bundle.handler_file, s) for s in handler_symbols],
+            )
         )
 
         external_touchpoints = sorted(set(bundle.integration_edges or []) | external)
@@ -194,7 +198,11 @@ def _build_task_flow_candidates(
             continue
 
         entry_points = _task_entry_points(scan, task)
-        entry_symbols = [(ep.handler_file, ep.handler_symbol) for ep in entry_points if ep.handler_symbol]
+        entry_symbols = [
+            (ep.handler_file, ep.handler_symbol)
+            for ep in entry_points
+            if ep.handler_symbol
+        ]
         entry_files = [ep.handler_file for ep in entry_points if ep.handler_file]
 
         edges = _collect_edges(
@@ -205,10 +213,12 @@ def _build_task_flow_candidates(
             max_edges=max_edges_per_flow,
         )
 
-        involved_files, involved_symbols, external, side_effects = _collect_edge_context(
-            edges,
-            entry_files=entry_files or [task.file_path],
-            entry_symbols=entry_symbols,
+        involved_files, involved_symbols, external, side_effects = (
+            _collect_edge_context(
+                edges,
+                entry_files=entry_files or [task.file_path],
+                entry_symbols=entry_symbols,
+            )
         )
 
         external_touchpoints = sorted(external)
@@ -260,7 +270,11 @@ def _build_scheduler_flow_candidates(
             continue
 
         entry_points = _scheduler_entry_points(scan, scheduler)
-        entry_symbols = [(ep.handler_file, ep.handler_symbol) for ep in entry_points if ep.handler_symbol]
+        entry_symbols = [
+            (ep.handler_file, ep.handler_symbol)
+            for ep in entry_points
+            if ep.handler_symbol
+        ]
         entry_files = [ep.handler_file for ep in entry_points if ep.handler_file]
 
         edges = _collect_edges(
@@ -271,10 +285,12 @@ def _build_scheduler_flow_candidates(
             max_edges=max_edges_per_flow,
         )
 
-        involved_files, involved_symbols, external, side_effects = _collect_edge_context(
-            edges,
-            entry_files=entry_files or [scheduler.file_path],
-            entry_symbols=entry_symbols,
+        involved_files, involved_symbols, external, side_effects = (
+            _collect_edge_context(
+                edges,
+                entry_files=entry_files or [scheduler.file_path],
+                entry_symbols=entry_symbols,
+            )
         )
 
         external_touchpoints = sorted(external)
@@ -366,7 +382,9 @@ def _task_entry_points(scan: RepoScan, task: RuntimeTask) -> list[EntryPoint]:
     return entry_points
 
 
-def _scheduler_entry_points(scan: RepoScan, scheduler: RuntimeScheduler) -> list[EntryPoint]:
+def _scheduler_entry_points(
+    scan: RepoScan, scheduler: RuntimeScheduler
+) -> list[EntryPoint]:
     entry_points: list[EntryPoint] = []
     if scheduler.invoked_targets:
         for target in scheduler.invoked_targets[:3]:
@@ -530,18 +548,30 @@ def _merge_candidates(candidates: list[FlowCandidate]) -> list[FlowCandidate]:
 
 
 def _should_merge(a: FlowCandidate, b: FlowCandidate) -> bool:
-    if a.evidence.get("endpoint_family") and a.evidence.get("endpoint_family") == b.evidence.get("endpoint_family"):
+    if a.evidence.get("endpoint_family") and a.evidence.get(
+        "endpoint_family"
+    ) == b.evidence.get("endpoint_family"):
         return True
     overlap = _jaccard(set(a.involved_files), set(b.involved_files))
     return overlap >= 0.6
 
 
 def _merge_into(target: FlowCandidate, incoming: FlowCandidate) -> None:
-    target.entry_points = _unique_entry_points(target.entry_points + incoming.entry_points)
-    target.call_chain_edges = _dedupe_edges(target.call_chain_edges + incoming.call_chain_edges)
-    target.involved_files = sorted(set(target.involved_files) | set(incoming.involved_files))
-    target.involved_symbols = sorted(set(target.involved_symbols) | set(incoming.involved_symbols))
-    target.external_touchpoints = sorted(set(target.external_touchpoints) | set(incoming.external_touchpoints))
+    target.entry_points = _unique_entry_points(
+        target.entry_points + incoming.entry_points
+    )
+    target.call_chain_edges = _dedupe_edges(
+        target.call_chain_edges + incoming.call_chain_edges
+    )
+    target.involved_files = sorted(
+        set(target.involved_files) | set(incoming.involved_files)
+    )
+    target.involved_symbols = sorted(
+        set(target.involved_symbols) | set(incoming.involved_symbols)
+    )
+    target.external_touchpoints = sorted(
+        set(target.external_touchpoints) | set(incoming.external_touchpoints)
+    )
     target.side_effects = sorted(set(target.side_effects) | set(incoming.side_effects))
     target.score = max(target.score, incoming.score)
     if not target.title and incoming.title:

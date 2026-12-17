@@ -1,5 +1,9 @@
-from .common import *
-from .bucket_refinement import _bucket_semantic_tokens
+from .common import (
+    Any,
+    DocBucket,
+    DocPlan,
+    defaultdict,
+)
 from .bucket_injection import _canonical_section_for_bucket
 
 _PATH_SECTION_PREFIXES = (
@@ -48,7 +52,9 @@ def _shape_plan_nav(
             title="Common Utilities & Configuration",
             slug="common-utilities-configuration",
             section=_normalize_nav_section(
-                "Operations" if primary == "research_training" else "Supporting Infrastructure",
+                "Operations"
+                if primary == "research_training"
+                else "Supporting Infrastructure",
                 primary,
             ),
             description="Shared low-level helpers and configuration utilities referenced across the repository",
@@ -70,7 +76,9 @@ def _shape_plan_nav(
     plan.buckets = _merge_duplicate_setup_bucket(plan.buckets)
 
     # Build section → min topology depth map for ordering
-    section_depth: dict[str, int] = _build_section_depth_map(plan.buckets, scan, classification)
+    section_depth: dict[str, int] = _build_section_depth_map(
+        plan.buckets, scan, classification
+    )
 
     nav: dict[str, list[str]] = defaultdict(list)
     slug_to_bucket = {bucket.slug: bucket for bucket in plan.buckets}
@@ -94,7 +102,9 @@ def _shape_plan_nav(
         # in section "Order Management"). Those should stay in their real domain
         # section. Only skip endpoint-family buckets that have no meaningful domain
         # section assigned (they were created purely as API-reference families).
-        if hints.get("is_endpoint_family") and _is_api_reference_only_section(bucket.section):
+        if hints.get("is_endpoint_family") and _is_api_reference_only_section(
+            bucket.section
+        ):
             continue
         # Overview/intro page is placed at the root level by the site builder —
         # adding it to a section too creates a duplicate entry in the sidebar.
@@ -124,12 +134,17 @@ def _shape_plan_nav(
     section_order = {section: idx for idx, section in enumerate(nav.keys())}
     ordered_sections = sorted(
         nav.keys(),
-        key=lambda section: _section_sort_key(section, primary, section_depth, section_order),
+        key=lambda section: _section_sort_key(
+            section, primary, section_depth, section_order
+        ),
     )
 
     plan.nav_structure = {
-        section: _build_nav_items(nav[section], slug_to_bucket, section_depth, section_order)
-        for section in ordered_sections if nav.get(section)
+        section: _build_nav_items(
+            nav[section], slug_to_bucket, section_depth, section_order
+        )
+        for section in ordered_sections
+        if nav.get(section)
     }
     return plan
 
@@ -194,11 +209,13 @@ def _build_nav_items(
         if children:
             seen.add(slug)
             seen.update(children)
-            items.append({
-                "parent_slug": slug,
-                "display_title": display_titles.get(slug, _slug_to_title(slug)),
-                "children": children,
-            })
+            items.append(
+                {
+                    "parent_slug": slug,
+                    "display_title": display_titles.get(slug, _slug_to_title(slug)),
+                    "children": children,
+                }
+            )
         else:
             seen.add(slug)
             items.append(slug)
@@ -354,7 +371,9 @@ def _is_api_reference_only_section(section: str) -> bool:
     a generic placeholder, or an explicit API Reference section should fall into API Reference.
     """
     value = (section or "").strip().lower()
-    return not value or value in ("architecture", "") or value.startswith("api reference")
+    return (
+        not value or value in ("architecture", "") or value.startswith("api reference")
+    )
 
 
 def _append_nav_slug(nav: dict[str, list[str]], section: str, slug: str) -> None:
@@ -385,7 +404,9 @@ def _build_section_depth_map(
     foundational clusters come last.
     """
     tmap = getattr(scan, "topology_map", None) if scan else None
-    cluster_names: dict[str, dict] = classification.get("cluster_names", {}) if classification else {}
+    cluster_names: dict[str, dict] = (
+        classification.get("cluster_names", {}) if classification else {}
+    )
 
     # Build section → cluster_id from classify output
     section_to_cluster: dict[str, str] = {}

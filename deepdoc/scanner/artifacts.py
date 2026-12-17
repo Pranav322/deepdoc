@@ -1,4 +1,25 @@
-from .common import *
+from .common import (
+    Any,
+    ArtifactScan,
+    CI_PATTERNS,
+    ConfigImpact,
+    DEPLOY_PATTERNS,
+    DebugSignal,
+    OPS_PATTERNS,
+    ParsedFile,
+    Path,
+    SETUP_PATTERNS,
+    TEST_PATTERNS,
+    _CIRCUIT_RE,
+    _EXCEPT_RE,
+    _HEALTH_PATHS,
+    _LOG_RE,
+    _MONITORING_RE,
+    _REDIS_KEY_RE,
+    _RETRY_RE,
+    re,
+)
+
 
 def discover_config_impacts(
     file_contents: dict[str, str],
@@ -145,8 +166,8 @@ def discover_artifacts(
         def _pat_matches(pat: str) -> bool:
             pat_l = pat.lower()
             return (
-                fnmatch_simple(fname, pat)          # pattern in filename
-                or pat_l in rel_parts               # pattern is an exact path segment
+                fnmatch_simple(fname, pat)  # pattern in filename
+                or pat_l in rel_parts  # pattern is an exact path segment
                 or ("/" in pat and pat_l in rel_lower)  # path-style pattern
             )
 

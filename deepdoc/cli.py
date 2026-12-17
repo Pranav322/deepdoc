@@ -24,7 +24,7 @@ from rich.table import Table
 
 from . import __version__
 from .config import CONFIG_FILE, DEFAULT_CONFIG, find_config, load_config, save_config
-from .llm import ModelCapabilityError, resolve_completion_capabilities
+from .llm import resolve_completion_capabilities
 from .output_safety import (
     assert_safe_for_generation,
     clean_owned_outputs,
@@ -234,7 +234,9 @@ def init(
         "google": ("gemini/gemini-2.0-flash", "GEMINI_API_KEY"),
         "gemini": ("gemini/gemini-2.0-flash", "GEMINI_API_KEY"),
     }
-    default_model, default_key_env = provider_defaults.get(provider, ("", "DEEPDOC_LLM_API_KEY"))
+    default_model, default_key_env = provider_defaults.get(
+        provider, ("", "DEEPDOC_LLM_API_KEY")
+    )
     resolved_model = model or default_model
 
     interactive = bool(sys.stdin.isatty())
@@ -243,7 +245,9 @@ def init(
         if value is not None:
             return int(value)
         if interactive:
-            return int(click.prompt(prompt, type=int, default=default, show_default=True))
+            return int(
+                click.prompt(prompt, type=int, default=default, show_default=True)
+            )
         return default
 
     llm_max_concurrency = _limit(
@@ -353,9 +357,7 @@ def init(
         next_steps.append("  4. Preview locally:   [bold]deepdoc serve[/bold]")
     else:
         key_env = cfg["llm"].get("api_key_env") or "DEEPDOC_LLM_API_KEY"
-        next_steps.append(
-            f"  2. Set your API key:  [bold]export {key_env}=...[/bold]"
-        )
+        next_steps.append(f"  2. Set your API key:  [bold]export {key_env}=...[/bold]")
         next_steps.append("  3. Generate docs:     [bold]deepdoc generate[/bold]")
         next_steps.append("  4. Preview locally:   [bold]deepdoc serve[/bold]")
     if with_chatbot:
@@ -706,8 +708,7 @@ def update(since, deploy, replan, strict_quality):
             )
             if blockers:
                 raise click.ClickException(
-                    "Strict quality failed:\n- "
-                    + "\n- ".join(dict.fromkeys(blockers))
+                    "Strict quality failed:\n- " + "\n- ".join(dict.fromkeys(blockers))
                 )
     else:
         console.print(
@@ -1144,7 +1145,9 @@ def performance() -> None:
 
     llm_calls = latest.get("llm_calls", []) or []
     if llm_calls:
-        prompt_tokens = sum(int(call.get("prompt_tokens", 0) or 0) for call in llm_calls)
+        prompt_tokens = sum(
+            int(call.get("prompt_tokens", 0) or 0) for call in llm_calls
+        )
         completion_tokens = sum(
             int(call.get("completion_tokens", 0) or 0) for call in llm_calls
         )
@@ -1235,6 +1238,7 @@ def serve(port):
 
         def _open_browser():
             import time
+
             time.sleep(3)
             webbrowser.open(preview_url)
 
@@ -1444,7 +1448,9 @@ def _resync_site_from_config(repo_root, output_dir, site_dir, cfg) -> None:
         )
     except Exception as exc:
         # Never block a preview because the config could not be re-applied.
-        console.print(f"[yellow]Could not re-apply .deepdoc.yaml ({exc}). Serving the existing site.[/yellow]")
+        console.print(
+            f"[yellow]Could not re-apply .deepdoc.yaml ({exc}). Serving the existing site.[/yellow]"
+        )
         return
 
     _report_site_config_changes(before, _read_site_config(site_dir))
@@ -1492,7 +1498,9 @@ def _ensure_node_modules(site_dir) -> None:
     console.print("[dim]Installing npm dependencies…[/dim]")
     result = subprocess.run(["npm", "install"], cwd=str(site_dir))
     if result.returncode != 0:
-        raise click.ClickException("npm install failed. Check your Node.js installation.")
+        raise click.ClickException(
+            "npm install failed. Check your Node.js installation."
+        )
     try:
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(want)
@@ -1718,8 +1726,7 @@ def _confirm_clean(
         | site_inspection.tracked_files
     )
     targets = [
-        str(path)
-        for path in _cleanup_targets(repo_root, include_config=include_config)
+        str(path) for path in _cleanup_targets(repo_root, include_config=include_config)
     ]
     target_text = ", ".join(targets) if targets else "DeepDoc state"
     summary = (

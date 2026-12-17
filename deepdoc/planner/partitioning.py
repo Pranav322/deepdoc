@@ -95,7 +95,9 @@ def build_planning_units(scan: RepoScan) -> list[PlanningUnit]:
         all_files = tuple(sorted(f for files in groups.values() for f in files))
         slug = _slugify(raw) if raw else CORE_SLUG
         label = raw if raw else CORE_SLUG
-        return [PlanningUnit(slug=slug, label=label, files=all_files, unclaimed=not raw)]
+        return [
+            PlanningUnit(slug=slug, label=label, files=all_files, unclaimed=not raw)
+        ]
 
     slug_counts: dict[str, int] = {}
     units: list[PlanningUnit] = []
@@ -144,7 +146,9 @@ def _filter_list(source: list[str], files: set[str], unit_dirs: set[str]) -> lis
     return [v for v in source if _belongs_to_unit(v, files, unit_dirs)]
 
 
-def _filter_topology_map(topology: TopologyMap | None, files: set[str]) -> TopologyMap | None:
+def _filter_topology_map(
+    topology: TopologyMap | None, files: set[str]
+) -> TopologyMap | None:
     if topology is None:
         return None
     clusters = []
@@ -204,7 +208,9 @@ def _filter_debug_signals(signals: list, files: set[str]) -> list:
     for sig in signals:
         if sig.file_path not in files:
             continue
-        kept.append(dataclasses.replace(sig, files=[f for f in sig.files if f in files]))
+        kept.append(
+            dataclasses.replace(sig, files=[f for f in sig.files if f in files])
+        )
     return kept
 
 
@@ -254,7 +260,9 @@ def _filter_database_scan(db_scan, files: set[str]):
         migration_files=[f for f in db_scan.migration_files if f in files],
         schema_files=[f for f in db_scan.schema_files if f in files],
         groups=groups,
-        graphql_interfaces=_filter_by_attr(db_scan.graphql_interfaces, files, "file_path"),
+        graphql_interfaces=_filter_by_attr(
+            db_scan.graphql_interfaces, files, "file_path"
+        ),
         knex_artifacts=_filter_by_attr(db_scan.knex_artifacts, files, "file_path"),
     )
 
@@ -306,7 +314,9 @@ def _filter_runtime_scan(runtime_scan, files: set[str]):
         runtime_scan,
         tasks=_filter_runtime_tasks(runtime_scan.tasks, files),
         schedulers=_filter_by_attr(runtime_scan.schedulers, files, "file_path"),
-        realtime_consumers=_filter_by_attr(runtime_scan.realtime_consumers, files, "file_path"),
+        realtime_consumers=_filter_by_attr(
+            runtime_scan.realtime_consumers, files, "file_path"
+        ),
         dispatch_evidence=_filter_by_attr(
             runtime_scan.dispatch_evidence, files, "file_path"
         ),
@@ -371,11 +381,15 @@ def make_sub_scan(scan: RepoScan, unit: PlanningUnit) -> RepoScan:
         topology_map=_filter_topology_map(scan.topology_map, files),
         total_files=len(files),
         file_services=_filter_dict(scan.file_services, files),
-        scan_scope=_filter_list(scan.scan_scope, files, unit_dirs) if scan.scan_scope else [],
+        scan_scope=_filter_list(scan.scan_scope, files, unit_dirs)
+        if scan.scan_scope
+        else [],
         languages=_languages_for_files(files),
         call_graph=None,
         endpoint_bundles=_filter_endpoint_bundles(scan.endpoint_bundles, files),
-        integration_identities=_filter_by_list_attr(scan.integration_identities, files, "files"),
+        integration_identities=_filter_by_list_attr(
+            scan.integration_identities, files, "files"
+        ),
         artifact_scan=_filter_artifact_scan(scan.artifact_scan, files),
         runtime_scan=_filter_runtime_scan(scan.runtime_scan, files),
         graphql_interfaces=_filter_by_attr(scan.graphql_interfaces, files, "file_path"),
@@ -384,7 +398,9 @@ def make_sub_scan(scan: RepoScan, unit: PlanningUnit) -> RepoScan:
         semantic_file_token_cache=_filter_dict(scan.semantic_file_token_cache, files),
         config_impacts=_filter_config_impacts(scan.config_impacts, files),
         debug_signals=_filter_debug_signals(scan.debug_signals, files),
-        flow_candidates=_filter_by_list_attr(scan.flow_candidates, files, "involved_files"),
+        flow_candidates=_filter_by_list_attr(
+            scan.flow_candidates, files, "involved_files"
+        ),
         service_boundaries=_filter_service_boundaries(scan.service_boundaries, files),
         scan_timings={},
         planner_timings={},
@@ -494,8 +510,18 @@ def next_split(unit: PlanningUnit, max_files_seed_cap: int = 0) -> list[Planning
         sorted_files = tuple(sorted(unit.files))
         half = len(sorted_files) // 2
         parts = [
-            PlanningUnit(slug=f"{unit.slug}/part-1", label=f"{unit.label} part 1", files=sorted_files[:half], unclaimed=unit.unclaimed),
-            PlanningUnit(slug=f"{unit.slug}/part-2", label=f"{unit.label} part 2", files=sorted_files[half:], unclaimed=unit.unclaimed),
+            PlanningUnit(
+                slug=f"{unit.slug}/part-1",
+                label=f"{unit.label} part 1",
+                files=sorted_files[:half],
+                unclaimed=unit.unclaimed,
+            ),
+            PlanningUnit(
+                slug=f"{unit.slug}/part-2",
+                label=f"{unit.label} part 2",
+                files=sorted_files[half:],
+                unclaimed=unit.unclaimed,
+            ),
         ]
     return parts
 
@@ -544,7 +570,9 @@ def unit_likely_fits_budget(scan: RepoScan, llm) -> bool:
         capabilities, output_reserve_tokens=getattr(llm, "output_reserve_tokens", None)
     )
     maximum_input = (
-        budget.context_window_tokens - budget.output_reserve_tokens - budget.safety_tokens
+        budget.context_window_tokens
+        - budget.output_reserve_tokens
+        - budget.safety_tokens
     )
 
     propose_tokens, _ = count_message_tokens(
@@ -565,7 +593,12 @@ _MAX_SPLIT_DEPTH = 16
 
 
 def bound_planning_unit(
-    unit: PlanningUnit, scan: RepoScan, llm, *, max_files_seed_cap: int = 0, _depth: int = 0
+    unit: PlanningUnit,
+    scan: RepoScan,
+    llm,
+    *,
+    max_files_seed_cap: int = 0,
+    _depth: int = 0,
 ) -> list[PlanningUnit]:
     """Recursively split `unit` until every part likely fits the model budget.
 
@@ -592,7 +625,11 @@ def bound_planning_unit(
         assert len(part.files) < len(unit.files), "split must make progress"
         result.extend(
             bound_planning_unit(
-                part, scan, llm, max_files_seed_cap=max_files_seed_cap, _depth=_depth + 1
+                part,
+                scan,
+                llm,
+                max_files_seed_cap=max_files_seed_cap,
+                _depth=_depth + 1,
             )
         )
     return result
@@ -615,7 +652,10 @@ class UnitNeedsSplit(ModelCapabilityError):
     def __init__(self, unit: PlanningUnit, step: str, message: str = "") -> None:
         self.unit = unit
         self.step = step
-        super().__init__(message or f"unit '{unit.slug}' overflowed the model budget at step '{step}'")
+        super().__init__(
+            message
+            or f"unit '{unit.slug}' overflowed the model budget at step '{step}'"
+        )
 
 
 __all__ = [

@@ -407,9 +407,7 @@ class _Binder:
         elif _execution_scope(name_node) != declaration.execution_scope:
             self._cross_scope_invalidations.add(declaration)
 
-    def _add_decl(
-        self, name_node, *, scope: tuple[int, int] | None = None
-    ) -> None:
+    def _add_decl(self, name_node, *, scope: tuple[int, int] | None = None) -> None:
         name = _text(name_node)
         declaration = _Declaration(
             name_node.start_byte,
@@ -430,11 +428,11 @@ class _Binder:
         ]
         if not visible:
             return None
-        narrowest_span = min(end - start for start, end in (item.scope for item in visible))
+        narrowest_span = min(
+            end - start for start, end in (item.scope for item in visible)
+        )
         narrowest = [
-            item
-            for item in visible
-            if item.scope[1] - item.scope[0] == narrowest_span
+            item for item in visible if item.scope[1] - item.scope[0] == narrowest_span
         ]
         return narrowest[0] if len(narrowest) == 1 else None
 
@@ -455,9 +453,7 @@ class _Binder:
             # already marked as unconditionally unsafe by the prepass.
             self._global_writes.setdefault(_text(name_node), []).append(write_at)
             return
-        if value is not None and not _is_definite_binding_write(
-            name_node, declaration
-        ):
+        if value is not None and not _is_definite_binding_write(name_node, declaration):
             # Preserve the write's source-order invalidation, but never turn a
             # conditional or nested-closure assignment into role proof.
             value = None
@@ -504,7 +500,9 @@ class _Binder:
         elif node.type == "subscript_expression":
             obj = node.child_by_field_name("object")
             index = node.child_by_field_name("index")
-            member = _unquote(index) if index is not None and index.type == "string" else ""
+            member = (
+                _unquote(index) if index is not None and index.type == "string" else ""
+            )
         else:
             return False
         return self._is_unshadowed_global_object(obj) and member == "assign"
@@ -579,7 +577,9 @@ class _Binder:
         if callee is None or not self._is_static_mutation_call(callee):
             return
         args = node.child_by_field_name("arguments")
-        target = args.named_children[0] if args is not None and args.named_children else None
+        target = (
+            args.named_children[0] if args is not None and args.named_children else None
+        )
         if target is not None:
             self._record_value_mutation(target, node.start_byte)
 
@@ -673,9 +673,9 @@ class _Binder:
             if scope in generator_scopes:
                 continue
             enclosing = functions_by_scope.get(scope)
-            if self._is_unshadowed_direct_eval(call) and not _execution_scope_is_program(
+            if self._is_unshadowed_direct_eval(
                 call
-            ):
+            ) and not _execution_scope_is_program(call):
                 if enclosing is None:
                     unresolved_eval = True
                 else:
@@ -697,7 +697,9 @@ class _Binder:
                     pending.append(caller)
         invoked: set[_Declaration] = set()
         for call in nodes:
-            if call.type != "call_expression" or not _is_proven_top_level_execution(call):
+            if call.type != "call_expression" or not _is_proven_top_level_execution(
+                call
+            ):
                 continue
             callee = call.child_by_field_name("function")
             if callee is None or callee.type != "identifier":
@@ -783,7 +785,9 @@ class _Binder:
                     mutates.add(caller)
                     pending.append(caller)
         for call in nodes:
-            if call.type != "call_expression" or not _is_proven_top_level_execution(call):
+            if call.type != "call_expression" or not _is_proven_top_level_execution(
+                call
+            ):
                 continue
             callee = call.child_by_field_name("function")
             if callee is None or callee.type != "identifier":
@@ -804,7 +808,9 @@ class _Binder:
         if callee is None or not self._is_static_mutation_call(callee):
             return
         args = node.child_by_field_name("arguments")
-        target = args.named_children[0] if args is not None and args.named_children else None
+        target = (
+            args.named_children[0] if args is not None and args.named_children else None
+        )
         if target is not None:
             self._record_value_mutation(target, position)
 
@@ -974,9 +980,10 @@ class _Binder:
     def _global_name_was_written(self, name_node) -> bool:
         name = _text(name_node)
         writes = self._global_writes.get(name, ())
-        return name in self._nested_global_writes or bisect_right(
-            writes, name_node.start_byte
-        ) > 0
+        return (
+            name in self._nested_global_writes
+            or bisect_right(writes, name_node.start_byte) > 0
+        )
 
     def _is_locally_declared(self, name_node) -> bool:
         """Whether a declaration shadows this otherwise global identifier."""
@@ -1043,9 +1050,7 @@ class _Binder:
             if module:
                 return _ResolvedValue(module, _MODULE_EXPORT)
             call = self._bound_call(node)
-            return (
-                _produced_value(call, node.start_byte) if call is not None else None
-            )
+            return _produced_value(call, node.start_byte) if call is not None else None
         return None
 
     def _bound_call(self, node) -> JsBoundCall | None:
@@ -1123,9 +1128,11 @@ def _is_in_dynamic_scope(node) -> bool:
     return False
 
 
-_UNPROVEN_CALL_ANCESTORS = _UNCERTAIN_WRITE_ANCESTORS | frozenset(
-    _EXECUTION_SCOPE_TYPES - {"program"}
-) | frozenset({"class", "class_declaration", "class_static_block"})
+_UNPROVEN_CALL_ANCESTORS = (
+    _UNCERTAIN_WRITE_ANCESTORS
+    | frozenset(_EXECUTION_SCOPE_TYPES - {"program"})
+    | frozenset({"class", "class_declaration", "class_static_block"})
+)
 _LAZY_BINARY_OPERATORS = frozenset({"&&", "||", "??"})
 
 
@@ -1169,7 +1176,9 @@ def _is_proven_top_level_execution(node) -> bool:
 def _immediate_iife_invocation(function_node):
     """The direct call that synchronously executes a function/arrow IIFE."""
     current = function_node
-    while current.parent is not None and current.parent.type == "parenthesized_expression":
+    while (
+        current.parent is not None and current.parent.type == "parenthesized_expression"
+    ):
         current = current.parent
     parent = current.parent
     if parent is None or parent.type != "call_expression":
@@ -1205,9 +1214,7 @@ def _is_definite_binding_write(name_node, declaration: _Declaration) -> bool:
             return True
         if node.type in _UNCERTAIN_WRITE_ANCESTORS:
             return False
-        if node.type == "binary_expression" and _is_lazy_binary_rhs(
-            name_node, node
-        ):
+        if node.type == "binary_expression" and _is_lazy_binary_rhs(name_node, node):
             return False
         node = node.parent
     return False
@@ -1348,7 +1355,10 @@ def _written_binding_names(node):
         yield from names
         return
     root = node
-    while root is not None and root.type in {"member_expression", "subscript_expression"}:
+    while root is not None and root.type in {
+        "member_expression",
+        "subscript_expression",
+    }:
         root = root.child_by_field_name("object")
     if root is not None and root.type == "identifier":
         yield root

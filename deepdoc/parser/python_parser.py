@@ -343,8 +343,16 @@ def _node_text(node, lines: list[str]) -> str:
     start_row, start_col = node.start_point
     end_row, end_col = node.end_point
     if start_row == end_row:
-        return _slice_bytes(lines[start_row], start_col, end_col) if start_row < len(lines) else ""
-    result = [_slice_bytes(lines[start_row], start_col, None)] if start_row < len(lines) else []
+        return (
+            _slice_bytes(lines[start_row], start_col, end_col)
+            if start_row < len(lines)
+            else ""
+        )
+    result = (
+        [_slice_bytes(lines[start_row], start_col, None)]
+        if start_row < len(lines)
+        else []
+    )
     for row in range(start_row + 1, end_row):
         if row < len(lines):
             result.append(lines[row])

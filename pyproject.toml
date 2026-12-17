@@ -97,6 +97,17 @@ force-exclude = true
 [tool.ruff.lint]
 select = ["E9", "F403", "F405", "F811", "F821", "F822"]
 
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.coverage.run]
+branch = true
+source = ["deepdoc"]
+relative_files = true
+
+[tool.coverage.report]
+precision = 2
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]

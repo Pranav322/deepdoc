@@ -17,6 +17,11 @@ deepdoc/generator/mdx_validator/package-lock.json
 /site/.source/
 /site/out/
 
+# Python quality reports
+/.coverage
+/coverage.json
+/complexity.json
+
 # Packaging/build artifacts
 /codewiki.egg-info/
 /build/

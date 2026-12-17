@@ -138,6 +138,35 @@ ruff check deepdoc tests
 ruff format --check path/to/changed_file.py
 ```
 
+### Python quality baselines
+
+The [Tests workflow](.github/workflows/tests.yml) uploads two artifacts for
+comparing runs. `python-coverage` contains statement and branch counts for
+`deepdoc/`. `python-complexity` lists functions whose McCabe complexity
+is above 15. The measurements have no pass/fail thresholds for coverage or
+complexity. Test failures and report-generation errors still fail CI.
+
+Reproduce the reports with the tool versions pinned in the workflow:
+
+```bash
+python -m coverage run -m pytest
+python -m coverage report
+python -m coverage json -o coverage.json
+ruff check --select C901 --exit-zero --output-format json deepdoc > complexity.json
+```
+
+The initial local baseline uses Python 3.12 on macOS and the default pytest
+suite (1,301 passed, 10 skipped). CI results can vary with the platform and
+installed optional dependencies.
+
+| Measurement | Initial result |
+|---|---:|
+| Statement coverage | 78.24% (20,691 of 26,447) |
+| Branch coverage | 66.42% (7,986 of 12,024) |
+| Combined coverage | 74.54% |
+| Functions above complexity 15 | 83 |
+| Highest complexity | 57 (`scan_repo`) |
+
 ### What to test
 
 | Change area | Minimum expected coverage |

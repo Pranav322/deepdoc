@@ -40,6 +40,16 @@ jobs:
             ':(exclude)tests/fixtures/**' > "$RUNNER_TEMP/ruff-format-files"
           xargs -0 -r ruff format --check -- < "$RUNNER_TEMP/ruff-format-files"
 
+      - name: Measure code complexity
+        run: ruff check --select C901 --exit-zero --output-format json deepdoc > complexity.json
+
+      - name: Upload complexity report
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-complexity
+          path: complexity.json
+          if-no-files-found: error
+
   pytest:
     runs-on: ubuntu-latest
     steps:
@@ -54,10 +64,22 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e . pytest
+          python -m pip install -e . pytest coverage==7.10.7
 
       - name: Run compile smoke check
         run: python -m compileall deepdoc
 
-      - name: Run pytest
-        run: python -m pytest
+      - name: Run pytest under coverage
+        run: python -m coverage run -m pytest
+
+      - name: Generate coverage reports
+        run: |
+          python -m coverage report
+          python -m coverage json -o coverage.json
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-coverage
+          path: coverage.json
+          if-no-files-found: error

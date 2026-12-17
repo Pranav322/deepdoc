@@ -764,7 +764,11 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
     for victim_slug, target_slug in merge_map.items():
         # Follow chains: if target was also merged, find the final target
         final_target = target_slug
+        visited: set[str] = set()
         while final_target in merge_map:
+            if final_target in visited:
+                break
+            visited.add(final_target)
             final_target = merge_map[final_target]
 
         target = slug_to_bucket[final_target]

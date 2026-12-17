@@ -552,3 +552,71 @@ def test_consolidate_no_merges_returns_plan_unchanged():
 
     assert len(result.buckets) == 2
     assert result.nav_structure == {"Core": ["orders"], "Integrations": ["payments"]}
+
+
+def test_engine_consolidates_chained_merges_into_surviving_parent():
+    from deepdoc.planner import engine
+
+    # The middle bucket absorbs the smallest before being absorbed itself.
+    middle = _make_bucket("middle", "Warehouse sync", owned_files=["b.py", "shared.py"])
+    small = _make_bucket("small", "Warehouse sync", owned_files=["a.py"])
+    parent = _make_bucket(
+        "parent", "Warehouse sync", owned_files=["c.py", "shared.py", "d.py"]
+    )
+    plan = DocPlan(
+        buckets=[middle, small, parent],
+        nav_structure={
+            "Integrations": [{"parent_slug": "parent", "children": ["middle", "small"]}]
+        },
+        skipped_files=[],
+    )
+
+    result = engine._consolidate_similar_buckets(
+        plan, {"consolidation_similarity_threshold": 0.1}
+    )
+
+    assert result.buckets == [parent]
+    assert parent.owned_files == ["c.py", "shared.py", "d.py", "a.py", "b.py"]
+    assert result.nav_structure == {"Integrations": ["parent"]}
+
+
+def test_empty_nav_sections_preserve_distinct_legacy_defaults():
+    from deepdoc.planner import heuristics, nav_shaping
+
+    for profile in ("backend_service", "falcon_backend", "hybrid"):
+        assert nav_shaping._normalize_nav_section("", profile) == "Architecture"
+        assert heuristics._default_section_for_primary(profile) == "Core Workflows"
+
+    for profile, expected in (("research_training", "Operations"), ("other", "Architecture")):
+        assert nav_shaping._normalize_nav_section("", profile) == expected
+        assert heuristics._default_section_for_primary(profile) == expected
+
+
+def test_planner_entrypoints_share_the_tested_helpers():
+    from deepdoc.planner import (
+        bucket_refinement,
+        common,
+        endpoint_refs,
+        engine,
+        heuristics,
+        nav_shaping,
+    )
+
+    helpers = (
+        common._normalize_tokens,
+        bucket_refinement._attach_orphans_semantically,
+        bucket_refinement._apply_page_contracts,
+        bucket_refinement._should_decompose,
+        bucket_refinement._consolidate_similar_buckets,
+        endpoint_refs._auto_generate_endpoint_refs,
+        endpoint_refs._stable_specialized_slug,
+        nav_shaping._merge_duplicate_setup_bucket,
+        nav_shaping._build_endpoint_reference_nav,
+        nav_shaping._append_nav_slug,
+        nav_shaping._section_top,
+    )
+    for helper in helpers:
+        assert getattr(heuristics, helper.__name__) is helper
+
+    assert engine._auto_generate_endpoint_refs is endpoint_refs._auto_generate_endpoint_refs
+    assert engine._consolidate_similar_buckets is bucket_refinement._consolidate_similar_buckets

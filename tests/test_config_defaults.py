@@ -31,7 +31,6 @@ _DOCUMENTED_FALLBACKS = [
     ("consistency_pass", "generator/consistency.py", True),
     ("decompose_threshold", "planner/bucket_refinement.py", 7),
     ("consolidation_similarity_threshold", "planner/bucket_refinement.py", 0.55),
-    ("consolidation_similarity_threshold", "planner/heuristics.py", 0.55),
 ]
 
 

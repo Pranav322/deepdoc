@@ -1,3 +1,4 @@
+from ..parser.python_facts import local_python_import_roots
 from .common import (
     DatabaseGroup,
     DatabaseScan,
@@ -129,6 +130,7 @@ def discover_database_schema(
 
     # Phase 1: Detect model files from parsed content
     orm_counts: dict[str, int] = defaultdict(int)
+    local_roots = local_python_import_roots(file_contents)
 
     for file_path, content in file_contents.items():
         if not content:
@@ -178,13 +180,25 @@ def discover_database_schema(
             if sp.lower() in path_lower:
                 result.schema_files.append(file_path)
 
+        python_source = path_lower.endswith(".py")
+        django_models: list[str] = []
+        if python_source and "django" not in local_roots and parsed:
+            facts = parsed.python_facts_for_source(content)
+            django_bases = {"django.db.models.Model", "django.db.models.base.Model"}
+            for cls in facts.classes if facts is not None else ():
+                if django_bases.intersection(cls.bases):
+                    django_bases.add(cls.identity)
+                    django_models.append(cls.name)
+
         # Check ORM patterns
         best_orm = ""
         best_score = 0
         js_like = path_lower.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"))
         drizzle_content = _strip_js_comments(content) if js_like else ""
         for orm_name, patterns in ORM_PATTERNS.items():
-            if orm_name == "drizzle":
+            if orm_name == "django" and python_source:
+                score = 3 if django_models else 0
+            elif orm_name == "drizzle":
                 # Executable TS/JS only, and the drizzle import must be real
                 # code: a table call alone is not enough to claim the ORM.
                 if not (js_like and _DRIZZLE_IMPORT_RE.search(drizzle_content)):
@@ -211,7 +225,9 @@ def discover_database_schema(
                         model_names.append(s.name)
 
             # For Prisma/SQL schema, extract model names from content
-            if best_orm == "prisma":
+            if best_orm == "django" and python_source:
+                model_names = django_models
+            elif best_orm == "prisma":
                 model_names = re.findall(r"model\s+(\w+)\s*\{", content)
             elif best_orm == "drizzle":
                 model_names = _DRIZZLE_TABLE_NAME_RE.findall(drizzle_content)

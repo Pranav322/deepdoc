@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 
 try:
     from tree_sitter import Language, Parser
@@ -888,8 +888,10 @@ def parse_php(path: Path, content: str, language: str) -> ParsedFile:
         tree = parser.parse(bytes(content, "utf8"))
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports)
+        status = ParseStatus.PARTIAL if tree.root_node.has_error else ParseStatus.FULL
     else:
         symbols, imports = _regex_fallback(content)
+        status = ParseStatus.FALLBACK
 
     # Laravel-specific: detect routes from route files
     if _is_route_file(path, content):
@@ -902,6 +904,7 @@ def parse_php(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
     )
 
 

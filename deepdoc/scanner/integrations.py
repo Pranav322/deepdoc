@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 from .common import (
     EvidenceUnit,
     IntegrationCandidate,
@@ -12,6 +14,7 @@ from .common import (
     re,
 )
 from ..llm import fit_prompt_sections
+from ..parser.python_facts import local_python_import_roots
 
 
 def discover_integrations(
@@ -54,13 +57,15 @@ def _collect_integration_candidates(
     """Scan code for integration signals."""
     candidates: list[IntegrationCandidate] = []
 
-    # Patterns for outbound HTTP calls
-    http_patterns = [
+    # requests and httpx use native syntax in Python files.
+    python_client_patterns = [
         re.compile(r"requests\.(get|post|put|patch|delete)\s*\("),
+        re.compile(r"httpx\.(?:get|post|put|patch|delete)\s*\("),
+    ]
+    http_patterns = [
         re.compile(r"axios\.(get|post|put|patch|delete)\s*\("),
         re.compile(r"fetch\s*\(\s*['\"]https?://"),
         re.compile(r"http\.(?:Get|Post|Put|Delete)\s*\("),
-        re.compile(r"httpx\.(?:get|post|put|patch|delete)\s*\("),
         re.compile(r"aiohttp\.ClientSession"),
         re.compile(r"urllib\.request"),
         re.compile(r"Http::(?:get|post|put|patch|delete)\s*\("),
@@ -90,6 +95,7 @@ def _collect_integration_candidates(
         re.compile(r"callback.*(?:url|endpoint|handler)", re.IGNORECASE),
     ]
 
+    local_roots = local_python_import_roots(file_contents)
     for file_path, parsed in parsed_files.items():
         content = file_contents.get(file_path, "")
         if not content:
@@ -117,7 +123,17 @@ def _collect_integration_candidates(
                         )
 
         # Check content for outbound HTTP calls
-        for pat in http_patterns:
+        python_source = parsed.language == "python" or file_path.lower().endswith(".py")
+        if python_source:
+            candidates.extend(
+                _python_http_candidates(file_path, parsed, content, local_roots)
+            )
+        patterns = (
+            http_patterns
+            if python_source
+            else [*python_client_patterns, *http_patterns]
+        )
+        for pat in patterns:
             for m in pat.finditer(content):
                 line_num = _line_number_for_offset(line_starts, m.start())
                 line = lines[line_num - 1].strip() if line_num <= len(lines) else ""
@@ -347,6 +363,42 @@ def _normalize_integrations_heuristic(
         )
 
     return identities
+
+
+def _python_http_candidates(
+    path: str, parsed: ParsedFile, content: str, local_roots: set[str]
+) -> list[IntegrationCandidate]:
+    facts = parsed.python_facts_for_source(content)
+    if facts is None:
+        return []
+    lines = re.split(r"\r\n|\r|\n", content)
+    candidates = []
+    for call in facts.calls:
+        module, _, method = call.target.partition(".")
+        if module not in {"requests", "httpx"} or module in local_roots:
+            continue
+        if method not in {"get", "post", "put", "patch", "delete"}:
+            continue
+        url = call.keyword_url if call.keyword_url is not None else call.first_argument
+        name = "unknown_http"
+        if url:
+            try:
+                parsed_url = urlsplit(url)
+                host = parsed_url.hostname
+            except ValueError:
+                host = None
+            if host and parsed_url.scheme in {"https", "http"}:
+                name = host.split(".")[0].lower()
+        candidates.append(
+            IntegrationCandidate(
+                signal_type="http_client",
+                name_hint=name,
+                file_path=path,
+                evidence=lines[call.span.start_line - 1].strip()[:200],
+                confidence=0.6,
+            )
+        )
+    return candidates
 
 
 def _line_number_for_offset(line_starts: list[int], offset: int) -> int:

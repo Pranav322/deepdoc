@@ -83,6 +83,18 @@ pip install "deepdoc[chatbot]"
 
 Embeddings default to a local `fastembed` model, so one API key is usually enough. See [Chatbot](https://deepdoc.tech/docs/chatbot) for modes, models and deployment.
 
+## Source analysis
+
+DeepDoc uses Python syntax and import bindings to identify Django models and
+outbound calls to `requests` and `httpx`. It can follow direct imports,
+aliases, and inheritance declared in the same file. Ambiguous bindings,
+relative imports, and cross-module re-exports are left unresolved by these
+detectors.
+
+The generation scan summary reports partial, fallback, and failed parses.
+Files skipped for scan limits or read errors are tracked by path in the local
+index, so they do not affect the reported parse status of other files.
+
 ## Keep docs current in CI
 
 ```yaml

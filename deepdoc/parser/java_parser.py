@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 
 try:
     from tree_sitter import Language, Parser
@@ -32,8 +32,10 @@ def parse_java(path: Path, content: str, language: str) -> ParsedFile:
     if tree is not None:
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports)
+        status = ParseStatus.PARTIAL if tree.root_node.has_error else ParseStatus.FULL
     else:
         symbols, imports = _regex_fallback(content)
+        status = ParseStatus.FALLBACK
 
     return ParsedFile(
         path=path,
@@ -41,6 +43,7 @@ def parse_java(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
     )
 
 

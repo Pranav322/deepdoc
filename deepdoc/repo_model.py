@@ -17,19 +17,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Parse status — how well we understand a file
-# ---------------------------------------------------------------------------
-
-
-class ParseStatus(str, Enum):
-    """How thoroughly a file was analyzed."""
-
-    FULL = "full"  # tree-sitter parse succeeded, symbols extracted
-    PARTIAL = "partial"  # parse attempted, errors encountered
-    INVENTORY_ONLY = "inventory_only"  # no parser available for this language
-    SKIPPED = "skipped"  # oversized, binary, or otherwise excluded
-    UNKNOWN = "unknown"  # extension not recognized at all
+from .parser.base import ParseStatus as ParseStatus
 
 
 # ---------------------------------------------------------------------------
@@ -94,11 +82,15 @@ class LanguageInfo:
 
     name: str  # e.g. "python", "typescript", "java", "unknown"
     parse_status: ParseStatus = ParseStatus.INVENTORY_ONLY
-    parse_error: str | None = None  # set when parse_status is PARTIAL or SKIPPED
+    parse_error: str | None = None
 
     @property
     def is_parseable(self) -> bool:
-        return self.parse_status in (ParseStatus.FULL, ParseStatus.PARTIAL)
+        return self.parse_status in (
+            ParseStatus.FULL,
+            ParseStatus.PARTIAL,
+            ParseStatus.FALLBACK,
+        )
 
     @property
     def is_fully_parseable(self) -> bool:
@@ -160,6 +152,7 @@ class LanguageCoverage:
     inventory_only: int
     skipped: int
     parse_rate: float = 0.0  # fraction of files that were fully parsed
+    failed: int = 0
 
     def __post_init__(self) -> None:
         if self.total_files > 0:
@@ -180,7 +173,8 @@ class CoverageReport:
 
     total_files_discovered: int = 0
     total_files_parsed: int = 0  # files with parse_status FULL
-    total_files_partial: int = 0  # files with parse_status PARTIAL
+    total_files_partial: int = 0  # partial or fallback extraction
+    total_files_failed: int = 0
     total_files_inventory_only: int = 0  # no parser available
     total_files_skipped: int = 0  # oversized, binary, excluded
     languages: list[LanguageCoverage] = field(default_factory=list)
@@ -264,17 +258,24 @@ class RepositoryModel:
                     "partial": 0,
                     "inventory": 0,
                     "skipped": 0,
+                    "failed": 0,
                 }
             by_lang[lang]["total"] += 1
             if entry.language.parse_status == ParseStatus.FULL:
                 by_lang[lang]["parsed"] += 1
                 report.total_files_parsed += 1
-            elif entry.language.parse_status == ParseStatus.PARTIAL:
+            elif entry.language.parse_status in (
+                ParseStatus.PARTIAL,
+                ParseStatus.FALLBACK,
+            ):
                 by_lang[lang]["partial"] += 1
                 report.total_files_partial += 1
             elif entry.language.parse_status == ParseStatus.SKIPPED:
                 by_lang[lang]["skipped"] += 1
                 report.total_files_skipped += 1
+            elif entry.language.parse_status == ParseStatus.FAILED:
+                by_lang[lang]["failed"] += 1
+                report.total_files_failed += 1
             else:
                 by_lang[lang]["inventory"] += 1
                 report.total_files_inventory_only += 1
@@ -289,6 +290,7 @@ class RepositoryModel:
                 partially_parsed=counts["partial"],
                 inventory_only=counts["inventory"],
                 skipped=counts["skipped"],
+                failed=counts["failed"],
             )
             for lang, counts in sorted(by_lang.items())
         ]
@@ -301,7 +303,7 @@ class RepositoryModel:
         report.unsupported_languages = [
             lc.language
             for lc in report.languages
-            if lc.total_files > 0 and lc.parse_rate == 0.0 and lc.language != "unknown"
+            if lc.inventory_only == lc.total_files and lc.language != "unknown"
         ]
         self.coverage = report
 
@@ -311,25 +313,26 @@ class RepositoryModel:
             return "No files scanned."
         lines: list[str] = []
         for lc in self.coverage.languages:
-            if lc.inventory_only > 0 and lc.fully_parsed == 0:
+            if lc.inventory_only == lc.total_files:
                 lines.append(
                     f"  {lc.language}: {lc.total_files} files (inventory only)"
                 )
-            elif lc.inventory_only > 0:
-                rate = int(lc.parse_rate * 100)
-                lines.append(
-                    f"  {lc.language}: {lc.fully_parsed}/{lc.total_files} parsed "
-                    f"({rate}%), {lc.inventory_only} inventory only"
+                continue
+            detail = [
+                f"{count} {label}"
+                for count, label in (
+                    (lc.partially_parsed, "partial"),
+                    (lc.failed, "failed"),
+                    (lc.inventory_only, "inventory only"),
+                    (lc.skipped, "skipped"),
                 )
-            elif lc.skipped > 0:
-                lines.append(
-                    f"  {lc.language}: {lc.fully_parsed}/{lc.total_files} parsed, "
-                    f"{lc.skipped} skipped"
-                )
-            else:
-                lines.append(
-                    f"  {lc.language}: {lc.fully_parsed}/{lc.total_files} parsed (100%)"
-                )
+                if count
+            ]
+            suffix = f", {', '.join(detail)}" if detail else ""
+            lines.append(
+                f"  {lc.language}: {lc.fully_parsed}/{lc.total_files} parsed "
+                f"({int(lc.parse_rate * 100)}%){suffix}"
+            )
         return "\n".join(lines)
 
 
@@ -379,10 +382,10 @@ def build_repo_model_from_scan(scan: Any, repo_root: str) -> RepositoryModel:
     contents = getattr(scan, "file_contents", None) or {}
     content_hashes = getattr(scan, "file_content_hashes", None) or {}
     file_services = getattr(scan, "file_services", None) or {}
-    skipped_sources = getattr(scan, "skipped_source_files", None) or {}
+    skipped_sources = getattr(scan, "skipped_source_reasons", None) or {}
 
-    for rel in sorted(contents.keys()):
-        all_rel_paths.add(rel)
+    all_rel_paths.update(contents)
+    all_rel_paths.update(skipped_sources)
 
     for rel in sorted(all_rel_paths):
         ext = Path(rel).suffix.lower()
@@ -391,20 +394,18 @@ def build_repo_model_from_scan(scan: Any, repo_root: str) -> RepositoryModel:
 
         is_supported = ext in supported_extensions
         has_parsed = rel in parsed
-        was_skipped = any(
-            reason
-            for reason in skipped_sources
-            if reason in ("oversized", "binary", "minified")
-        )
+        if rel in skipped_sources:
+            from .parser.registry import language_for_extension
 
-        if was_skipped:
             parse_status = ParseStatus.SKIPPED
-            lang_name = KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(
+            lang_name = language_for_extension(
+                ext
+            ) or KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(
                 ext, ext.lstrip(".") if ext else "unknown"
             )
         elif has_parsed:
             pf = parsed[rel]
-            parse_status = ParseStatus.FULL
+            parse_status = pf.parse_status
             lang_name = pf.language
         elif is_supported:
             parse_status = ParseStatus.PARTIAL
@@ -428,7 +429,11 @@ def build_repo_model_from_scan(scan: Any, repo_root: str) -> RepositoryModel:
 
         file_entry = FileEntry(
             path=rel,
-            language=LanguageInfo(name=lang_name, parse_status=parse_status),
+            language=LanguageInfo(
+                name=lang_name,
+                parse_status=parse_status,
+                parse_error=skipped_sources.get(rel),
+            ),
             source_kind=source_kind,
             source_trust=source_trust,
             line_count=line_counts.get(rel, 0),

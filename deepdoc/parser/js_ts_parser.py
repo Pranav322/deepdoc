@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import NamedTuple
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 
 try:
     from tree_sitter import Language, Parser
@@ -37,8 +37,10 @@ def parse_js_ts(path: Path, content: str, language: str) -> ParsedFile:
         tree = parser.parse(bytes(content, "utf8"))
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports, exported=False)
+        status = ParseStatus.PARTIAL if tree.root_node.has_error else ParseStatus.FULL
     else:
         symbols, imports = _regex_fallback(content, language)
+        status = ParseStatus.FALLBACK
 
     # Post-process: detect React components and hooks by naming convention
     _tag_react_symbols(symbols, content)
@@ -49,6 +51,7 @@ def parse_js_ts(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
     )
 
 

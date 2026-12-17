@@ -714,6 +714,19 @@ class PipelineV2:
                 f"{named}[/yellow]"
             )
 
+        degraded_parses: dict[str, int] = {}
+        for parsed in scan.parsed_files.values():
+            status = parsed.parse_status.value
+            if status in {"partial", "fallback", "failed"}:
+                degraded_parses[status] = degraded_parses.get(status, 0) + 1
+        if degraded_parses:
+            detail = ", ".join(
+                f"{count} {status}" for status, count in sorted(degraded_parses.items())
+            )
+            console.print(
+                f"[yellow]Source analysis was incomplete ({detail}).[/yellow]"
+            )
+
         if scan.skipped_source_files:
             named_reasons = ", ".join(
                 f"{reason} ({count})"

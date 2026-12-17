@@ -7,6 +7,7 @@ sending the whole repo through one unbounded prompt.
 
 from __future__ import annotations
 
+from collections import Counter
 import dataclasses
 import posixpath
 import re
@@ -363,6 +364,7 @@ def make_sub_scan(scan: RepoScan, unit: PlanningUnit) -> RepoScan:
         ep for ep in scan.api_endpoints if set(endpoint_owned_files(ep)) & files
     ]
 
+    skip_reasons = _filter_dict(scan.skipped_source_reasons, files)
     return dataclasses.replace(
         scan,
         file_tree=file_tree,
@@ -370,6 +372,8 @@ def make_sub_scan(scan: RepoScan, unit: PlanningUnit) -> RepoScan:
         file_line_counts=_filter_dict(scan.file_line_counts, files),
         parsed_files=_filter_dict(scan.parsed_files, files),
         file_contents=_filter_dict(scan.file_contents, files),
+        skipped_source_reasons=skip_reasons,
+        skipped_source_files=dict(Counter(skip_reasons.values())),
         file_content_hashes=_filter_dict(scan.file_content_hashes, files),
         source_kind_by_file=_filter_dict(scan.source_kind_by_file, files),
         file_frameworks=_filter_dict(scan.file_frameworks, files),

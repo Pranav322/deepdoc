@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .base import ParsedFile, Symbol, SymbolKind
+from .base import ParsedFile, ParseStatus, Symbol, SymbolKind
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -39,6 +39,8 @@ def parse_csharp(path: Path, content: str, language: str) -> ParsedFile:
     source = content.encode("utf-8")
     root = Parser(Language(tree_sitter_c_sharp.language())).parse(source).root_node
     parsed = ParsedFile(path=path, language=language, raw_content=content[:12000])
+    if root.has_error:
+        parsed.parse_status = ParseStatus.PARTIAL
     _read_declarations(root, source, parsed, owner=None)
     return parsed
 

@@ -90,6 +90,9 @@ Guidance for coding agents working in this repository.
 - **Chatbot UX** — React `ChatbotWidget` component (`components/chatbot.tsx`): FAB + dock popup using `usePathname()` for SPA-aware navigation (replaces vanilla JS `window.document$` dependency). The `/ask` page (`app/ask/page.tsx`) is a React client component. Brand colors flow via `--brand` / `--brand-light` / `--brand-dark` CSS vars set from `deepdoc.config.json` at generate time. Chatbot backend URL is read client-side from `window.__DD_CONFIG__` (injected by the layout from `deepdoc.config.json`).
 
 ### Other modules
+
+- `deepdoc/parser/python_facts.py` extracts file-local Python facts from the full source and discards the AST. Django model and Python `requests` and `httpx` detection use proven bindings from these facts. Relative imports, cross-module re-exports, and ambiguous bindings do not establish identities. Existing route and runtime analysis retain their own resolution paths.
+- `ParsedFile.parse_status` distinguishes full, partial, fallback, and failed extraction. `RepoScan.skipped_source_reasons` records skipped paths and produces the existing aggregate counts. The repository model and SQLite index use per-file status. Skipped index rows have no source hash, symbols, or imports. Existing index schema and stored status values remain readable.
 - `deepdoc/llm/retry.py` — `is_retryable_llm_error()`; single source of truth for transient-vs-fatal LLM error classification (used by both retry loops)
 - `deepdoc/llm/rate_limit.py` — provider-neutral shared concurrency/RPM/TPM limiter with adaptive cooldown; one limiter belongs to each model service/client
 - `deepdoc/telemetry.py` — thread-safe, fail-open run telemetry; writes sanitized rotating JSONL under `.deepdoc/performance/` and exposes latest-run loaders for `deepdoc performance`

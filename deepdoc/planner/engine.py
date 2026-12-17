@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -8,6 +9,7 @@ import click
 
 from ..llm import ModelCapabilityError, fit_prompt_sections
 from ..manifest import file_hash
+from ..parser.base import ParseStatus
 from ..language_support import language_name_for_extension
 from ..source_metadata import KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS
 from ..telemetry import RunTelemetry
@@ -110,30 +112,32 @@ def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) ->
                 parsed = getattr(scan, "parsed_files", {}).get(rel_path_str)
                 line_count = getattr(scan, "file_line_counts", {}).get(rel_path_str, 0)
 
-                if parsed is not None:
-                    parse_status = "full"
-                    language = parsed.language
-                    file_id = index.upsert_file(
-                        rel_path=rel_path_str,
-                        language=language,
-                        source_kind=source_kind,
-                        parse_status=parse_status,
-                        line_count=line_count,
-                        byte_count=len(content.encode("utf-8")),
-                        content_hash=content_hash,
-                    )
-                    index.upsert_symbols(file_id, parsed.symbols)
-                    index.upsert_imports(file_id, parsed.imports)
-                else:
-                    index.upsert_file(
-                        rel_path=rel_path_str,
-                        language="",
-                        source_kind=source_kind,
-                        parse_status="inventory_only",
-                        line_count=line_count,
-                        byte_count=len(content.encode("utf-8")),
-                        content_hash=content_hash,
-                    )
+                status = (
+                    parsed.parse_status
+                    if parsed is not None
+                    else ParseStatus.INVENTORY_ONLY
+                )
+                file_id = index.upsert_file(
+                    rel_path=rel_path_str,
+                    language=parsed.language if parsed is not None else "",
+                    source_kind=source_kind,
+                    parse_status=status.value,
+                    line_count=line_count,
+                    byte_count=len(content.encode("utf-8")),
+                    content_hash=content_hash,
+                )
+                index.upsert_symbols(file_id, parsed.symbols if parsed else [])
+                index.upsert_imports(file_id, parsed.imports if parsed else [])
+
+            for rel_path in scan.skipped_source_reasons:
+                file_id = index.upsert_file(
+                    rel_path=rel_path,
+                    language=language_name_for_extension(Path(rel_path).suffix.lower()),
+                    source_kind=scan.source_kind_by_file.get(rel_path, "product"),
+                    parse_status=ParseStatus.SKIPPED.value,
+                )
+                index.upsert_symbols(file_id, [])
+                index.upsert_imports(file_id, [])
     except Exception:
         pass
 
@@ -1148,7 +1152,7 @@ def scan_repo(
     built_outputs: list[str] = []
     file_frameworks: dict[str, list[str]] = {}
     unsupported_extensions: dict[str, int] = {}
-    skipped_source_files: dict[str, int] = {}
+    skipped_source_reasons: dict[str, str] = {}
     scan_cfg = cfg.get("scan", {}) or {}
     max_source_bytes = int(scan_cfg.get("max_source_bytes", 1_000_000))
     max_repo_files = int(scan_cfg.get("max_repo_files", 0))
@@ -1325,9 +1329,7 @@ def scan_repo(
 
                 skip_reason = _skip_reason_for_source_file(fpath, rel, max_source_bytes)
                 if skip_reason:
-                    skipped_source_files[f"unsupported_{skip_reason}"] = (
-                        skipped_source_files.get(f"unsupported_{skip_reason}", 0) + 1
-                    )
+                    skipped_source_reasons[rel] = f"unsupported_{skip_reason}"
                     progress.advance(task)
                     continue
 
@@ -1353,8 +1355,8 @@ def scan_repo(
                         telemetry.counter(
                             "scan.unsupported_bytes_read", len(content.encode("utf-8"))
                         )
-                except Exception:
-                    pass
+                except OSError:
+                    skipped_source_reasons[rel] = "unsupported_unreadable"
                 progress.advance(task)
                 continue
 
@@ -1366,9 +1368,7 @@ def scan_repo(
 
             skip_reason = _skip_reason_for_source_file(fpath, rel, max_source_bytes)
             if skip_reason:
-                skipped_source_files[skip_reason] = (
-                    skipped_source_files.get(skip_reason, 0) + 1
-                )
+                skipped_source_reasons[rel] = skip_reason
                 progress.advance(task)
                 continue
 
@@ -1411,6 +1411,7 @@ def scan_repo(
                 if telemetry is not None:
                     telemetry.counter(f"scan.{phase_name}_work_seconds", duration)
             if result.content is None:
+                skipped_source_reasons[result.rel_path] = "unreadable"
                 progress.advance(task)
                 continue
             file_line_counts[result.rel_path] = result.line_count
@@ -1495,6 +1496,10 @@ def scan_repo(
 
     if telemetry is not None:
         telemetry.counter("scan.source_files_parsed", len(parsed_files))
+        for status, count in Counter(
+            p.parse_status for p in parsed_files.values()
+        ).items():
+            telemetry.counter(f"scan.parse_status.{status.value}", count)
         telemetry.counter("scan.endpoints_detected", len(api_endpoints))
     for phase_name in (
         "service_boundaries",
@@ -1552,7 +1557,8 @@ def scan_repo(
         file_services=file_services,
         scan_scope=sorted(normalized_scan_paths),
         unsupported_extensions=dict(unsupported_extensions),
-        skipped_source_files=dict(skipped_source_files),
+        skipped_source_files=dict(Counter(skipped_source_reasons.values())),
+        skipped_source_reasons=skipped_source_reasons,
         partial=scan_partial,
         doc_role_by_file=doc_role_by_file,
         ai_derived_exports=ai_derived_exports,

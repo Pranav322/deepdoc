@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .base import ParsedFile
+from .base import ParsedFile, ParseStatus
 from .csharp_parser import parse_csharp
 from .go_parser import parse_go
 from .java_parser import parse_java
@@ -61,5 +61,8 @@ def parse_file(path: Path, content: str | None = None) -> ParsedFile | None:
             except Exception:
                 cached_content = ""
         return ParsedFile(
-            path=path, language=language, raw_content=cached_content[:12000]
+            path=path,
+            language=language,
+            raw_content=cached_content[:12000],
+            parse_status=ParseStatus.FAILED,
         )

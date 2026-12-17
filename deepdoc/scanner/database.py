@@ -1,4 +1,4 @@
-from ..parser.python_facts import local_python_import_roots
+from .django_models import find_django_models
 from .common import (
     DatabaseGroup,
     DatabaseScan,
@@ -130,7 +130,7 @@ def discover_database_schema(
 
     # Phase 1: Detect model files from parsed content
     orm_counts: dict[str, int] = defaultdict(int)
-    local_roots = local_python_import_roots(file_contents)
+    django_by_path = find_django_models(parsed_files, file_contents)
 
     for file_path, content in file_contents.items():
         if not content:
@@ -181,14 +181,7 @@ def discover_database_schema(
                 result.schema_files.append(file_path)
 
         python_source = path_lower.endswith(".py")
-        django_models: list[str] = []
-        if python_source and "django" not in local_roots and parsed:
-            facts = parsed.python_facts_for_source(content)
-            django_bases = {"django.db.models.Model", "django.db.models.base.Model"}
-            for cls in facts.classes if facts is not None else ():
-                if django_bases.intersection(cls.bases):
-                    django_bases.add(cls.identity)
-                    django_models.append(cls.name)
+        django_models = django_by_path.get(file_path, [])
 
         # Check ORM patterns
         best_orm = ""

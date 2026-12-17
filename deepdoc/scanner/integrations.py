@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+from io import StringIO
+import tokenize
 from urllib.parse import urlsplit
 
 from .common import (
@@ -13,6 +16,7 @@ from .common import (
     defaultdict,
     re,
 )
+from .python_imports import RepositoryWildcardExports
 from ..llm import fit_prompt_sections
 from ..parser.python_facts import local_python_import_roots
 
@@ -96,6 +100,7 @@ def _collect_integration_candidates(
     ]
 
     local_roots = local_python_import_roots(file_contents)
+    wildcard_exports = RepositoryWildcardExports(parsed_files)
     for file_path, parsed in parsed_files.items():
         content = file_contents.get(file_path, "")
         if not content:
@@ -126,7 +131,9 @@ def _collect_integration_candidates(
         python_source = parsed.language == "python" or file_path.lower().endswith(".py")
         if python_source:
             candidates.extend(
-                _python_http_candidates(file_path, parsed, content, local_roots)
+                _python_http_candidates(
+                    file_path, parsed, content, local_roots, wildcard_exports
+                )
             )
         patterns = (
             http_patterns
@@ -365,38 +372,93 @@ def _normalize_integrations_heuristic(
     return identities
 
 
+_PYTHON_HTTP_MODULES = {"requests", "httpx"}
+_PYTHON_HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
+
+
+def _http_candidate(
+    path: str, evidence: str, url: str | None, confidence: float
+) -> IntegrationCandidate:
+    name = "unknown_http"
+    if url:
+        try:
+            parsed_url = urlsplit(url)
+            if parsed_url.hostname and parsed_url.scheme in {"https", "http"}:
+                name = parsed_url.hostname.split(".")[0].lower()
+        except ValueError:
+            pass
+    return IntegrationCandidate(
+        signal_type="http_client",
+        name_hint=name,
+        file_path=path,
+        evidence=evidence.strip()[:200],
+        confidence=confidence,
+    )
+
+
+def _legacy_python_http_calls(
+    source: str, local_roots: set[str]
+) -> Iterator[tuple[str, str | None]]:
+    """Recognize legacy direct calls in tokenized text when native parsing fails."""
+    tokens = []
+    try:
+        for item in tokenize.generate_tokens(StringIO(source).readline):
+            if item.type not in {tokenize.COMMENT, tokenize.NL}:
+                tokens.append(item)
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        # Complete calls before a malformed region remain usable.
+        pass
+    for i, module in enumerate(tokens):
+        if (
+            module.type != tokenize.NAME
+            or module.string not in _PYTHON_HTTP_MODULES - local_roots
+        ):
+            continue
+        if i and tokens[i - 1].string == ".":
+            continue
+        parts = [item.string for item in tokens[i + 1 : i + 4]]
+        if (
+            len(parts) != 3
+            or parts[0] != "."
+            or parts[1] not in _PYTHON_HTTP_METHODS
+            or parts[2] != "("
+        ):
+            continue
+        args = tokens[i + 4 : i + 7]
+        if [item.string for item in args[:2]] == ["url", "="]:
+            args = args[2:]
+        url = None
+        if args and args[0].type == tokenize.STRING:
+            literal = args[0].string
+            if literal.startswith(("'", '"')):
+                url = literal.strip("'\"")
+        yield module.line, url
+
+
 def _python_http_candidates(
-    path: str, parsed: ParsedFile, content: str, local_roots: set[str]
+    path: str,
+    parsed: ParsedFile,
+    content: str,
+    local_roots: set[str],
+    wildcard_exports: RepositoryWildcardExports,
 ) -> list[IntegrationCandidate]:
-    facts = parsed.python_facts_for_source(content)
+    facts = wildcard_exports.facts_for(path, parsed, content)
     if facts is None:
-        return []
+        return [
+            _http_candidate(path, line, url, 0.4)
+            for line, url in _legacy_python_http_calls(content, local_roots)
+        ]
     lines = re.split(r"\r\n|\r|\n", content)
     candidates = []
     for call in facts.calls:
         module, _, method = call.target.partition(".")
-        if module not in {"requests", "httpx"} or module in local_roots:
+        if module not in _PYTHON_HTTP_MODULES or module in local_roots:
             continue
-        if method not in {"get", "post", "put", "patch", "delete"}:
+        if method not in _PYTHON_HTTP_METHODS:
             continue
         url = call.keyword_url if call.keyword_url is not None else call.first_argument
-        name = "unknown_http"
-        if url:
-            try:
-                parsed_url = urlsplit(url)
-                host = parsed_url.hostname
-            except ValueError:
-                host = None
-            if host and parsed_url.scheme in {"https", "http"}:
-                name = host.split(".")[0].lower()
         candidates.append(
-            IntegrationCandidate(
-                signal_type="http_client",
-                name_hint=name,
-                file_path=path,
-                evidence=lines[call.span.start_line - 1].strip()[:200],
-                confidence=0.6,
-            )
+            _http_candidate(path, lines[call.span.start_line - 1], url, 0.6)
         )
     return candidates
 

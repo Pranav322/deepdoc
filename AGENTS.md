@@ -91,7 +91,7 @@ Guidance for coding agents working in this repository.
 
 ### Other modules
 
-- `deepdoc/parser/python_facts.py` extracts file-local Python facts from the full source and discards the AST. Django model and Python `requests` and `httpx` detection use proven bindings from these facts. Relative imports, cross-module re-exports, and ambiguous bindings do not establish identities. Existing route and runtime analysis retain their own resolution paths.
+- `deepdoc/parser/python_facts.py` extracts file-local Python facts from the full source and discards the AST. Django model and Python `requests` and `httpx` detection use proven bindings from these facts. Django model discovery follows uniquely resolved repository bases, including relative imports. Python HTTP detection uses a lower-confidence token fallback only when native facts are unavailable. Repository-local wildcard exports preserve earlier HTTP bindings only when their exports can be bounded. Existing route and runtime analysis retain their own resolution paths.
 - `ParsedFile.parse_status` distinguishes full, partial, fallback, and failed extraction. `RepoScan.skipped_source_reasons` records skipped paths and produces the existing aggregate counts. The repository model and SQLite index use per-file status. Skipped index rows have no source hash, symbols, or imports. Existing index schema and stored status values remain readable.
 - `deepdoc/llm/retry.py` — `is_retryable_llm_error()`; single source of truth for transient-vs-fatal LLM error classification (used by both retry loops)
 - `deepdoc/llm/rate_limit.py` — provider-neutral shared concurrency/RPM/TPM limiter with adaptive cooldown; one limiter belongs to each model service/client

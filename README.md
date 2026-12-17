@@ -87,9 +87,11 @@ Embeddings default to a local `fastembed` model, so one API key is usually enoug
 
 DeepDoc uses Python syntax and import bindings to identify Django models and
 outbound calls to `requests` and `httpx`. It can follow direct imports,
-aliases, and inheritance declared in the same file. Ambiguous bindings,
-relative imports, and cross-module re-exports are left unresolved by these
-detectors.
+aliases, and Django model inheritance across files in the scanned repository.
+A class with an unavailable imported base needs an executable Django field
+declaration to count as a model. When native Python parsing fails, recognizable
+direct HTTP calls can still contribute lower-confidence evidence. Comments and
+string examples do not produce HTTP evidence through this fallback.
 
 The generation scan summary reports partial, fallback, and failed parses.
 Files skipped for scan limits or read errors are tracked by path in the local

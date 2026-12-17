@@ -54,6 +54,8 @@ class ClassFact:
     span: SourceSpan
     identity: str
     bases: tuple[str, ...]
+    module_level: bool = False
+    has_django_fields: bool = False
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,8 @@ class PythonFacts:
     bindings: tuple[BindingFact, ...]
     calls: tuple[CallFact, ...]
     classes: tuple[ClassFact, ...]
+    module_writes: frozenset[str]
+    module_wildcards: tuple[str, ...]
 
 
 def _imports(node: ast.Import | ast.ImportFrom) -> dict[str, str]:
@@ -74,12 +78,13 @@ def _imports(node: ast.Import | ast.ImportFrom) -> dict[str, str]:
             )
             for item in node.names
         }
+    prefix = "." * node.level + (f"{node.module}." if node.module else "")
     return {
-        item.asname or item.name: (
-            f"{node.module}.{item.name}"
-            if node.module and not node.level and item.name != "*"
-            else ""
-        )
+        item.asname or item.name: prefix + item.name
+        if item.name != "*"
+        else prefix.removesuffix(".")
+        if node.module
+        else prefix
         for item in node.names
     }
 
@@ -91,6 +96,13 @@ def _written_names(node: ast.AST) -> Iterator[str]:
         return
     if isinstance(node, (ast.Import, ast.ImportFrom)):
         yield from _imports(node)
+        return
+    if isinstance(
+        node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.Lambda)
+    ):
+        for child in ast.walk(node):
+            if isinstance(child, ast.NamedExpr):
+                yield from _written_names(child.target)
         return
     if isinstance(node, (ast.Global, ast.Nonlocal)):
         yield from node.names
@@ -125,20 +137,86 @@ def _resolve(node: ast.expr, bindings: dict[str, str]) -> str:
 def _string(node: ast.expr | None) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
+    if isinstance(node, ast.JoinedStr) and node.values:
+        prefix = node.values[0]
+        if isinstance(prefix, ast.Constant) and isinstance(prefix.value, str):
+            # A dynamic path still identifies the host if the authority is literal.
+            scheme, _, remainder = prefix.value.partition("://")
+            if scheme in {"http", "https"} and "/" in remainder:
+                return prefix.value
     return None
 
 
+def _has_django_fields(node: ast.ClassDef, bindings: dict[str, str]) -> bool:
+    """Use executable class assignments as corroboration for an unresolved base."""
+    local = bindings.copy()
+    for statement in node.body:
+        if isinstance(statement, (ast.Assign, ast.AnnAssign)) and isinstance(
+            statement.value, ast.Call
+        ):
+            target = _resolve(statement.value.func, local)
+            if target.startswith(
+                ("django.db.models.", "django.contrib.gis.db.models.")
+            ):
+                name = target.rsplit(".", 1)[-1]
+                if name.endswith("Field") or name in {
+                    "ForeignKey",
+                    "OneToOneField",
+                    "ManyToManyField",
+                }:
+                    return True
+        for name in _written_names(statement):
+            local.pop(name, None)
+    return False
+
+
+def _parameters(args: ast.arguments) -> set[str]:
+    return {
+        arg.arg
+        for arg in (
+            *args.posonlyargs,
+            *args.args,
+            *args.kwonlyargs,
+            args.vararg,
+            args.kwarg,
+        )
+        if arg is not None
+    }
+
+
 class _Extractor:
-    def __init__(self, module: ast.Module) -> None:
+    def __init__(
+        self, module: ast.Module, wildcard_exports: dict[str, frozenset[str]]
+    ) -> None:
         self.imports: list[ImportFact] = []
         self.bindings: list[BindingFact] = []
         self.calls: list[CallFact] = []
         self.classes: list[ClassFact] = []
+        self.wildcard_exports = wildcard_exports
+        self.module_wildcards = tuple(
+            _imports(node)["*"]
+            for node in ast.walk(module)
+            if isinstance(node, ast.ImportFrom)
+            and any(item.name == "*" for item in node.names)
+        )
         writes = Counter(name for stmt in module.body for name in _written_names(stmt))
+        self.module_writes = frozenset(writes) | {
+            node.func.id
+            for node in ast.walk(module)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"exec", "globals", "locals", "setattr"}
+        }
+        if "*" in writes and all(
+            name in wildcard_exports for name in self.module_wildcards
+        ):
+            del writes["*"]
+            for name in self.module_wildcards:
+                writes.update(wildcard_exports[name])
         global_writes = {
             name
             for node in ast.walk(module)
-            if isinstance(node, ast.Global)
+            if isinstance(node, (ast.Global, ast.Nonlocal))
             for name in node.names
         }
         self.stable_globals = {
@@ -148,18 +226,21 @@ class _Extractor:
         }
 
     def expression(self, node: ast.AST, bindings: dict[str, str]) -> None:
-        # Comprehensions and lambdas have their own bindings.
+        if isinstance(node, ast.stmt):
+            return
         if isinstance(
-            node,
-            (
-                ast.stmt,
-                ast.Lambda,
-                ast.ListComp,
-                ast.SetComp,
-                ast.DictComp,
-                ast.GeneratorExp,
-            ),
+            node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
         ):
+            self.comprehension(node, bindings)
+            return
+        if isinstance(node, ast.Lambda):
+            for default in (*node.args.defaults, *node.args.kw_defaults):
+                if default is not None:
+                    self.expression(default, bindings)
+            local = bindings.copy()
+            for name in _parameters(node.args):
+                local.pop(name, None)
+            self.expression(node.body, local)
             return
         if isinstance(node, ast.Call):
             target = _resolve(node.func, bindings)
@@ -182,36 +263,69 @@ class _Extractor:
         for child in ast.iter_child_nodes(node):
             self.expression(child, bindings)
 
+    def comprehension(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+        bindings: dict[str, str],
+    ) -> None:
+        local = bindings.copy()
+        for generator in node.generators:
+            self.expression(generator.iter, local)
+            for name in _written_names(generator.target):
+                local.pop(name, None)
+            for condition in generator.ifs:
+                self.expression(condition, local)
+        elements = (
+            (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        )
+        for element in elements:
+            self.expression(element, local)
+
     def function(
         self,
         node: ast.FunctionDef | ast.AsyncFunctionDef,
         bindings: dict[str, str],
-        nested: bool,
+        stable: set[str],
     ) -> None:
-        args = node.args
-        parameters = {
-            argument.arg
-            for argument in (
-                *args.posonlyargs,
-                *args.args,
-                *args.kwonlyargs,
-                args.vararg,
-                args.kwarg,
-            )
-            if argument is not None
-        }
-        shadowed = parameters | {
-            name for stmt in node.body for name in _written_names(stmt)
-        }
+        writes = Counter(name for stmt in node.body for name in _written_names(stmt))
+        shadowed = _parameters(node.args) | writes.keys()
         inherited = {
             name: value
             for name, value in bindings.items()
-            if name not in shadowed and not nested and name in self.stable_globals
+            if name not in shadowed and name in stable and "*" not in writes
         }
-        self.block(node.body, inherited, nested=True)
+        stable_locals = {
+            name
+            for name, count in writes.items()
+            if count == 1 and name not in _parameters(node.args) and "*" not in writes
+        }
+        self.block(node.body, inherited, set(inherited) | stable_locals)
+
+    def branch(self, node: ast.AST, bindings: dict[str, str], stable: set[str]) -> None:
+        for _, value in ast.iter_fields(node):
+            if (
+                isinstance(value, list)
+                and value
+                and all(isinstance(item, ast.stmt) for item in value)
+            ):
+                # Statements within one branch share bindings in source order.
+                self.block(value, bindings.copy(), stable)
+            elif isinstance(value, list):
+                for item in value:
+                    if isinstance(item, (ast.ExceptHandler, ast.match_case)):
+                        self.branch(item, bindings.copy(), stable)
+                    elif isinstance(item, ast.AST):
+                        self.expression(item, bindings)
+            elif isinstance(value, ast.AST):
+                self.expression(value, bindings)
 
     def block(
-        self, body: list[ast.stmt], bindings: dict[str, str], *, nested: bool = False
+        self,
+        body: list[ast.stmt],
+        bindings: dict[str, str],
+        stable: set[str],
+        *,
+        module_level: bool = False,
     ) -> None:
         for node in body:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -220,8 +334,13 @@ class _Extractor:
                     for name, target in _imports(node).items()
                 ]
                 self.imports.extend(imported)
-                if any(fact.local_name == "*" for fact in imported):
-                    bindings.clear()
+                if imported[0].local_name == "*":
+                    exported = self.wildcard_exports.get(imported[0].target or "")
+                    if exported is None:
+                        bindings.clear()
+                    else:
+                        for name in exported:
+                            bindings.pop(name, None)
                 else:
                     bindings.update(
                         (fact.local_name, fact.target or "") for fact in imported
@@ -230,7 +349,7 @@ class _Extractor:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 self.bindings.append(BindingFact(node.name, SourceSpan.from_node(node)))
                 bindings.pop(node.name, None)
-                self.function(node, bindings, nested)
+                self.function(node, bindings, stable)
                 continue
             if isinstance(node, ast.ClassDef):
                 self.bindings.append(BindingFact(node.name, SourceSpan.from_node(node)))
@@ -241,18 +360,21 @@ class _Extractor:
                         SourceSpan.from_node(node),
                         identity,
                         tuple(_resolve(base, bindings) for base in node.bases),
+                        module_level,
+                        _has_django_fields(node, bindings),
                     )
                 )
                 # Class locals do not form the lexical scope of their methods.
                 for member in node.body:
                     if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        self.function(member, bindings, nested)
+                        self.function(member, bindings, stable)
                 bindings[node.name] = identity
                 continue
 
             names = set(_written_names(node))
             compound = any(
-                isinstance(child, ast.stmt) for child in ast.iter_child_nodes(node)
+                isinstance(child, (ast.stmt, ast.match_case))
+                for child in ast.iter_child_nodes(node)
             )
             if "*" in names:
                 bindings.clear()
@@ -270,38 +392,56 @@ class _Extractor:
                     self.expression(child, bindings)
             else:
                 # Conditional writes cannot establish a binding beyond the branch.
-                for child in ast.iter_child_nodes(node):
-                    if isinstance(child, ast.stmt):
-                        self.block([child], bindings.copy(), nested=nested)
-                    else:
-                        self.expression(child, bindings)
+                self.branch(node, bindings, stable)
             for name in names:
                 bindings.pop(name, None)
 
 
-def extract_python_facts(source: str) -> PythonFacts | None:
+def extract_python_facts(
+    source: str, *, wildcard_exports: dict[str, frozenset[str]] | None = None
+) -> PythonFacts | None:
     """Extract conservative facts without retaining the native AST."""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return None
-    extractor = _Extractor(tree)
-    extractor.block(tree.body, {})
+    try:
+        extractor = _Extractor(tree, wildcard_exports or {})
+        extractor.block(tree.body, {}, extractor.stable_globals, module_level=True)
+    except RecursionError:
+        return None
     return PythonFacts(
         tuple(extractor.imports),
         tuple(extractor.bindings),
         tuple(extractor.calls),
         tuple(extractor.classes),
+        extractor.module_writes,
+        extractor.module_wildcards,
     )
 
 
+def python_module_name(path: str) -> str:
+    """An absolute module name for the repository root or a src layout."""
+    parts = path.split("/")
+    if len(parts) > 1 and parts[0] == "src":
+        parts = parts[1:]
+    if not parts[-1].endswith(".py"):
+        return ""
+    parts[-1] = parts[-1].removesuffix(".py")
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
 def local_python_import_roots(paths: dict[str, str]) -> set[str]:
-    """Possible repository-local absolute import roots, including src layouts."""
+    """Top-level importable modules and regular packages."""
     roots = set()
     for path in paths:
         parts = path.split("/")
-        if not parts[-1].endswith(".py"):
-            continue
-        for part in parts:
-            roots.add(part.removesuffix(".py"))
+        if len(parts) > 1 and parts[0] == "src":
+            parts = parts[1:]
+        if len(parts) == 1 or (len(parts) == 2 and parts[-1] == "__init__.py"):
+            module = python_module_name(path)
+            if module:
+                roots.add(module)
     return roots

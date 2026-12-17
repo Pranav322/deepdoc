@@ -12,7 +12,44 @@ from ..language_support import language_name_for_extension
 from ..source_metadata import KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS
 from ..telemetry import RunTelemetry
 from ..docs_system import classify_doc_role, DocRole
-from .common import *
+from .common import (
+    APIEndpoint,
+    ASSIGN_PROMPT,
+    ASSIGN_SYSTEM,
+    Any,
+    BarColumn,
+    CLASSIFY_PROMPT,
+    CLASSIFY_SYSTEM,
+    CONFIG_FILE_PATTERNS,
+    DocBucket,
+    DocPlan,
+    ENTRY_POINT_NAMES,
+    FRAMEWORK_INDICATORS,
+    LLMClient,
+    PROPOSE_PROMPT,
+    PROPOSE_SYSTEM,
+    Panel,
+    ParsedFile,
+    Path,
+    Progress,
+    RepoScan,
+    SpinnerColumn,
+    TaskProgressColumn,
+    TextColumn,
+    build_call_graph,
+    classify_source_kind,
+    defaultdict,
+    detect_endpoints,
+    discover_debug_signals,
+    endpoint_publication_decision,
+    fnmatch,
+    json,
+    os,
+    parse_file,
+    resolve_repo_endpoints,
+    supported_extensions,
+    time,
+)
 from .common import console
 
 

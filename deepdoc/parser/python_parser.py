@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 from .base import ParsedFile, ParseStatus, Symbol
-from .python_facts import extract_python_facts
+from .python_facts import PythonFacts, extract_python_facts
 
 try:
     from tree_sitter import Language, Parser
@@ -23,11 +23,13 @@ except Exception:
     _TS_AVAILABLE = False
 
 
-def parse_python(path: Path, content: str, language: str) -> ParsedFile:
+def parse_python(
+    path: Path, content: str, language: str, *, cached_facts: PythonFacts | None = None
+) -> ParsedFile:
     symbols: list[Symbol] = []
     imports: list[str] = []
 
-    facts = extract_python_facts(content)
+    facts = cached_facts if cached_facts is not None else extract_python_facts(content)
     if _TS_AVAILABLE:
         parser = Parser(PY_LANGUAGE)
         tree = parser.parse(bytes(content, "utf8"))

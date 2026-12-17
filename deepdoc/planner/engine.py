@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import click
@@ -10,6 +11,8 @@ import click
 from ..llm import ModelCapabilityError, fit_prompt_sections
 from ..manifest import file_hash
 from ..parser.base import ParseStatus
+from ..parser.python_facts import PythonFacts
+from ..python_fact_cache import PythonFactReader
 from ..language_support import language_name_for_extension
 from ..source_metadata import KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS
 from ..telemetry import RunTelemetry
@@ -87,14 +90,20 @@ def _build_repo_model_if_wanted(
         pass
 
 
-def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) -> None:
+def _persist_scan_index(
+    repo_root: Path,
+    scan: RepoScan,
+    cfg: dict[str, Any],
+    *,
+    fact_misses: set[str],
+) -> None:
     """Write scan results to the persistent index and content store.
 
     Controlled by ``scan.persistent_index`` config key (default: True).
     RepoScan dicts remain fully populated — this is an additive write,
     not a replacement.
     """
-    if not cfg.get("scan", {}).get("persistent_index", True):
+    if not (cfg.get("scan", {}) or {}).get("persistent_index", True):
         return
     try:
         from ..content_store import ContentStore
@@ -102,6 +111,8 @@ def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) ->
 
         content_store = ContentStore(repo_root)
         with PersistentIndex(repo_root) as index:
+            fact_rows: list[tuple[str, str, PythonFacts]] = []
+            invalidate_facts = set(scan.skipped_source_reasons)
             for rel_path, content in getattr(scan, "file_contents", {}).items():
                 content_hash = content_store.put(content)
 
@@ -111,6 +122,13 @@ def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) ->
                 )
                 parsed = getattr(scan, "parsed_files", {}).get(rel_path_str)
                 line_count = getattr(scan, "file_line_counts", {}).get(rel_path_str, 0)
+                if rel_path_str in fact_misses:
+                    if parsed is not None and parsed.python_facts is not None:
+                        fact_rows.append(
+                            (rel_path_str, content_hash, parsed.python_facts)
+                        )
+                    else:
+                        invalidate_facts.add(rel_path_str)
 
                 status = (
                     parsed.parse_status
@@ -138,6 +156,18 @@ def _persist_scan_index(repo_root: Path, scan: RepoScan, cfg: dict[str, Any]) ->
                 )
                 index.upsert_symbols(file_id, [])
                 index.upsert_imports(file_id, [])
+
+            # Targeted and interrupted scans cannot establish repository-wide absence.
+            retained = None
+            if not scan.partial and not scan.scan_scope:
+                retained = {
+                    path
+                    for path, parsed in scan.parsed_files.items()
+                    if parsed.python_facts is not None
+                }
+            index.sync_python_facts(
+                fact_rows, invalidate=invalidate_facts, retained=retained
+            )
     except Exception:
         pass
 
@@ -975,6 +1005,7 @@ class _SourceScanResult:
     endpoints: tuple[APIEndpoint, ...]
     source_bytes: int
     timings: dict[str, float]
+    python_fact_cache_hit: bool | None = None
 
 
 # Generated/minified/vendored path signals — skip rather than LLM-cluster.
@@ -1011,7 +1042,10 @@ def _skip_reason_for_source_file(
 
 
 def _scan_one_source_file(
-    fpath: Path, rel_path: str, language: str
+    fpath: Path,
+    rel_path: str,
+    language: str,
+    fact_reader: PythonFactReader | None = None,
 ) -> _SourceScanResult:
     """Read, parse, and inspect one source without mutating shared scan state."""
     timings: dict[str, float] = {}
@@ -1055,7 +1089,16 @@ def _scan_one_source_file(
     timings["framework_detection"] = time.perf_counter() - started
 
     started = time.perf_counter()
-    parsed = parse_file(fpath, content=content)
+    cache_hit = None
+    cached = None
+    if fact_reader is not None and fpath.suffix.lower() == ".py":
+        cached = fact_reader.lookup(rel_path, content)
+        cache_hit = cached is not None
+    parsed = (
+        parse_file(fpath, content=content, cached_python_facts=cached)
+        if cached is not None
+        else parse_file(fpath, content=content)
+    )
     summary = ""
     if parsed:
         summary_parts = []
@@ -1087,6 +1130,7 @@ def _scan_one_source_file(
         endpoints=endpoints,
         source_bytes=len(content.encode("utf-8")),
         timings=timings,
+        python_fact_cache_hit=cache_hit,
     )
 
 
@@ -1392,42 +1436,61 @@ def scan_repo(
             min(configured_workers, len(source_work)) if source_work else 0
         )
         stage_started = time.perf_counter()
-        if effective_workers > 1 and len(source_work) >= 8:
+        fact_misses: set[str] = set()
+        reader_context = (
+            PythonFactReader(repo_root)
+            if scan_cfg.get("persistent_index", True)
+            else nullcontext(None)
+        )
+        with reader_context as fact_reader:
+            if effective_workers > 1 and len(source_work) >= 8:
 
-            def _parallel_results():
-                with ThreadPoolExecutor(max_workers=effective_workers) as executor:
-                    yield from executor.map(
-                        lambda item: _scan_one_source_file(*item), source_work
+                def _parallel_results():
+                    with ThreadPoolExecutor(max_workers=effective_workers) as executor:
+                        yield from executor.map(
+                            lambda item: _scan_one_source_file(*item, fact_reader),
+                            source_work,
+                        )
+
+                source_results = _parallel_results()
+            else:
+                source_results = (
+                    _scan_one_source_file(*item, fact_reader) for item in source_work
+                )
+
+            for result in source_results:
+                if result.python_fact_cache_hit is False:
+                    fact_misses.add(result.rel_path)
+                if result.python_fact_cache_hit is not None and telemetry is not None:
+                    outcome = "hit" if result.python_fact_cache_hit else "miss"
+                    telemetry.counter(f"scan.python_facts_cache.{outcome}")
+                progress.update(
+                    task, description=f"[dim]Scanning {result.rel_path}[/dim]"
+                )
+                for phase_name, duration in result.timings.items():
+                    scan_timings[phase_name] = (
+                        scan_timings.get(phase_name, 0.0) + duration
                     )
-
-            source_results = _parallel_results()
-        else:
-            source_results = (_scan_one_source_file(*item) for item in source_work)
-
-        for result in source_results:
-            progress.update(task, description=f"[dim]Scanning {result.rel_path}[/dim]")
-            for phase_name, duration in result.timings.items():
-                scan_timings[phase_name] = scan_timings.get(phase_name, 0.0) + duration
+                    if telemetry is not None:
+                        telemetry.counter(f"scan.{phase_name}_work_seconds", duration)
+                if result.content is None:
+                    skipped_source_reasons[result.rel_path] = "unreadable"
+                    progress.advance(task)
+                    continue
+                file_line_counts[result.rel_path] = result.line_count
+                file_contents[result.rel_path] = result.content
+                file_content_hashes[result.rel_path] = result.content_hash
                 if telemetry is not None:
-                    telemetry.counter(f"scan.{phase_name}_work_seconds", duration)
-            if result.content is None:
-                skipped_source_reasons[result.rel_path] = "unreadable"
+                    telemetry.counter("scan.source_files_read")
+                    telemetry.counter("scan.source_bytes_read", result.source_bytes)
+                if result.frameworks:
+                    file_frameworks[result.rel_path] = list(result.frameworks)
+                    frameworks.update(result.frameworks)
+                if result.parsed:
+                    parsed_files[result.rel_path] = result.parsed
+                    file_summaries[result.rel_path] = result.summary
+                raw_api_endpoints.extend(result.endpoints)
                 progress.advance(task)
-                continue
-            file_line_counts[result.rel_path] = result.line_count
-            file_contents[result.rel_path] = result.content
-            file_content_hashes[result.rel_path] = result.content_hash
-            if telemetry is not None:
-                telemetry.counter("scan.source_files_read")
-                telemetry.counter("scan.source_bytes_read", result.source_bytes)
-            if result.frameworks:
-                file_frameworks[result.rel_path] = list(result.frameworks)
-                frameworks.update(result.frameworks)
-            if result.parsed:
-                parsed_files[result.rel_path] = result.parsed
-                file_summaries[result.rel_path] = result.summary
-            raw_api_endpoints.extend(result.endpoints)
-            progress.advance(task)
 
         stage_elapsed = time.perf_counter() - stage_started
         scan_timings["parallel_file_stage"] = stage_elapsed
@@ -1567,7 +1630,7 @@ def scan_repo(
 
     _build_repo_model_if_wanted(repo_scan, str(repo_root), cfg)
 
-    _persist_scan_index(repo_root, repo_scan, cfg)
+    _persist_scan_index(repo_root, repo_scan, cfg, fact_misses=fact_misses)
 
     return repo_scan
 

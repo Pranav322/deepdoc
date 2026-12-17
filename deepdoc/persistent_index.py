@@ -10,11 +10,15 @@ its rows without creating duplicates.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import json
 import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
+
+from .parser.python_facts import PythonFacts
+from . import python_fact_cache
 
 
 class PersistentIndex:
@@ -165,6 +169,46 @@ class PersistentIndex:
     # Read API (thread-safe — each thread gets its own connection)
     # ------------------------------------------------------------------
 
+    def sync_python_facts(
+        self,
+        rows: Iterable[tuple[str, str, PythonFacts]],
+        *,
+        invalidate: set[str],
+        retained: set[str] | None,
+    ) -> None:
+        """Update file-local facts atomically after all parser workers finish."""
+
+        def serialized():
+            for path, digest, facts in rows:
+                payload, checksum = python_fact_cache.encode_facts(facts)
+                yield path, digest, python_fact_cache.CACHE_VERSION, payload, checksum
+
+        conn = self._ensure_write_conn()
+        with self._write_lock, conn:
+            if retained is not None:
+                invalidate = invalidate | {
+                    path
+                    for (path,) in conn.execute(
+                        "SELECT rel_path FROM python_source_facts"
+                    )
+                    if path not in retained
+                }
+            conn.executemany(
+                "DELETE FROM python_source_facts WHERE rel_path = ?",
+                ((path,) for path in sorted(invalidate)),
+            )
+            conn.executemany(
+                """INSERT INTO python_source_facts
+                (rel_path, content_hash, version, payload, payload_hash)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(rel_path) DO UPDATE SET
+                    content_hash=excluded.content_hash,
+                    version=excluded.version,
+                    payload=excluded.payload,
+                    payload_hash=excluded.payload_hash""",
+                serialized(),
+            )
+
     def file_id_for(self, rel_path: str) -> int:
         conn = self._ensure_read_conn()
         row = conn.execute(
@@ -309,7 +353,7 @@ class PersistentIndex:
     def _init_db(self) -> None:
         conn = self._ensure_write_conn()
         with self._write_lock:
-            conn.executescript(self._SCHEMA)
+            conn.executescript(self._SCHEMA + python_fact_cache.SCHEMA)
             conn.commit()
 
     def _ensure_write_conn(self) -> sqlite3.Connection:

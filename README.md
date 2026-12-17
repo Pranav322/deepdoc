@@ -97,6 +97,11 @@ The generation scan summary reports partial, fallback, and failed parses.
 Files skipped for scan limits or read errors are tracked by path in the local
 index, so they do not affect the reported parse status of other files.
 
+With `scan.persistent_index` enabled, repeated scans reuse Python source facts
+for unchanged paths. DeepDoc still extracts symbols and resolves cross-file
+relationships against current source. Set `scan.persistent_index: false` to
+disable the local index and fact cache.
+
 ## Keep docs current in CI
 
 ```yaml

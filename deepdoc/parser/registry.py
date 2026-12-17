@@ -10,6 +10,7 @@ from .go_parser import parse_go
 from .java_parser import parse_java
 from .js_ts_parser import parse_js_ts
 from .php_parser import parse_php
+from .python_facts import PythonFacts
 from .python_parser import parse_python
 from .rust_parser import parse_rust
 from .vue_parser import parse_vue
@@ -42,7 +43,12 @@ def language_for_extension(ext: str) -> str:
     return entry[0] if entry else ""
 
 
-def parse_file(path: Path, content: str | None = None) -> ParsedFile | None:
+def parse_file(
+    path: Path,
+    content: str | None = None,
+    *,
+    cached_python_facts: PythonFacts | None = None,
+) -> ParsedFile | None:
     """Parse a source file. Returns None if extension not supported."""
     ext = path.suffix.lower()
     if ext not in _REGISTRY:
@@ -52,6 +58,10 @@ def parse_file(path: Path, content: str | None = None) -> ParsedFile | None:
     try:
         if cached_content is None:
             cached_content = path.read_text(encoding="utf-8", errors="replace")
+        if cached_python_facts is not None and parser_fn is parse_python:
+            return parse_python(
+                path, cached_content, language, cached_facts=cached_python_facts
+            )
         return parser_fn(path, cached_content, language)
     except Exception:
         # Graceful degradation — return minimal parsed file

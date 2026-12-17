@@ -1,3 +1,4 @@
+from .endpoint_refs import _stable_specialized_slug
 from .common import (
     Any,
     DECOMPOSE_PROMPT,
@@ -472,6 +473,7 @@ def _apply_decompose_result(
             sub_slug = f"{sub_slug}-{bucket.slug[:8]}"
         if sub_slug in existing_slugs:
             sub_slug = f"{sub_slug}-{i}"
+        sub_slug = _stable_specialized_slug(sub_slug, existing_slugs)
         existing_slugs.add(sub_slug)
 
         sub_bucket = DocBucket(
@@ -725,6 +727,10 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
     """
     threshold = cfg.get("consolidation_similarity_threshold", 0.55)
     buckets = list(plan.buckets)
+    slug_to_bucket = {bucket.slug: bucket for bucket in buckets}
+    if len(slug_to_bucket) != len(buckets):
+        # A slug is the merge identity. Leave ambiguous input for plan validation.
+        return plan
     merged_slugs: set[str] = set()
 
     # Pre-compute token sets for all buckets
@@ -781,19 +787,20 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
         return plan
 
     # Execute merges
-    slug_to_bucket = {b.slug: b for b in buckets}
+    absorbed_slugs: set[str] = set()
     for victim_slug, target_slug in merge_map.items():
         # Follow chains: if target was also merged, find the final target
         final_target = target_slug
         visited: set[str] = set()
-        while final_target in merge_map:
-            if final_target in visited:
-                break
+        while final_target in merge_map and final_target not in visited:
             visited.add(final_target)
             final_target = merge_map[final_target]
+        if final_target in visited:
+            continue
 
         target = slug_to_bucket[final_target]
         victim = slug_to_bucket[victim_slug]
+        absorbed_slugs.add(victim_slug)
 
         # Merge owned_files (deduplicated, preserving order)
         existing_files = set(target.owned_files)
@@ -834,7 +841,9 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
             delattr(target, "_semantic_tokens")
 
     # Remove merged buckets
-    new_buckets = [b for b in buckets if b.slug not in merged_slugs]
+    if not absorbed_slugs:
+        return plan
+    new_buckets = [b for b in buckets if b.slug not in absorbed_slugs]
 
     # Clean up nav_structure
     new_nav = {}
@@ -858,10 +867,9 @@ def _consolidate_similar_buckets(plan: DocPlan, cfg: dict[str, Any]) -> DocPlan:
     plan.buckets = new_buckets
     plan.nav_structure = new_nav
 
-    if merged_slugs:
-        console.print(
-            f"[green]  Consolidated {len(merged_slugs)} duplicate bucket(s) "
-            f"→ {len(new_buckets)} buckets remaining[/green]"
-        )
+    console.print(
+        f"[green]  Consolidated {len(absorbed_slugs)} duplicate bucket(s) "
+        f"→ {len(new_buckets)} buckets remaining[/green]"
+    )
 
     return plan

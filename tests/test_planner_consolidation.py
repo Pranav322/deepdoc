@@ -682,3 +682,39 @@ def test_planner_entrypoints_share_the_tested_helpers():
         engine._consolidate_similar_buckets
         is bucket_refinement._consolidate_similar_buckets
     )
+
+
+def test_decomposition_reserves_a_unique_slug_after_all_suffixes_collide():
+    from deepdoc.planner.bucket_refinement import _apply_decompose_result
+
+    parent = _make_bucket("parent", "Parent")
+    existing = {"parent", "topic", "topic-parent", "topic-parent-0", "topic-parent-0-2"}
+    nav = {"Integrations": ["parent", "topic-parent-0"]}
+
+    buckets, slugs = _apply_decompose_result(
+        parent,
+        {"sub_topics": [{"slug": "topic", "title": "Topic"}]},
+        existing,
+        nav,
+    )
+
+    assert slugs == ["topic-parent-0-3"]
+    assert buckets[0].slug == slugs[0]
+    assert nav["Integrations"] == ["topic-parent-0"]
+    assert nav["Integrations > Parent"] == slugs
+    assert slugs[0] in existing
+
+
+def test_consolidation_preserves_both_buckets_when_input_slugs_collide():
+    first = _make_bucket("topic", "Warehouse sync", owned_symbols=["first"])
+    second = _make_bucket("topic", "Warehouse sync", owned_symbols=["second"])
+    plan = DocPlan(
+        buckets=[first, second],
+        nav_structure={"Integrations": ["topic"]},
+        skipped_files=[],
+    )
+
+    _consolidate_similar_buckets(plan, {})
+
+    assert [bucket.owned_symbols for bucket in plan.buckets] == [["first"], ["second"]]
+    assert plan.nav_structure == {"Integrations": ["topic"]}

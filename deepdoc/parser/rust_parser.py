@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 
 try:
     from tree_sitter import Language, Parser
@@ -36,8 +36,10 @@ def parse_rust(path: Path, content: str, language: str) -> ParsedFile:
         tree = parser.parse(bytes(content, "utf8"))
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports)
+        status = ParseStatus.PARTIAL if tree.root_node.has_error else ParseStatus.FULL
     else:
         symbols, imports = _regex_fallback(content)
+        status = ParseStatus.FALLBACK
 
     return ParsedFile(
         path=path,
@@ -45,6 +47,7 @@ def parse_rust(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
     )
 
 
@@ -58,7 +61,13 @@ def _walk(node, lines: list[str], symbols: list[Symbol], imports: list[str]) -> 
     _walk_with_attrs(node, lines, symbols, imports, [])
 
 
-def _walk_with_attrs(node, lines: list[str], symbols: list[Symbol], imports: list[str], pending_attrs: list[str]) -> None:
+def _walk_with_attrs(
+    node,
+    lines: list[str],
+    symbols: list[Symbol],
+    imports: list[str],
+    pending_attrs: list[str],
+) -> None:
     t = node.type
 
     if t == "use_declaration":
@@ -114,8 +123,12 @@ def _walk_with_attrs(node, lines: list[str], symbols: list[Symbol], imports: lis
 
 
 def _add_fn(
-    node, lines: list[str], symbols: list[Symbol], attrs: list[str],
-    *, kind: Literal["function", "method"] = "function",
+    node,
+    lines: list[str],
+    symbols: list[Symbol],
+    attrs: list[str],
+    *,
+    kind: Literal["function", "method"] = "function",
 ) -> None:
     name = _item_name(node)
     if not name:
@@ -124,15 +137,25 @@ def _add_fn(
     doc = _gather_doc_comments(node, lines)
     sig = _node_text(node)[:300]
     body = _node_body_preview(node, lines, 8)
-    symbols.append(Symbol(
-        name=name, kind=kind, signature=sig, docstring=doc,
-        body_preview=body, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility="public" if pub else "", is_exported=pub,
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind=kind,
+            signature=sig,
+            docstring=doc,
+            body_preview=body,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility="public" if pub else "",
+            is_exported=pub,
+        )
+    )
 
 
-def _add_struct(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
+def _add_struct(
+    node, lines: list[str], symbols: list[Symbol], attrs: list[str]
+) -> None:
     name = _item_name(node)
     if not name:
         return
@@ -140,12 +163,20 @@ def _add_struct(node, lines: list[str], symbols: list[Symbol], attrs: list[str])
     doc = _gather_doc_comments(node, lines)
     sig = _node_text(node)[:300]
     fields = _extract_fields(node)
-    symbols.append(Symbol(
-        name=name, kind="class", signature=sig, docstring=doc,
-        fields=fields, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility="public" if pub else "", is_exported=pub,
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="class",
+            signature=sig,
+            docstring=doc,
+            fields=fields,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility="public" if pub else "",
+            is_exported=pub,
+        )
+    )
 
 
 def _add_enum(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
@@ -156,12 +187,20 @@ def _add_enum(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -
     doc = _gather_doc_comments(node, lines)
     sig = _node_text(node)[:300]
     variants = _extract_enum_variants(node)
-    symbols.append(Symbol(
-        name=name, kind="enum", signature=sig, docstring=doc,
-        fields=variants, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility="public" if pub else "", is_exported=pub,
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="enum",
+            signature=sig,
+            docstring=doc,
+            fields=variants,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility="public" if pub else "",
+            is_exported=pub,
+        )
+    )
 
 
 def _add_trait(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
@@ -177,14 +216,26 @@ def _add_trait(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) 
         for item in body.named_children:
             if item.type in {"function_item", "function_signature_item"}:
                 block = item.child_by_field_name("body")
-                declaration = item.text[:block.start_byte - item.start_byte] if block else item.text
+                declaration = (
+                    item.text[: block.start_byte - item.start_byte]
+                    if block
+                    else item.text
+                )
                 method_sigs.append(declaration.decode("utf-8").rstrip()[:120])
-    symbols.append(Symbol(
-        name=name, kind="interface", signature=sig, docstring=doc,
-        fields=method_sigs, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility="public" if pub else "", is_exported=pub,
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="interface",
+            signature=sig,
+            docstring=doc,
+            fields=method_sigs,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility="public" if pub else "",
+            is_exported=pub,
+        )
+    )
 
 
 def _add_impl(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
@@ -193,7 +244,9 @@ def _add_impl(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -
         return
     for item in body.named_children:
         if item.type == "function_item":
-            _add_fn(item, lines, symbols, attrs + _outer_attributes(item), kind="method")
+            _add_fn(
+                item, lines, symbols, attrs + _outer_attributes(item), kind="method"
+            )
 
 
 def _add_type(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -> None:
@@ -201,23 +254,35 @@ def _add_type(node, lines: list[str], symbols: list[Symbol], attrs: list[str]) -
     if not name:
         return
     sig = _node_text(node)[:300]
-    symbols.append(Symbol(
-        name=name, kind="type", signature=sig,
-        start_line=node.start_point[0] + 1, end_line=node.end_point[0] + 1,
-        is_exported=_has_visibility(node),
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="type",
+            signature=sig,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            is_exported=_has_visibility(node),
+        )
+    )
 
 
-def _add_const_static(node, lines: list[str], symbols: list[Symbol], kind: str, attrs: list[str]) -> None:
+def _add_const_static(
+    node, lines: list[str], symbols: list[Symbol], kind: str, attrs: list[str]
+) -> None:
     name = _item_name(node)
     if not name:
         return
     sig = _node_text(node)[:200]
-    symbols.append(Symbol(
-        name=name, kind="constant", signature=sig,
-        start_line=node.start_point[0] + 1, end_line=node.end_point[0] + 1,
-        is_exported=_has_visibility(node),
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="constant",
+            signature=sig,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            is_exported=_has_visibility(node),
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -235,7 +300,7 @@ def _node_body_preview(node, lines: list[str], limit: int = 8) -> str:
         return ""
     start = body.start_point[0]
     end = min(body.end_point[0], start + limit)
-    return "\n".join(lines[start:end + 1])
+    return "\n".join(lines[start : end + 1])
 
 
 def _item_name(node) -> str:
@@ -260,7 +325,11 @@ def _has_visibility(node) -> bool:
 def _outer_attributes(node) -> list[str]:
     attrs = []
     sibling = node.prev_named_sibling
-    while sibling and sibling.type in {"attribute_item", "line_comment", "block_comment"}:
+    while sibling and sibling.type in {
+        "attribute_item",
+        "line_comment",
+        "block_comment",
+    }:
         if sibling.type == "attribute_item":
             attrs.append(_node_text(sibling)[:120])
         sibling = sibling.prev_named_sibling
@@ -318,13 +387,41 @@ def _regex_fallback(content: str) -> tuple[list[Symbol], list[str]]:
     imports: list[str] = []
 
     for match in re.finditer(r"^\s*pub\s+fn\s+(\w+)", content, re.MULTILINE):
-        symbols.append(Symbol(name=match.group(1), kind="function", signature=match.group(0).strip(), is_exported=True))
+        symbols.append(
+            Symbol(
+                name=match.group(1),
+                kind="function",
+                signature=match.group(0).strip(),
+                is_exported=True,
+            )
+        )
     for match in re.finditer(r"^pub\s+struct\s+(\w+)", content, re.MULTILINE):
-        symbols.append(Symbol(name=match.group(1), kind="class", signature=match.group(0).strip(), is_exported=True))
+        symbols.append(
+            Symbol(
+                name=match.group(1),
+                kind="class",
+                signature=match.group(0).strip(),
+                is_exported=True,
+            )
+        )
     for match in re.finditer(r"^pub\s+enum\s+(\w+)", content, re.MULTILINE):
-        symbols.append(Symbol(name=match.group(1), kind="enum", signature=match.group(0).strip(), is_exported=True))
+        symbols.append(
+            Symbol(
+                name=match.group(1),
+                kind="enum",
+                signature=match.group(0).strip(),
+                is_exported=True,
+            )
+        )
     for match in re.finditer(r"^pub\s+trait\s+(\w+)", content, re.MULTILINE):
-        symbols.append(Symbol(name=match.group(1), kind="interface", signature=match.group(0).strip(), is_exported=True))
+        symbols.append(
+            Symbol(
+                name=match.group(1),
+                kind="interface",
+                signature=match.group(0).strip(),
+                is_exported=True,
+            )
+        )
     for match in re.finditer(r"^use\s+(.+);", content, re.MULTILINE):
         imports.append(match.group(0).strip())
 

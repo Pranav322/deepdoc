@@ -70,8 +70,6 @@ from .telemetry import RunTelemetry
 console = Console()
 
 
-
-
 def _endpoint_ref_slug(method: str, path: str) -> str:
     """Build the canonical endpoint_ref slug used by the planner."""
     import re
@@ -83,6 +81,7 @@ def _endpoint_ref_slug(method: str, path: str) -> str:
 def _spec_base_path(spec: dict) -> str:
     """Return the base path from the first server URL, e.g. '/api/v2'."""
     from urllib.parse import urlparse
+
     if "openapi" in spec:
         servers = spec.get("servers", [])
         if servers:
@@ -102,9 +101,12 @@ def _write_spec(dest: Path, spec: dict) -> None:
     else:
         try:
             import yaml
+
             atomic_write_text(
                 dest,
-                yaml.dump(spec, allow_unicode=True, sort_keys=False, default_flow_style=False),
+                yaml.dump(
+                    spec, allow_unicode=True, sort_keys=False, default_flow_style=False
+                ),
             )
         except ImportError:
             atomic_write_text(dest, json.dumps(spec, indent=2) + "\n")
@@ -225,7 +227,7 @@ def stage_openapi_assets(
             }
             owner = endpoint_owner_map.get((method, path))
             if owner is None and base_path and path.startswith(base_path):
-                owner = endpoint_owner_map.get((method, path[len(base_path):] or "/"))
+                owner = endpoint_owner_map.get((method, path[len(base_path) :] or "/"))
             if owner:
                 entry["owning_bucket_slug"] = owner[0]
                 entry["owning_bucket_title"] = owner[1]
@@ -303,7 +305,9 @@ class PipelineV2:
                 self.telemetry.finish("failed", error_type=type(exc).__name__)
             raise
 
-    def _run_locked(self, force: bool = False, reconcile: bool = False) -> dict[str, Any]:
+    def _run_locked(
+        self, force: bool = False, reconcile: bool = False
+    ) -> dict[str, Any]:
         self.output_paths = assert_safe_for_generation(self.repo_root, self.cfg)
         self.output_dir = self.output_paths.output_dir
         self.site_dir = self.output_paths.site_dir
@@ -335,7 +339,9 @@ class PipelineV2:
         cached_plan = None if force else load_plan(self.repo_root)
         _plan_reused = False
         if cached_plan is not None and hasattr(cached_plan, "buckets"):
-            cached_files = {f for b in cached_plan.buckets for f in (b.owned_files or [])}
+            cached_files = {
+                f for b in cached_plan.buckets for f in (b.owned_files or [])
+            }
             scan_files = set(scan.file_summaries.keys())
             # Accept cached plan when ≥90% of its files still exist in the scan.
             overlap = len(cached_files & scan_files)
@@ -390,6 +396,7 @@ class PipelineV2:
             gen_results = engine.generate_all(force=force)
         phase_timings["generate"] = time.perf_counter() - phase_start
         from .generator.consistency import CrossBucketConsistencyPass
+
         with self.telemetry.span("pipeline.consistency"):
             injected = CrossBucketConsistencyPass(
                 self.llm,
@@ -397,7 +404,9 @@ class PipelineV2:
                 self.cfg,
             ).run(gen_results)
         if injected:
-            console.print(f"[dim]  ↳ consistency pass: {injected} cross-link(s) injected[/dim]")
+            console.print(
+                f"[dim]  ↳ consistency pass: {injected} cross-link(s) injected[/dim]"
+            )
 
         generation_summary = summarize_generation_results(gen_results)
         stats["pages_generated"] = generation_summary.succeeded
@@ -636,8 +645,6 @@ class PipelineV2:
     # Phase 1 helpers
     # ──────────────────────────────────────────────────────────────────────
 
-
-
     def _guard_supported_source_files(self, scan: RepoScan) -> None:
         """Fail clearly if the scan found no documentable source file."""
         parsed = getattr(scan, "parsed_files", None)
@@ -645,7 +652,16 @@ class PipelineV2:
             return
         contents = getattr(scan, "file_contents", None) or {}
         from .language_support import get_language_support_registry
-        supported = ", ".join(sorted({entry.language for entry in get_language_support_registry().values() if entry.is_supported}))
+
+        supported = ", ".join(
+            sorted(
+                {
+                    entry.language
+                    for entry in get_language_support_registry().values()
+                    if entry.is_supported
+                }
+            )
+        )
         total = getattr(scan, "total_files", 0)
         unsup = sorted(getattr(scan, "unsupported_extensions", {}) or {})
         if total == 0:
@@ -698,6 +714,19 @@ class PipelineV2:
                 f"{named}[/yellow]"
             )
 
+        degraded_parses: dict[str, int] = {}
+        for parsed in scan.parsed_files.values():
+            status = parsed.parse_status.value
+            if status in {"partial", "fallback", "failed"}:
+                degraded_parses[status] = degraded_parses.get(status, 0) + 1
+        if degraded_parses:
+            detail = ", ".join(
+                f"{count} {status}" for status, count in sorted(degraded_parses.items())
+            )
+            console.print(
+                f"[yellow]Source analysis was incomplete ({detail}).[/yellow]"
+            )
+
         if scan.skipped_source_files:
             named_reasons = ", ".join(
                 f"{reason} ({count})"
@@ -730,9 +759,9 @@ class PipelineV2:
         documented_files = {
             f for bucket in plan.buckets for f in (bucket.owned_files or [])
         } & set(scan.file_contents)
-        orphaned_or_skipped = (set(plan.orphaned_files) | set(plan.skipped_files)) & set(
-            scan.file_contents
-        )
+        orphaned_or_skipped = (
+            set(plan.orphaned_files) | set(plan.skipped_files)
+        ) & set(scan.file_contents)
         coverage_pct = (
             (len(documented_files) / total_source_files * 100)
             if total_source_files
@@ -751,7 +780,9 @@ class PipelineV2:
         t.add_row("Orphaned / skipped", str(len(orphaned_or_skipped)))
         t.add_row("Coverage", f"{coverage_pct:.1f}%")
         console.print(t)
-        style = "green" if coverage_pct >= 80 else "yellow" if coverage_pct >= 40 else "red"
+        style = (
+            "green" if coverage_pct >= 80 else "yellow" if coverage_pct >= 40 else "red"
+        )
         console.print(f"[{style}]Coverage: {coverage_pct:.1f}%[/{style}]")
 
         # Only present for a repo that went through bounded multi-unit
@@ -983,12 +1014,50 @@ class PipelineV2:
             return None
 
         STDLIB = {
-            "os", "sys", "json", "re", "io", "math", "time", "path", "fs", "http",
-            "https", "net", "crypto", "util", "stream", "events", "fmt", "log",
-            "strings", "strconv", "sort", "errors", "bytes", "context", "sync",
-            "reflect", "regexp", "testing", "collections", "typing", "abc", "enum",
-            "dataclasses", "functools", "itertools", "pathlib", "datetime", "copy",
-            "threading", "subprocess", "hashlib", "base64", "struct", "socket",
+            "os",
+            "sys",
+            "json",
+            "re",
+            "io",
+            "math",
+            "time",
+            "path",
+            "fs",
+            "http",
+            "https",
+            "net",
+            "crypto",
+            "util",
+            "stream",
+            "events",
+            "fmt",
+            "log",
+            "strings",
+            "strconv",
+            "sort",
+            "errors",
+            "bytes",
+            "context",
+            "sync",
+            "reflect",
+            "regexp",
+            "testing",
+            "collections",
+            "typing",
+            "abc",
+            "enum",
+            "dataclasses",
+            "functools",
+            "itertools",
+            "pathlib",
+            "datetime",
+            "copy",
+            "threading",
+            "subprocess",
+            "hashlib",
+            "base64",
+            "struct",
+            "socket",
         }
         base = imp.split("/")[0].lstrip(".")
         if base in STDLIB:
@@ -1048,23 +1117,25 @@ class PipelineV2:
         """Build the Next.js + Fumadocs site scaffold from the AI's nav plan."""
         from .site.builder import build_next_from_plan
 
-        site_files = build_next_from_plan(
-            self.repo_root, self.output_dir, self.cfg, plan, has_openapi
-        ) or set()
+        site_files = (
+            build_next_from_plan(
+                self.repo_root, self.output_dir, self.cfg, plan, has_openapi
+            )
+            or set()
+        )
         site_files.update(
             path
             for path in (self.site_dir / "openapi").glob("*")
-            if path.is_file() and (
-                path.name.startswith("deepdoc-openapi-")
-                or path.name == "manifest.json"
+            if path.is_file()
+            and (
+                path.name.startswith("deepdoc-openapi-") or path.name == "manifest.json"
             )
         )
         output_files = {
             path
             for path in self.output_dir.rglob("*.md")
-            if "deepdoc_generated_version:" in path.read_text(
-                encoding="utf-8", errors="replace"
-            )[:20_000]
+            if "deepdoc_generated_version:"
+            in path.read_text(encoding="utf-8", errors="replace")[:20_000]
         }
         manifest_path = self.output_dir / ".deepdoc_manifest.json"
         if manifest_path.exists():

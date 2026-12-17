@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 
 try:
     from tree_sitter import Language, Parser
@@ -147,7 +147,11 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
             yield from all_nodes(child)
 
     def expression_values(node) -> tuple:
-        return tuple(node.named_children) if node is not None and node.type == "expression_list" else ()
+        return (
+            tuple(node.named_children)
+            if node is not None and node.type == "expression_list"
+            else ()
+        )
 
     def write_pairs(node) -> tuple[tuple[str, object], ...]:
         if node.type == "parameter_declaration":
@@ -159,7 +163,11 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
             )
         if node.type == "var_spec":
             values = next(
-                (child for child in node.named_children if child.type == "expression_list"),
+                (
+                    child
+                    for child in node.named_children
+                    if child.type == "expression_list"
+                ),
                 None,
             )
             names = tuple(
@@ -209,7 +217,11 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
             continue
         module = literal(node.child_by_field_name("path"))
         alias = node.child_by_field_name("name")
-        name = text(alias) if alias is not None else _GO_MODULE_DEFAULT_ALIASES.get(module, "")
+        name = (
+            text(alias)
+            if alias is not None
+            else _GO_MODULE_DEFAULT_ALIASES.get(module, "")
+        )
         if module in _GO_ROBFIG_CRON_MODULES:
             add_binding(program_scope, name, 0, "module:robfig_cron")
         elif module in _GO_GOCRON_MODULES:
@@ -236,7 +248,8 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
             scope = (
                 binding_scope_for_assignment(scopes, name, node.start_byte)
                 if node.type == "assignment_statement"
-                or node.type == "range_clause" and range_uses_assignment(node)
+                or node.type == "range_clause"
+                and range_uses_assignment(node)
                 else scopes[0]
             )
             add_binding(
@@ -266,7 +279,11 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
     def visit(node) -> None:
         if node.type == "go_statement":
             call = next(
-                (child for child in node.named_children if child.type == "call_expression"),
+                (
+                    child
+                    for child in node.named_children
+                    if child.type == "call_expression"
+                ),
                 None,
             )
             target = target_name(call.child_by_field_name("function") if call else None)
@@ -280,7 +297,9 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
             if (
                 method in {"Start", "StartAsync", "StartBlocking"}
                 and receiver_name
-                and receiver_role.startswith(("receiver:robfig_cron:", "receiver:gocron:"))
+                and receiver_role.startswith(
+                    ("receiver:robfig_cron:", "receiver:gocron:")
+                )
             ):
                 started_receivers.add(receiver_role)
             if (
@@ -304,15 +323,21 @@ def go_runtime_facts(content: str) -> tuple[GoRuntimeFact, ...]:
                 target = target_name(arguments[0])
                 if (
                     every == "Every"
-                    and value_role(every_receiver, scopes, node.start_byte)
-                    .startswith("receiver:gocron:")
+                    and value_role(every_receiver, scopes, node.start_byte).startswith(
+                        "receiver:gocron:"
+                    )
                     and every_args
                     and target
                 ):
                     cadence = text(every_args[0]).strip()
                     if cadence:
                         registrations.append(
-                            ("go_schedule", target, cadence, value_role(every_receiver, scopes, node.start_byte))
+                            (
+                                "go_schedule",
+                                target,
+                                cadence,
+                                value_role(every_receiver, scopes, node.start_byte),
+                            )
                         )
         for child in node.named_children:
             visit(child)
@@ -335,8 +360,10 @@ def parse_go(path: Path, content: str, language: str) -> ParsedFile:
         tree = parser.parse(bytes(content, "utf8"))
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports)
+        status = ParseStatus.PARTIAL if tree.root_node.has_error else ParseStatus.FULL
     else:
         symbols, imports = _regex_fallback(content)
+        status = ParseStatus.FALLBACK
 
     return ParsedFile(
         path=path,
@@ -344,6 +371,7 @@ def parse_go(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
     )
 
 

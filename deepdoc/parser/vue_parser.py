@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 from .js_ts_parser import parse_js_ts
 
 
@@ -48,9 +48,11 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
 
     symbols: list[Symbol] = []
     imports: list[str] = []
+    block_statuses: set[ParseStatus] = set()
     for body, script_lang, is_setup, first_line in regions:
         effective_lang = "typescript" if script_lang in ("ts", "tsx") else "javascript"
         block = parse_js_ts(path, body, effective_lang)
+        block_statuses.add(block.parse_status)
         if first_line > 1:
             for sym in block.symbols:
                 if sym.start_line > 0:
@@ -71,12 +73,16 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
         )
         imports.extend(imp for imp in block.imports if imp not in imports)
 
+    status = (
+        next(iter(block_statuses)) if len(block_statuses) == 1 else ParseStatus.PARTIAL
+    )
     parsed = ParsedFile(
         path=path,
         language="vue",
         symbols=symbols,
         imports=imports,
         raw_content=script_content[:12000],
+        parse_status=status,
     )
 
     if component_name and component_name not in {s.name for s in parsed.symbols}:

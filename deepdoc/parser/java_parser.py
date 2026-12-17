@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
 
 try:
     from tree_sitter import Language, Parser
@@ -32,8 +32,10 @@ def parse_java(path: Path, content: str, language: str) -> ParsedFile:
     if tree is not None:
         lines = content.splitlines()
         _walk(tree.root_node, lines, symbols, imports)
+        status = ParseStatus.PARTIAL if tree.root_node.has_error else ParseStatus.FULL
     else:
         symbols, imports = _regex_fallback(content)
+        status = ParseStatus.FALLBACK
 
     return ParsedFile(
         path=path,
@@ -41,11 +43,14 @@ def parse_java(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
     )
 
 
 def parse_java_tree(content: str):
-    return Parser(JAVA_LANGUAGE).parse(content.encode("utf-8")) if _TS_AVAILABLE else None
+    return (
+        Parser(JAVA_LANGUAGE).parse(content.encode("utf-8")) if _TS_AVAILABLE else None
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -91,12 +96,20 @@ def _add_class(node, lines: list[str], symbols: list[Symbol]) -> None:
     doc = _gather_javadoc(node, lines)
     sig = _node_text(node)[:300]
     fields = _extract_class_fields(node)
-    symbols.append(Symbol(
-        name=name, kind="class", signature=sig, docstring=doc,
-        fields=fields, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility=vis, is_exported=(vis == "public"),
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="class",
+            signature=sig,
+            docstring=doc,
+            fields=fields,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility=vis,
+            is_exported=(vis == "public"),
+        )
+    )
     # Extract methods and constructors inside the class body
     body = _find_class_body(node)
     if body:
@@ -119,13 +132,23 @@ def _add_interface(node, lines: list[str], symbols: list[Symbol]) -> None:
             if child.type in ("method_declaration",):
                 mname = _named_child_text(child, "identifier") or "?"
                 msig = _node_text(child)[:200]
-                method_sigs.append(f"{mname}{msig.split(mname)[-1] if mname in msig else ''}"[:120])
-    symbols.append(Symbol(
-        name=name, kind="interface", signature=sig, docstring=doc,
-        fields=method_sigs, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility=vis, is_exported=(vis == "public"),
-    ))
+                method_sigs.append(
+                    f"{mname}{msig.split(mname)[-1] if mname in msig else ''}"[:120]
+                )
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="interface",
+            signature=sig,
+            docstring=doc,
+            fields=method_sigs,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility=vis,
+            is_exported=(vis == "public"),
+        )
+    )
 
 
 def _add_enum(node, lines: list[str], symbols: list[Symbol]) -> None:
@@ -144,15 +167,25 @@ def _add_enum(node, lines: list[str], symbols: list[Symbol]) -> None:
                 cname = _named_child_text(child, "identifier")
                 if cname:
                     constants.append(cname)
-    symbols.append(Symbol(
-        name=name, kind="enum", signature=sig, docstring=doc,
-        fields=constants, start_line=node.start_point[0] + 1,
-        end_line=node.end_point[0] + 1, decorators=list(attrs),
-        visibility=vis, is_exported=(vis == "public"),
-    ))
+    symbols.append(
+        Symbol(
+            name=name,
+            kind="enum",
+            signature=sig,
+            docstring=doc,
+            fields=constants,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            decorators=list(attrs),
+            visibility=vis,
+            is_exported=(vis == "public"),
+        )
+    )
 
 
-def _extract_members(body_node, class_annotations: list[str], lines: list[str], symbols: list[Symbol]) -> None:
+def _extract_members(
+    body_node, class_annotations: list[str], lines: list[str], symbols: list[Symbol]
+) -> None:
     """Extract methods and constructors from a class/interface body."""
     for child in body_node.children:
         if child.type == "method_declaration":
@@ -164,26 +197,45 @@ def _extract_members(body_node, class_annotations: list[str], lines: list[str], 
             doc = _gather_javadoc(child, lines)
             sig = _node_text(child)[:300]
             body_txt = _node_body_preview(child, lines, 8)
-            symbols.append(Symbol(
-                name=name, kind="method", signature=sig, docstring=doc,
-                body_preview=body_txt, start_line=child.start_point[0] + 1,
-                end_line=child.end_point[0] + 1, decorators=list(attrs),
-                visibility=vis, is_exported=(vis == "public"),
-            ))
+            symbols.append(
+                Symbol(
+                    name=name,
+                    kind="method",
+                    signature=sig,
+                    docstring=doc,
+                    body_preview=body_txt,
+                    start_line=child.start_point[0] + 1,
+                    end_line=child.end_point[0] + 1,
+                    decorators=list(attrs),
+                    visibility=vis,
+                    is_exported=(vis == "public"),
+                )
+            )
         elif child.type == "constructor_declaration":
             name = _named_child_text(child, "identifier")
             if not name:
-                name = _node_text(child).split("(")[0].strip().split()[-1] if child.children else ""
+                name = (
+                    _node_text(child).split("(")[0].strip().split()[-1]
+                    if child.children
+                    else ""
+                )
             if not name:
                 continue
             attrs = _gather_annotations(child)
             vis = _visibility(child)
             sig = _node_text(child)[:300]
-            symbols.append(Symbol(
-                name=name, kind="method", signature=sig,
-                start_line=child.start_point[0] + 1, end_line=child.end_point[0] + 1,
-                decorators=list(attrs), visibility=vis, is_exported=(vis == "public"),
-            ))
+            symbols.append(
+                Symbol(
+                    name=name,
+                    kind="method",
+                    signature=sig,
+                    start_line=child.start_point[0] + 1,
+                    end_line=child.end_point[0] + 1,
+                    decorators=list(attrs),
+                    visibility=vis,
+                    is_exported=(vis == "public"),
+                )
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +276,7 @@ def _node_body_preview(node, lines: list[str], limit: int = 8) -> str:
     b = body[0]
     start = b.start_point[0]
     end = min(b.end_point[0], start + limit)
-    return "\n".join(lines[start:end + 1])
+    return "\n".join(lines[start : end + 1])
 
 
 def _named_child_text(node, child_type: str) -> str:
@@ -286,7 +338,7 @@ def _gather_javadoc(node, lines: list[str]) -> str:
             start_idx = line_idx
             for j in range(line_idx, max(line_idx - 10, -1), -1):
                 if "/**" in lines[j]:
-                    return "\n".join(lines[j:start_idx + 1])
+                    return "\n".join(lines[j : start_idx + 1])
         elif line:
             break
     return ""
@@ -301,18 +353,50 @@ def _regex_fallback(content: str) -> tuple[list[Symbol], list[str]]:
     symbols: list[Symbol] = []
     imports: list[str] = []
 
-    for match in re.finditer(r"(public|private|protected)?\s*(class|interface|enum)\s+(\w+)", content):
+    for match in re.finditer(
+        r"(public|private|protected)?\s*(class|interface|enum)\s+(\w+)", content
+    ):
         vis = match.group(1) or "package"
         kind = match.group(2)
         if kind == "interface":
-            symbols.append(Symbol(name=match.group(3), kind="interface", signature=match.group(0).strip(), visibility=vis))
+            symbols.append(
+                Symbol(
+                    name=match.group(3),
+                    kind="interface",
+                    signature=match.group(0).strip(),
+                    visibility=vis,
+                )
+            )
         elif kind == "enum":
-            symbols.append(Symbol(name=match.group(3), kind="enum", signature=match.group(0).strip(), visibility=vis))
+            symbols.append(
+                Symbol(
+                    name=match.group(3),
+                    kind="enum",
+                    signature=match.group(0).strip(),
+                    visibility=vis,
+                )
+            )
         else:
-            symbols.append(Symbol(name=match.group(3), kind="class", signature=match.group(0).strip(), visibility=vis))
+            symbols.append(
+                Symbol(
+                    name=match.group(3),
+                    kind="class",
+                    signature=match.group(0).strip(),
+                    visibility=vis,
+                )
+            )
 
-    for match in re.finditer(r"(public|private|protected)\s+.*?\s+(\w+)\s*\([^)]*\)", content):
-        symbols.append(Symbol(name=match.group(2), kind="method", signature=match.group(0).strip(), visibility=match.group(1)))
+    for match in re.finditer(
+        r"(public|private|protected)\s+.*?\s+(\w+)\s*\([^)]*\)", content
+    ):
+        symbols.append(
+            Symbol(
+                name=match.group(2),
+                kind="method",
+                signature=match.group(0).strip(),
+                visibility=match.group(1),
+            )
+        )
 
     for match in re.finditer(r"import\s+(.+);", content):
         imports.append(match.group(0).strip())

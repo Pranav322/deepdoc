@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from .base import ParsedFile, Symbol
+from .base import ParsedFile, ParseStatus, Symbol
+from .python_facts import extract_python_facts
 
 try:
     from tree_sitter import Language, Parser
@@ -26,6 +27,7 @@ def parse_python(path: Path, content: str, language: str) -> ParsedFile:
     symbols: list[Symbol] = []
     imports: list[str] = []
 
+    facts = extract_python_facts(content)
     if _TS_AVAILABLE:
         parser = Parser(PY_LANGUAGE)
         tree = parser.parse(bytes(content, "utf8"))
@@ -33,9 +35,15 @@ def parse_python(path: Path, content: str, language: str) -> ParsedFile:
         lines = re.split(r"\r\n|\r|\n", content)
 
         _walk(tree.root_node, lines, symbols, imports)
+        status = (
+            ParseStatus.PARTIAL
+            if tree.root_node.has_error or facts is None
+            else ParseStatus.FULL
+        )
     else:
         # Fallback: simple regex-based extraction
         symbols, imports = _regex_fallback(content)
+        status = ParseStatus.FALLBACK
 
     # Post-process: detect enums, dataclasses, constants
     _tag_special_classes(symbols, content)
@@ -47,6 +55,8 @@ def parse_python(path: Path, content: str, language: str) -> ParsedFile:
         symbols=symbols,
         imports=imports,
         raw_content=content[:12000],
+        parse_status=status,
+        python_facts=facts,
     )
 
 
@@ -343,8 +353,16 @@ def _node_text(node, lines: list[str]) -> str:
     start_row, start_col = node.start_point
     end_row, end_col = node.end_point
     if start_row == end_row:
-        return _slice_bytes(lines[start_row], start_col, end_col) if start_row < len(lines) else ""
-    result = [_slice_bytes(lines[start_row], start_col, None)] if start_row < len(lines) else []
+        return (
+            _slice_bytes(lines[start_row], start_col, end_col)
+            if start_row < len(lines)
+            else ""
+        )
+    result = (
+        [_slice_bytes(lines[start_row], start_col, None)]
+        if start_row < len(lines)
+        else []
+    )
     for row in range(start_row + 1, end_row):
         if row < len(lines):
             result.append(lines[row])

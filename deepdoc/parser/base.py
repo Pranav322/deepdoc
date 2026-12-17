@@ -3,8 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Literal
+
+from .python_facts import PythonFacts, extract_python_facts
+
+
+class ParseStatus(str, Enum):
+    """How thoroughly a file was analyzed."""
+
+    FULL = "full"
+    PARTIAL = "partial"
+    FALLBACK = "fallback"
+    FAILED = "failed"
+    INVENTORY_ONLY = "inventory_only"
+    SKIPPED = "skipped"
+    UNKNOWN = "unknown"
+
 
 SymbolKind = Literal[
     "function",
@@ -73,6 +89,16 @@ class ParsedFile:
     symbols: list[Symbol] = field(default_factory=list)
     imports: list[str] = field(default_factory=list)
     raw_content: str = ""
+    parse_status: ParseStatus = ParseStatus.FULL
+    python_facts: PythonFacts | None = None
+
+    def python_facts_for_source(self, content: str) -> PythonFacts | None:
+        """Support older ParsedFile callers supplying full source separately."""
+        if self.python_facts is not None:
+            return self.python_facts
+        if self.parse_status is ParseStatus.FULL:
+            return extract_python_facts(content)
+        return None
 
     @property
     def relative_path(self) -> str:

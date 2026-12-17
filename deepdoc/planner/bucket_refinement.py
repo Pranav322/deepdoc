@@ -275,7 +275,10 @@ def _attach_file_to_best_bucket(
         hints = bucket.generation_hints or {}
         if not include_overview and hints.get("is_introduction_page"):
             continue
-        if bucket.bucket_type in curated_bucket_types and file_path not in bucket.owned_files:
+        if (
+            bucket.bucket_type in curated_bucket_types
+            and file_path not in bucket.owned_files
+        ):
             continue
         bucket_tokens = _bucket_semantic_tokens(bucket)
         score = len(file_tokens & bucket_tokens)
@@ -581,11 +584,7 @@ def _decompose_buckets(
             optional_sections=[
                 (
                     "existing_buckets",
-                    [
-                        line
-                        for line in other_titles
-                        if f"({bucket.slug})" not in line
-                    ],
+                    [line for line in other_titles if f"({bucket.slug})" not in line],
                 ),
                 ("file_summaries", summary_records),
             ],
@@ -632,7 +631,9 @@ def _decompose_buckets(
             new_buckets.append(bucket)
             continue
 
-        sub_buckets, _ = _apply_decompose_result(bucket, result, existing_slugs, new_nav)
+        sub_buckets, _ = _apply_decompose_result(
+            bucket, result, existing_slugs, new_nav
+        )
         new_buckets.extend(sub_buckets)
         console.print(
             f"[cyan]  ↳ Decomposed '{bucket.title}' into {len(result['sub_topics'])} sub-topics"
@@ -640,9 +641,12 @@ def _decompose_buckets(
         )
 
     # ── Second pass: re-decompose sub-buckets still above max_files_per_bucket ─
-    _skip_hints = frozenset({"is_introduction_page", "is_endpoint_ref", "is_endpoint_family"})
+    _skip_hints = frozenset(
+        {"is_introduction_page", "is_endpoint_ref", "is_endpoint_family"}
+    )
     oversized = [
-        b for b in new_buckets
+        b
+        for b in new_buckets
         if len(b.owned_files) > max_files_per_bucket
         and not any((b.generation_hints or {}).get(h) for h in _skip_hints)
     ]
@@ -685,7 +689,11 @@ def _decompose_buckets(
         retained = [b for b in new_buckets if b.slug not in oversized_slugs]
         for bucket in oversized:
             result = second_results.get(bucket.slug)
-            if not result or not result.get("sub_topics") or len(result["sub_topics"]) < 2:
+            if (
+                not result
+                or not result.get("sub_topics")
+                or len(result["sub_topics"]) < 2
+            ):
                 console.print(
                     f"[yellow]  ↳ '{bucket.title}' still has {len(bucket.owned_files)} files "
                     f"after second-pass — keeping as-is[/yellow]"
@@ -693,7 +701,9 @@ def _decompose_buckets(
                 retained.append(bucket)
                 continue
 
-            sub_buckets, _ = _apply_decompose_result(bucket, result, existing_slugs, new_nav)
+            sub_buckets, _ = _apply_decompose_result(
+                bucket, result, existing_slugs, new_nav
+            )
             retained.extend(sub_buckets)
             console.print(
                 f"[cyan]  ↳ Second-pass decomposed '{bucket.title}' into "

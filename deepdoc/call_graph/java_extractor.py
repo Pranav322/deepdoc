@@ -21,15 +21,32 @@ from .extractor import (
 
 class JavaCallExtractor(CallExtractor):
     language = "java"
-    builtins = frozenset({
-        "System", "out", "err", "println", "printf",
-        "toString", "hashCode", "equals", "getClass", "clone",
-        "wait", "notify", "notifyAll",
-    })
+    builtins = frozenset(
+        {
+            "System",
+            "out",
+            "err",
+            "println",
+            "printf",
+            "toString",
+            "hashCode",
+            "equals",
+            "getClass",
+            "clone",
+            "wait",
+            "notify",
+            "notifyAll",
+        }
+    )
 
     def extract_calls(
-        self, graph: Any, file_path: str, caller: str, body: str,
-        ctx: Any, caller_class: str | None = None,
+        self,
+        graph: Any,
+        file_path: str,
+        caller: str,
+        body: str,
+        ctx: Any,
+        caller_class: str | None = None,
         celery_tasks: set | None = None,
     ) -> None:
 
@@ -42,20 +59,23 @@ class JavaCallExtractor(CallExtractor):
             tree = parser.parse(bytes(body, "utf8"))
             lines = body.splitlines()
             _extract_method_invocations(
-                tree.root_node, graph, file_path, caller, ctx,
-                body, lines, self.builtins,
+                tree.root_node,
+                graph,
+                file_path,
+                caller,
+                ctx,
+                body,
+                lines,
+                self.builtins,
             )
         except Exception:
             # Fall back to regex if tree-sitter is unavailable
             self._regex_fallback(graph, file_path, caller, body, ctx)
 
-
     def _regex_fallback(self, graph, file_path, caller, body, ctx):
         from ..call_graph import _emit_call, _resolve_bare_call, _resolve_member_call
 
-        _JAVA_CALL_RE = re.compile(
-            r"(?:(\w+)\.(\w+)\s*\(|(?<![\w.])(\w+)\s*\()"
-        )
+        _JAVA_CALL_RE = re.compile(r"(?:(\w+)\.(\w+)\s*\(|(?<![\w.])(\w+)\s*\()")
         stripped = _strip_java(body)
         seen: set[str] = set()
         for m in _JAVA_CALL_RE.finditer(stripped):
@@ -83,7 +103,14 @@ def _strip_java(body: str) -> str:
 
 
 def _extract_method_invocations(
-    node, graph, file_path, caller, ctx, body, lines, builtins,
+    node,
+    graph,
+    file_path,
+    caller,
+    ctx,
+    body,
+    lines,
+    builtins,
 ) -> None:
     from ..call_graph import _emit_call, _resolve_bare_call, _resolve_member_call
 
@@ -102,7 +129,9 @@ def _extract_method_invocations(
             _emit_call(graph, file_path, caller, name, resolved)
 
     for child in node.children:
-        _extract_method_invocations(child, graph, file_path, caller, ctx, body, lines, builtins)
+        _extract_method_invocations(
+            child, graph, file_path, caller, ctx, body, lines, builtins
+        )
 
 
 def _invocation_name(node, body: str) -> str:

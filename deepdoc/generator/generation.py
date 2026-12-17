@@ -134,7 +134,11 @@ class PageGenerator:
                 evidence.compressed_cards_context,
             ),
             ("cluster", "\n\n## Giant File Clusters\n", evidence.cluster_context),
-            ("integration", "\n\n## Integration Context\n", evidence.integration_context),
+            (
+                "integration",
+                "\n\n## Integration Context\n",
+                evidence.integration_context,
+            ),
             ("database", "\n\n## Database Schema\n", evidence.database_context),
             ("runtime", "\n\n## Runtime & Background Jobs\n", evidence.runtime_context),
             ("artifact", "\n\n## Artifacts\n", evidence.artifact_context),
@@ -150,9 +154,7 @@ class PageGenerator:
             ),
         ]
         optional_contexts = [
-            (name, header + body)
-            for name, header, body in optional_specs
-            if body
+            (name, header + body) for name, header, body in optional_specs if body
         ]
         page_contract = (bucket.generation_hints or {}).get("page_contract", {})
         if page_contract:
@@ -276,8 +278,10 @@ class PageGenerator:
             telemetry.counter("generation.prompt_input_tokens", fitted.input_tokens)
             for name, count in fitted.omitted_records.items():
                 telemetry.counter(f"generation.prompt_omitted_{name}", count)
-        stage = "full_rewrite" if failure_prefix else (
-            "quality_retry" if quality_feedback else "draft"
+        stage = (
+            "full_rewrite"
+            if failure_prefix
+            else ("quality_retry" if quality_feedback else "draft")
         )
         operation = (
             telemetry.operation(
@@ -396,9 +400,7 @@ def _merge_frontmatter_fields(content: str, fields: dict[str, Any]) -> str:
 
     managed = set(fields)
     kept = [
-        line
-        for line in existing_lines
-        if line.strip().split(":", 1)[0] not in managed
+        line for line in existing_lines if line.strip().split(":", 1)[0] not in managed
     ]
     merged = ["---", *kept]
     for key, value in fields.items():
@@ -435,16 +437,25 @@ class BucketGenerationEngine:
         self.plan = plan
         self.contract_plan = plan
         self.output_dir = output_dir
-        self.assembler = EvidenceAssembler(repo_root, scan, plan, cfg, persistent_index=self._load_persistent_index(repo_root, cfg))
+        self.assembler = EvidenceAssembler(
+            repo_root,
+            scan,
+            plan,
+            cfg,
+            persistent_index=self._load_persistent_index(repo_root, cfg),
+        )
         self.generator = PageGenerator(llm, cfg, repo_root)
         self.validator = PageValidator(repo_root, scan)
         self.claim_extractor = ClaimExtractor()
         try:
             from ..repo_model import build_repo_model_from_scan
+
             self._repo_model = build_repo_model_from_scan(scan, str(repo_root))
         except Exception:
             self._repo_model = None
-        self.claim_validator = ClaimValidator(scan, self._repo_model) if self._repo_model else None
+        self.claim_validator = (
+            ClaimValidator(scan, self._repo_model) if self._repo_model else None
+        )
         self.max_workers = cfg.get("max_parallel_workers", MAX_PARALLEL_WORKERS)
         self.batch_size = cfg.get("batch_size", BATCH_SIZE)
         self.rate_limit_pause = cfg.get("rate_limit_pause", RATE_LIMIT_PAUSE)
@@ -505,6 +516,7 @@ class BucketGenerationEngine:
         stub_slugs: list[str] = []  # track pages that fell back to stubs
 
         from ..manifest import Manifest
+
         _manifest = Manifest(self.output_dir)
         checkpoint_pages = max(1, int(self.cfg.get("manifest_checkpoint_pages", 10)))
         checkpoint_seconds = max(
@@ -572,7 +584,9 @@ class BucketGenerationEngine:
                             v = result.validation
                             warnings = ""
                             if v and v.warnings:
-                                warnings = f" [yellow]⚠ {len(v.warnings)} warning(s)[/yellow]"
+                                warnings = (
+                                    f" [yellow]⚠ {len(v.warnings)} warning(s)[/yellow]"
+                                )
                             if result.degraded:
                                 warnings += " [yellow]degraded[/yellow]"
                             if v and not v.is_valid:
@@ -627,7 +641,8 @@ class BucketGenerationEngine:
         all_stub_slugs = stub_slugs + [
             r.bucket.slug
             for r in results
-            if r.error and "stub" in (r.error or "").lower()
+            if r.error
+            and "stub" in (r.error or "").lower()
             and r.bucket.slug not in stub_slugs
         ]
         if all_stub_slugs:
@@ -636,7 +651,9 @@ class BucketGenerationEngine:
                     "[bold red]⚠  STUB PAGES DETECTED — DO NOT PUBLISH[/bold red]\n\n"
                     "The following pages failed to generate and contain stub content only.\n"
                     "They are marked with [bold]stub: true[/bold] in their frontmatter.\n\n"
-                    + "\n".join(f"  • [yellow]{slug}[/yellow]" for slug in all_stub_slugs)
+                    + "\n".join(
+                        f"  • [yellow]{slug}[/yellow]" for slug in all_stub_slugs
+                    )
                     + "\n\n[dim]Re-run [bold]deepdoc generate[/bold] to retry these pages.[/dim]",
                     title="[red]Stub Pages",
                     border_style="red",
@@ -674,8 +691,12 @@ class BucketGenerationEngine:
             if telemetry is not None:
                 telemetry.counter("evidence.characters", evidence.total_evidence_chars)
                 telemetry.counter("evidence.files_raw", evidence.files_included_raw)
-                telemetry.counter("evidence.files_compressed", evidence.files_compressed)
-                telemetry.counter("evidence.trimmed_contexts", len(evidence.trimmed_contexts))
+                telemetry.counter(
+                    "evidence.files_compressed", evidence.files_compressed
+                )
+                telemetry.counter(
+                    "evidence.trimmed_contexts", len(evidence.trimmed_contexts)
+                )
             degraded = False
 
             if evidence.files_compressed > 0:
@@ -726,7 +747,9 @@ class BucketGenerationEngine:
                 else nullcontext()
             )
             with validation_span:
-                validation, claim_validation = self._validate_page(content, bucket, evidence)
+                validation, claim_validation = self._validate_page(
+                    content, bucket, evidence
+                )
 
             # Step 6: Retry once on weak quality before degrading.
             if not validation.is_valid:
@@ -768,7 +791,9 @@ class BucketGenerationEngine:
                         else nullcontext()
                     )
                     with validation_span:
-                        validation, claim_validation = self._validate_page(content, bucket, evidence)
+                        validation, claim_validation = self._validate_page(
+                            content, bucket, evidence
+                        )
                 except Exception:
                     pass
 
@@ -815,7 +840,9 @@ class BucketGenerationEngine:
                         else nullcontext()
                     )
                     with validation_span:
-                        validation, claim_validation = self._validate_page(content, bucket, evidence)
+                        validation, claim_validation = self._validate_page(
+                            content, bucket, evidence
+                        )
                 except Exception:
                     pass
 
@@ -824,7 +851,9 @@ class BucketGenerationEngine:
                 degraded = True
                 content = self._apply_degradation_fixes(content, bucket, validation)
                 # Re-validate after fixes
-                validation, claim_validation = self._validate_page(content, bucket, evidence)
+                validation, claim_validation = self._validate_page(
+                    content, bucket, evidence
+                )
 
             elapsed = time.time() - start
 
@@ -840,7 +869,9 @@ class BucketGenerationEngine:
                 content = inject_source_files_disclosure(
                     content, sorted(evidence.evidence_file_paths)
                 )
-            validation, claim_validation = self._validate_page(content, bucket, evidence)
+            validation, claim_validation = self._validate_page(
+                content, bucket, evidence
+            )
             content = self._add_provenance_frontmatter(
                 content,
                 bucket,
@@ -853,7 +884,9 @@ class BucketGenerationEngine:
             doc_path.parent.mkdir(parents=True, exist_ok=True)
             doc_path.write_text(content, encoding="utf-8")
             if telemetry is not None:
-                telemetry.counter("generation.page_bytes_written", len(content.encode("utf-8")))
+                telemetry.counter(
+                    "generation.page_bytes_written", len(content.encode("utf-8"))
+                )
 
             if validation is not None and not validation.is_valid:
                 console.print(
@@ -919,7 +952,9 @@ class BucketGenerationEngine:
                     if is_last:
                         raise
                     # Exponential backoff with jitter to avoid thundering herd
-                    wait = min(RATE_LIMIT_BACKOFF * (2**attempt) + random.uniform(0, 1.5), 20.0)
+                    wait = min(
+                        RATE_LIMIT_BACKOFF * (2**attempt) + random.uniform(0, 1.5), 20.0
+                    )
                     telemetry = getattr(getattr(self, "llm", None), "telemetry", None)
                     if telemetry is not None:
                         telemetry.counter("llm.retries")
@@ -1133,10 +1168,18 @@ class BucketGenerationEngine:
 
         if validation.warnings:
             remaining = [
-                w for w in validation.warnings[:8]
-                if w and not any(
+                w
+                for w in validation.warnings[:8]
+                if w
+                and not any(
                     kw in w
-                    for kw in ("missing section", "placeholder", "hallucinated", "route", "out-of-scope")
+                    for kw in (
+                        "missing section",
+                        "placeholder",
+                        "hallucinated",
+                        "route",
+                        "out-of-scope",
+                    )
                 )
             ]
             if remaining:
@@ -1281,13 +1324,17 @@ Re-run `deepdoc generate` to retry.
                 fields["deepdoc_status"] = "invalid"
         return _merge_frontmatter_fields(content, fields)
 
-    def _build_page_evidence_records(self, evidence_files: list[str]) -> list[dict[str, Any]]:
+    def _build_page_evidence_records(
+        self, evidence_files: list[str]
+    ) -> list[dict[str, Any]]:
         """Build lightweight file evidence anchors for generated-page provenance."""
         records: list[dict[str, Any]] = []
         for idx, rel_path in enumerate(evidence_files[:50], start=1):
             path = self.repo_root / rel_path
             try:
-                content = self.scan.file_contents.get(rel_path) or path.read_text(encoding="utf-8", errors="replace")
+                content = self.scan.file_contents.get(rel_path) or path.read_text(
+                    encoding="utf-8", errors="replace"
+                )
             except Exception:
                 continue
             lines = content.splitlines()
@@ -1300,7 +1347,9 @@ Re-run `deepdoc generate` to retry.
                     "snippet_hash": hashlib.sha256(
                         content.encode("utf-8", errors="replace")
                     ).hexdigest()[:16],
-                    "source_kind": self.scan.source_kind_by_file.get(rel_path, "unknown"),
+                    "source_kind": self.scan.source_kind_by_file.get(
+                        rel_path, "unknown"
+                    ),
                     "reason": "bucket evidence",
                 }
             )
@@ -1406,7 +1455,9 @@ Re-run `deepdoc generate` to retry.
             if file_path.lower() in generated_lower
         ]
         undocumented_files = [
-            file_path for file_path in tracked_files if file_path not in documented_files
+            file_path
+            for file_path in tracked_files
+            if file_path not in documented_files
         ]
 
         public_symbols = sorted(self._public_symbol_names())
@@ -1494,7 +1545,9 @@ Re-run `deepdoc generate` to retry.
 
         return result
 
-    def _load_persistent_index(self, repo_root: Path, cfg: dict[str, Any]) -> Any | None:
+    def _load_persistent_index(
+        self, repo_root: Path, cfg: dict[str, Any]
+    ) -> Any | None:
         """Open a PersistentIndex if the config allows and the DB exists.
 
         Returns None when the index isn't available — evidence assembly falls
@@ -1507,6 +1560,7 @@ Re-run `deepdoc generate` to retry.
             return None
         try:
             from ..persistent_index import PersistentIndex
+
             return PersistentIndex(repo_root)
         except Exception:
             return None
@@ -1544,7 +1598,9 @@ Re-run `deepdoc generate` to retry.
 
     def _build_sitemap_for(self, current_slug: str) -> str:
         """Build formatted sitemap ordered by nav_structure, excluding current page."""
-        slug_to_bucket = {b.slug: b for b in self.plan.buckets if b.slug != current_slug}
+        slug_to_bucket = {
+            b.slug: b for b in self.plan.buckets if b.slug != current_slug
+        }
         lines: list[str] = []
         seen: set[str] = set()
 
@@ -1566,7 +1622,9 @@ Re-run `deepdoc generate` to retry.
                     key_files = ", ".join(f"`{f}`" for f in b.owned_files[:4])
                     if len(b.owned_files) > 4:
                         key_files += f" +{len(b.owned_files) - 4} more"
-                    section_lines.append(f"- [{b.title}]({page_path}) — {b.description}")
+                    section_lines.append(
+                        f"- [{b.title}]({page_path}) — {b.description}"
+                    )
                     if key_files:
                         section_lines.append(f"  *Covers: {key_files}*")
             if section_lines:

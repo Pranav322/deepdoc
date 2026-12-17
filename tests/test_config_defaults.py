@@ -36,7 +36,9 @@ _DOCUMENTED_FALLBACKS = [
 
 @pytest.mark.parametrize("key,module,fallback", _DOCUMENTED_FALLBACKS)
 def test_default_matches_the_in_code_fallback(key, module, fallback):
-    assert key in DEFAULT_CONFIG, f"{key} is read in code but missing from DEFAULT_CONFIG"
+    assert key in DEFAULT_CONFIG, (
+        f"{key} is read in code but missing from DEFAULT_CONFIG"
+    )
     assert DEFAULT_CONFIG[key] == fallback, (
         f"{key}: DEFAULT_CONFIG says {DEFAULT_CONFIG[key]!r} but "
         f"{module} falls back to {fallback!r}"
@@ -48,7 +50,7 @@ def test_the_fallback_literal_is_still_what_the_source_says(key, module, fallbac
     """Catches someone editing the call site without touching the default."""
     source = (_ROOT / module).read_text()
     match = re.search(rf'\.get\(\s*"{re.escape(key)}"\s*,\s*([^)\s,]+)', source)
-    assert match, f"no `.get(\"{key}\", ...)` call found in {module}"
+    assert match, f'no `.get("{key}", ...)` call found in {module}'
     literal = match.group(1)
 
     # The fallback may be a module-level constant (e.g. BATCH_SIZE) rather than
@@ -111,15 +113,18 @@ def test_the_two_chatbot_schemas_declare_the_same_keys():
     assert _flat(DEFAULT_CONFIG["chatbot"]) == _flat(DEFAULT_CHATBOT_CONFIG)
 
 
-@pytest.mark.parametrize("path", [
-    ("include_feature_pages",),
-    ("github_pages",),
-    ("chatbot", "vector_store"),
-    ("chatbot", "answer", "rate_limits"),
-    ("chatbot", "embeddings", "rate_limits"),
-    ("compatibility", "deprecated_version_warning", "minimum_version"),
-    ("compatibility", "deprecated_version_warning", "upgrade_command"),
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("include_feature_pages",),
+        ("github_pages",),
+        ("chatbot", "vector_store"),
+        ("chatbot", "answer", "rate_limits"),
+        ("chatbot", "embeddings", "rate_limits"),
+        ("compatibility", "deprecated_version_warning", "minimum_version"),
+        ("compatibility", "deprecated_version_warning", "upgrade_command"),
+    ],
+)
 def test_removed_keys_stay_removed(path):
     """Guards against a dead key being reintroduced by a merge."""
     node = DEFAULT_CONFIG
@@ -131,7 +136,10 @@ def test_removed_keys_stay_removed(path):
 def test_the_live_rate_limits_block_survives():
     """Only `llm.rate_limits` was ever wired (llm/client.py) — keep it."""
     assert set(DEFAULT_CONFIG["llm"]["rate_limits"]) == {
-        "max_concurrency", "requests_per_minute", "tokens_per_minute", "adaptive_backoff",
+        "max_concurrency",
+        "requests_per_minute",
+        "tokens_per_minute",
+        "adaptive_backoff",
     }
 
 

@@ -16,20 +16,36 @@ from .common import (
 )
 from ..v2_models import build_bucket_semantic_id
 from .bucket_refinement import (
-    _proposal_bucket_tokens, _is_low_value_utility_bucket, _is_incidental_http_bucket,
-    _best_proposal_merge_target, _remove_slug_from_nav, _refine_proposal,
-    _file_semantic_tokens, _bucket_semantic_tokens, _attach_file_to_best_bucket,
-    _summary_file_score, _refine_bucket_ownership, _attach_orphans_semantically,
-    _apply_page_contracts, _should_decompose,
-    _decompose_buckets, _consolidate_similar_buckets,
+    _proposal_bucket_tokens,
+    _is_low_value_utility_bucket,
+    _is_incidental_http_bucket,
+    _best_proposal_merge_target,
+    _remove_slug_from_nav,
+    _refine_proposal,
+    _file_semantic_tokens,
+    _bucket_semantic_tokens,
+    _attach_file_to_best_bucket,
+    _summary_file_score,
+    _refine_bucket_ownership,
+    _attach_orphans_semantically,
+    _apply_page_contracts,
+    _should_decompose,
+    _decompose_buckets,
+    _consolidate_similar_buckets,
 )
 from .bucket_injection import (
-    _inject_start_here_and_debug_buckets, _inject_research_context_buckets,
-    _assign_publication_tiers, _canonical_section_for_bucket,
+    _inject_start_here_and_debug_buckets,
+    _inject_research_context_buckets,
+    _assign_publication_tiers,
+    _canonical_section_for_bucket,
 )
 from .nav_shaping import (
-    _shape_plan_nav, _merge_duplicate_setup_bucket, _normalize_nav_section,
-    _build_endpoint_reference_nav, _append_nav_slug, _section_top,
+    _shape_plan_nav,
+    _merge_duplicate_setup_bucket,
+    _normalize_nav_section,
+    _build_endpoint_reference_nav,
+    _append_nav_slug,
+    _section_top,
     _default_section_for_primary as _nav_default_section,
 )
 from .endpoint_refs import _auto_generate_endpoint_refs, _stable_specialized_slug
@@ -208,7 +224,9 @@ def _merge_plan(
     )
 
 
-def _build_heuristic_assignment(proposal: dict[str, Any], scan: RepoScan) -> dict[str, Any]:
+def _build_heuristic_assignment(
+    proposal: dict[str, Any], scan: RepoScan
+) -> dict[str, Any]:
     """Build deterministic file assignments when the LLM assign JSON is invalid."""
     buckets = list(proposal.get("buckets", []))
     if not buckets:
@@ -287,8 +305,6 @@ def _build_heuristic_assignment(proposal: dict[str, Any], scan: RepoScan) -> dic
         "skipped_files": sorted(set(skipped_files)),
         "file_to_buckets": file_to_buckets,
     }
-
-
 
 
 def _partition_topology_assignment(
@@ -378,8 +394,7 @@ def _merge_partial_assignment(
         item.get("slug", ""): item for item in deterministic.get("buckets", [])
     }
     llm_by_slug = {
-        item.get("slug", ""): item
-        for item in (llm_assignment or {}).get("buckets", [])
+        item.get("slug", ""): item for item in (llm_assignment or {}).get("buckets", [])
     }
     buckets: list[dict[str, Any]] = []
     file_to_buckets: dict[str, list[str]] = defaultdict(list)
@@ -404,12 +419,8 @@ def _merge_partial_assignment(
             {
                 "slug": slug,
                 "owned_files": owned_files,
-                "owned_symbols": list(
-                    dict.fromkeys(llm_item.get("owned_symbols", []))
-                ),
-                "artifact_refs": list(
-                    dict.fromkeys(llm_item.get("artifact_refs", []))
-                ),
+                "owned_symbols": list(dict.fromkeys(llm_item.get("owned_symbols", []))),
+                "artifact_refs": list(dict.fromkeys(llm_item.get("artifact_refs", []))),
                 "priority": int(llm_item.get("priority", 0) or 0),
             }
         )

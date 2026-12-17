@@ -58,7 +58,6 @@ from .v2_models import DocPlan, RepoScan, endpoint_owned_files, tracked_bucket_f
 console = Console()
 
 
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Change classification
 # ─────────────────────────────────────────────────────────────────────────────
@@ -307,7 +306,9 @@ class SmartUpdater:
             if change_set.deleted_files:
                 reasons.append(f"{len(change_set.deleted_files)} deleted file(s)")
             if change_set.orphaned_bucket_slugs:
-                reasons.append(f"{len(change_set.orphaned_bucket_slugs)} orphaned bucket(s)")
+                reasons.append(
+                    f"{len(change_set.orphaned_bucket_slugs)} orphaned bucket(s)"
+                )
             if change_set.endpoint_structure_changed:
                 reasons.append("endpoint structure changed")
             console.print(
@@ -469,9 +470,7 @@ class SmartUpdater:
             telemetry=self.telemetry,
         )
         recovery_corpora = (
-            indexer.source_backed_corpora_needing_rebuild()
-            if scan.scan_scope
-            else []
+            indexer.source_backed_corpora_needing_rebuild() if scan.scan_scope else []
         )
         chatbot_scan = scan
         if recovery_corpora:
@@ -506,9 +505,7 @@ class SmartUpdater:
             has_openapi=chatbot_scan.has_openapi,
         )
 
-    def _handle_deleted_files(
-        self, plan: DocPlan, change_set: ChangeSet
-    ) -> DocPlan:
+    def _handle_deleted_files(self, plan: DocPlan, change_set: ChangeSet) -> DocPlan:
         """Remove deleted files from bucket owned_files; clean up fully empty buckets."""
         if not change_set.deleted_files and not change_set.orphaned_bucket_slugs:
             return plan
@@ -550,7 +547,9 @@ class SmartUpdater:
                     if isinstance(entry, dict):
                         if entry["parent_slug"] in removed_slugs:
                             continue
-                        children = [c for c in entry["children"] if c not in removed_slugs]
+                        children = [
+                            c for c in entry["children"] if c not in removed_slugs
+                        ]
                         if children:
                             entry["children"] = children
                             clean_entries.append(entry)
@@ -599,7 +598,9 @@ class SmartUpdater:
         mini_cfg["include"] = change_set.new_files + change_set.changed_files
 
         try:
-            new_plan = bucket_plan_docs(scan, mini_cfg, self.llm, repo_root=self.repo_root)
+            new_plan = bucket_plan_docs(
+                scan, mini_cfg, self.llm, repo_root=self.repo_root
+            )
         except Exception as e:
             console.print(
                 f"[yellow]⚠ Targeted replan failed ({e}) — falling back to incremental[/yellow]"
@@ -1074,11 +1075,7 @@ class SmartUpdater:
 
         scope.update(previous_scan.get("entry_points") or [])
         scope.update(config_paths)
-        scope = {
-            path
-            for path in scope
-            if path and (self.repo_root / path).is_file()
-        }
+        scope = {path for path in scope if path and (self.repo_root / path).is_file()}
         total_files = int(previous_scan.get("total_files") or 0)
         if total_files and len(scope) * 2 >= total_files:
             return set(), set(), "dependency scope covers at least half the repository"
@@ -1487,9 +1484,15 @@ class SmartUpdater:
             target.description = candidate.description or target.description
             target.section = candidate.section or target.section
             target.bucket_type = candidate.bucket_type or target.bucket_type
-            target.owned_files = sorted(set(target.owned_files) | set(candidate.owned_files))
-            target.owned_symbols = sorted(set(target.owned_symbols) | set(candidate.owned_symbols))
-            target.artifact_refs = sorted(set(target.artifact_refs) | set(candidate.artifact_refs))
+            target.owned_files = sorted(
+                set(target.owned_files) | set(candidate.owned_files)
+            )
+            target.owned_symbols = sorted(
+                set(target.owned_symbols) | set(candidate.owned_symbols)
+            )
+            target.artifact_refs = sorted(
+                set(target.artifact_refs) | set(candidate.artifact_refs)
+            )
             target.required_sections = list(
                 dict.fromkeys([*target.required_sections, *candidate.required_sections])
             )
@@ -1520,11 +1523,17 @@ class SmartUpdater:
 
         merged_plan = DocPlan(
             buckets=[*existing_plan.buckets, *added],
-            nav_structure=self._merge_nav(existing_plan.nav_structure, new_plan.nav_structure),
-            skipped_files=sorted(set(existing_plan.skipped_files + new_plan.skipped_files)),
+            nav_structure=self._merge_nav(
+                existing_plan.nav_structure, new_plan.nav_structure
+            ),
+            skipped_files=sorted(
+                set(existing_plan.skipped_files + new_plan.skipped_files)
+            ),
             orphaned_files=list(existing_plan.orphaned_files),
             integration_candidates=list(existing_plan.integration_candidates),
-            classification=dict(existing_plan.classification or new_plan.classification),
+            classification=dict(
+                existing_plan.classification or new_plan.classification
+            ),
         )
         try:
             merged_plan = _shape_plan_nav(
@@ -1544,7 +1553,8 @@ class SmartUpdater:
 
             has_openapi = stage_openapi_assets(
                 self.repo_root,
-                site_dir=self.repo_root / str(self.cfg.get("site_dir") or "deepdoc-site"),
+                site_dir=self.repo_root
+                / str(self.cfg.get("site_dir") or "deepdoc-site"),
             )
             build_next_from_plan(
                 self.repo_root, self.output_dir, self.cfg, plan, has_openapi

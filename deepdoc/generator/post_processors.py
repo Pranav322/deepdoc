@@ -123,7 +123,7 @@ def _fix_mermaid_diagram(diagram: str) -> str:
         # e.g. ["foo() (`bar.py:10`)"]  →  ["foo() (bar.py:10)"]
         line = re.sub(
             r'("(?:[^"\\]|\\.)*")',
-            lambda m: m.group(0).replace('`', ''),
+            lambda m: m.group(0).replace("`", ""),
             line,
         )
 
@@ -401,6 +401,7 @@ def repair_internal_doc_links(
     )
     return content
 
+
 def repair_unbalanced_code_fences(content: str) -> str:
     """Drop one trailing unmatched fence marker when fence count is odd."""
 
@@ -468,10 +469,9 @@ def repair_dangling_plain_fences(content: str) -> str:
                     next_nonblank = candidate
                     break
 
-            if (
-                any(prev_nonblank.startswith(prefix) for prefix in explanatory_prefixes)
-                or next_nonblank.startswith("</")
-            ):
+            if any(
+                prev_nonblank.startswith(prefix) for prefix in explanatory_prefixes
+            ) or next_nonblank.startswith("</"):
                 continue
 
             repaired.append(line)
@@ -601,17 +601,19 @@ def normalize_html_code_blocks(content: str) -> str:
     return content
 
 
-_PROVENANCE_KEYS = frozenset({
-    "deepdoc_generated_at",
-    "deepdoc_generated_commit",
-    "deepdoc_generated_version",
-    "deepdoc_status",
-    "deepdoc_evidence_files",
-    "deepdoc_evidence_records",
-    "deepdoc_prereqs",
-    "deepdoc_generated_by",
-    "stub",
-})
+_PROVENANCE_KEYS = frozenset(
+    {
+        "deepdoc_generated_at",
+        "deepdoc_generated_commit",
+        "deepdoc_generated_version",
+        "deepdoc_status",
+        "deepdoc_evidence_files",
+        "deepdoc_evidence_records",
+        "deepdoc_prereqs",
+        "deepdoc_generated_by",
+        "stub",
+    }
+)
 
 
 def strip_leaked_provenance_fields(content: str) -> str:
@@ -674,11 +676,12 @@ def fix_frontmatter_description(content: str) -> str:
     The LLM sometimes writes description values that end with :: or ::: which
     the remark-directive plugin then partially parses, corrupting the nav sidebar.
     """
+
     def clean_description(m: re.Match) -> str:
-        prefix = m.group(1)   # "description: "
-        value = m.group(2)    # the value only
-        value = re.sub(r'\s*:{2,3}\s*$', '', value.rstrip())
-        return f'{prefix}{value}'
+        prefix = m.group(1)  # "description: "
+        value = m.group(2)  # the value only
+        value = re.sub(r"\s*:{2,3}\s*$", "", value.rstrip())
+        return f"{prefix}{value}"
 
     return re.sub(
         r'^(description:\s*)(["\']?.*?["\']?)\s*$',
@@ -705,8 +708,8 @@ def fix_bare_mermaid_fences(content: str) -> str:
         ```
     """
     return re.sub(
-        r'(?m)^mermaid\n(?=(sequenceDiagram|flowchart|graph|classDiagram|stateDiagram|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey|quadrantChart|xychart|block|packet|kanban|architecture))',
-        '```mermaid\n',
+        r"(?m)^mermaid\n(?=(sequenceDiagram|flowchart|graph|classDiagram|stateDiagram|erDiagram|gantt|pie|gitGraph|mindmap|timeline|journey|quadrantChart|xychart|block|packet|kanban|architecture))",
+        "```mermaid\n",
         content,
     )
 
@@ -863,7 +866,9 @@ def link_glossary_terms(content: str, terms: list[tuple[str, str]]) -> str:
     return "\n".join(out)
 
 
-def inject_source_citations(content: str, known_paths: set[str], git_remote: str = "", commit_sha: str = "") -> str:
+def inject_source_citations(
+    content: str, known_paths: set[str], git_remote: str = "", commit_sha: str = ""
+) -> str:
     """Convert bare `path:line` backtick references into linked source citations.
 
     Only files that exist in the repository are cited. Hallucinated paths are
@@ -897,8 +902,8 @@ def inject_source_citations(content: str, known_paths: set[str], git_remote: str
         line = m.group(2)
         if path not in known_paths:
             return m.group(0)
-        before = m.string[:m.start()]
-        after = m.string[m.end():]
+        before = m.string[: m.start()]
+        after = m.string[m.end() :]
         if before.endswith("[") and after.startswith("]("):
             return m.group(0)
         url = _github_url(git_remote, path, line)

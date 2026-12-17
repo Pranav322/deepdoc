@@ -165,9 +165,9 @@ def source_archive_needs_rebuild(
         metadata = source_archive_metadata(index_dir)
         if metadata.get("schema_version") != str(SOURCE_ARCHIVE_SCHEMA_VERSION):
             return True
-        if metadata.get(
-            "policy_fingerprint"
-        ) != _source_archive_policy_fingerprint(cfg):
+        if metadata.get("policy_fingerprint") != _source_archive_policy_fingerprint(
+            cfg
+        ):
             return True
         try:
             import sqlite3
@@ -198,9 +198,9 @@ def source_archive_needs_rebuild(
         return True
     archive_data = load_source_archive(index_dir)
     catalog_entries = load_source_catalog(index_dir)
-    return not archive_data or {
-        entry.file_path for entry in catalog_entries
-    } != set(archive_data)
+    return not archive_data or {entry.file_path for entry in catalog_entries} != set(
+        archive_data
+    )
 
 
 def _source_archive_policy_fingerprint(cfg: dict[str, Any]) -> str:

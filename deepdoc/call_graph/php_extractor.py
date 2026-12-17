@@ -6,15 +6,17 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, CALL_KIND_EXTERNAL,
-    _strip_strings_and_comments, LANGUAGE_BUILTINS,
+    CallExtractor,
+    CALL_KIND_EXTERNAL,
+    _strip_strings_and_comments,
+    LANGUAGE_BUILTINS,
 )
 
 _PHP_CALL_RE = re.compile(
-    r"new\s+(\w+)\s*\("          # g1: new Class(
-    r"|(\w+)::(\w+)\s*\("        # g2::g3: Class::method(
-    r"|\$\w+->(\w+)\s*\("        # g4: $var->method(
-    r"|(?<![\w$>:])(\w+)\s*\("   # g5: bare func(
+    r"new\s+(\w+)\s*\("  # g1: new Class(
+    r"|(\w+)::(\w+)\s*\("  # g2::g3: Class::method(
+    r"|\$\w+->(\w+)\s*\("  # g4: $var->method(
+    r"|(?<![\w$>:])(\w+)\s*\("  # g5: bare func(
 )
 
 
@@ -23,11 +25,18 @@ class PHPCallExtractor(CallExtractor):
     builtins = LANGUAGE_BUILTINS["php"]
 
     def extract_calls(
-        self, graph: Any, file_path: str, caller: str, body: str,
-        ctx: Any, caller_class: str | None = None,
+        self,
+        graph: Any,
+        file_path: str,
+        caller: str,
+        body: str,
+        ctx: Any,
+        caller_class: str | None = None,
     ) -> None:
         from ..call_graph import (
-            _emit_call, _resolve_bare_call, _resolve_member_call,
+            _emit_call,
+            _resolve_bare_call,
+            _resolve_member_call,
             CallEdge,
         )
 
@@ -56,11 +65,15 @@ class PHPCallExtractor(CallExtractor):
                 if inst_m in seen:
                     continue
                 seen.add(inst_m)
-                graph.add_edge(CallEdge(
-                    caller_file=file_path, caller_symbol=caller,
-                    callee_file="", callee_symbol=inst_m,
-                    call_kind=CALL_KIND_EXTERNAL,
-                ))
+                graph.add_edge(
+                    CallEdge(
+                        caller_file=file_path,
+                        caller_symbol=caller,
+                        callee_file="",
+                        callee_symbol=inst_m,
+                        call_kind=CALL_KIND_EXTERNAL,
+                    )
+                )
                 continue
             if bare:
                 if bare.lower() in self.builtins:

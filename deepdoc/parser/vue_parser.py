@@ -65,7 +65,9 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
         _extract_vue_runtime_features(body, block_symbols)
         known = {(sym.name, sym.kind, sym.start_line) for sym in symbols}
         symbols.extend(
-            sym for sym in block_symbols if (sym.name, sym.kind, sym.start_line) not in known
+            sym
+            for sym in block_symbols
+            if (sym.name, sym.kind, sym.start_line) not in known
         )
         imports.extend(imp for imp in block.imports if imp not in imports)
 
@@ -98,7 +100,24 @@ _TEMPLATE_PATTERN = re.compile(
 )
 
 
-_VUE_VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"})
+_VUE_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 _VUE_EXECUTABLE_SCRIPT_TYPES = frozenset(
     {
         "module",
@@ -268,7 +287,7 @@ def _vue_tag_end(content: str, start: int) -> int | None:
         if quote:
             if char == quote:
                 quote = ""
-        elif char in {"\"", "'"}:
+        elif char in {'"', "'"}:
             quote = char
         elif char == ">":
             return index

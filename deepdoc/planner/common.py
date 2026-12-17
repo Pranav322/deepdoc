@@ -54,6 +54,7 @@ def _normalize_tokens(*values: str) -> set[str]:
             tokens.add(normalized)
     return tokens
 
+
 ENTRY_POINT_NAMES = {
     "main.py",
     "app.py",
@@ -666,23 +667,24 @@ def _build_repo_endpoint_keywords(
     3. ENDPOINT_DOMAIN_KEYWORDS — hardcoded fallback
     """
     merged: dict[str, set[str]] = {
-        domain: set(keywords)
-        for domain, keywords in ENDPOINT_DOMAIN_KEYWORDS.items()
+        domain: set(keywords) for domain, keywords in ENDPOINT_DOMAIN_KEYWORDS.items()
     }
 
     # Layer 2: seed a group for every endpoint_family observed by the scanner.
     # Raw path segments are intentionally excluded — they would prevent small
     # unrelated groups from collapsing to the "supporting" fallback page.
-    for bundle in (getattr(scan, "endpoint_bundles", None) or []):
+    for bundle in getattr(scan, "endpoint_bundles", None) or []:
         family = (getattr(bundle, "endpoint_family", None) or "").lower().strip()
         if family and len(family) >= 2:
             merged.setdefault(family, set()).add(family)
 
     # Layer 1: user config wins
     for group_name, keywords in (cfg.get("endpoint_groups") or {}).items():
-        merged[group_name] = merged.get(group_name, set()) | {k.lower().strip() for k in keywords}
+        merged[group_name] = merged.get(group_name, set()) | {
+            k.lower().strip() for k in keywords
+        }
 
     return {k: v for k, v in merged.items() if v}
 
 
-__all__ = [k for k in list(globals().keys()) if not k.startswith('__')]
+__all__ = [k for k in list(globals().keys()) if not k.startswith("__")]

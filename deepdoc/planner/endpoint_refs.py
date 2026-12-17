@@ -241,9 +241,7 @@ def _auto_generate_endpoint_refs(
                 else f"{_slugify(group_key)}-api-endpoints"
             )
             slug = _unique_slug(base_slug, existing_slugs)
-            ep_files = sorted(
-                {f for ep in group_eps for f in endpoint_owned_files(ep)}
-            )
+            ep_files = sorted({f for ep in group_eps for f in endpoint_owned_files(ep)})
             handlers = sorted(
                 {ep.get("handler", "") for ep in group_eps if ep.get("handler")}
             )

@@ -9,6 +9,7 @@ from .common import (
 )
 from ..llm import fit_prompt_sections
 
+
 def cluster_giant_file(
     file_path: str,
     parsed: ParsedFile,

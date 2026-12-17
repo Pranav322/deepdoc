@@ -8,6 +8,7 @@ from .common import (
     re,
 )
 
+
 def build_endpoint_bundles(
     endpoints: list[dict],
     parsed_files: dict[str, ParsedFile],
@@ -128,5 +129,10 @@ def build_endpoint_bundles(
     return bundles
 
 
-from .utils import _build_import_lookup, _classify_file_role, _resolve_imports_to_files, endpoint_owned_files
+from .utils import (
+    _build_import_lookup,
+    _classify_file_role,
+    _resolve_imports_to_files,
+    endpoint_owned_files,
+)
 from .integrations import _detect_integration_edges_in_bundle

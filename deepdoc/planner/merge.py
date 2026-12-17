@@ -15,7 +15,13 @@ from .heuristics import _deduplicate_bucket_slugs
 # this leeway: two feature buckets both claiming `owned_files` on the same
 # file is a real duplicate-ownership bug, not intentional overview evidence.
 _OVERVIEW_BUCKET_TYPES = frozenset(
-    {"start_here_index", "start_here_setup", "domain_glossary", "debug_runbook", "coarse_oversized"}
+    {
+        "start_here_index",
+        "start_here_setup",
+        "domain_glossary",
+        "debug_runbook",
+        "coarse_oversized",
+    }
 )
 
 
@@ -57,9 +63,7 @@ def _merge_classifications(unit_plans: list[tuple[str, DocPlan]]) -> dict:
 
     merged["cluster_names"] = cluster_names
     if profiles:
-        primary_types = {
-            profile.get("primary_type", "other") for profile in profiles
-        }
+        primary_types = {profile.get("primary_type", "other") for profile in profiles}
         confidence = min(
             (str(profile.get("confidence", "medium")) for profile in profiles),
             key=lambda value: _CONFIDENCE_RANK.get(value, 1),
@@ -145,7 +149,9 @@ def merge_unit_plans(unit_plans: list[tuple[str, DocPlan]]) -> DocPlan:
                 source_kind_summary=dict(original.source_kind_summary),
                 evidence_anchors=list(original.evidence_anchors),
             )
-            is_intro = bool((original.generation_hints or {}).get("is_introduction_page"))
+            is_intro = bool(
+                (original.generation_hints or {}).get("is_introduction_page")
+            )
             new_slug = slug_map[(unit_slug, original.slug)]
             bucket.depends_on = [
                 slug_map.get((unit_slug, dep), dep) for dep in bucket.depends_on
@@ -173,11 +179,13 @@ def merge_unit_plans(unit_plans: list[tuple[str, DocPlan]]) -> DocPlan:
                 if isinstance(entry, dict):
                     flat = [entry["parent_slug"]] + entry.get("children", [])
                     mapped_slugs = [slug_map.get((unit_slug, s), s) for s in flat]
-                    mapped_entries.append({
-                        "parent_slug": mapped_slugs[0],
-                        "display_title": entry.get("display_title", ""),
-                        "children": mapped_slugs[1:],
-                    })
+                    mapped_entries.append(
+                        {
+                            "parent_slug": mapped_slugs[0],
+                            "display_title": entry.get("display_title", ""),
+                            "children": mapped_slugs[1:],
+                        }
+                    )
                 else:
                     mapped_entries.append(slug_map.get((unit_slug, entry), entry))
             merged_nav.setdefault(section, []).extend(mapped_entries)
@@ -260,7 +268,10 @@ def normalize_plan_disposition(
                 and normal_owner.get(file_path) != bucket.slug
             )
             if out_of_scope or overview_reference or duplicate_normal_owner:
-                if file_path not in bucket.artifact_refs and file_path not in artifact_additions:
+                if (
+                    file_path not in bucket.artifact_refs
+                    and file_path not in artifact_additions
+                ):
                     artifact_additions.append(file_path)
                 continue
             if file_path in owned_seen:
@@ -276,7 +287,9 @@ def normalize_plan_disposition(
         bucket.semantic_id = build_bucket_semantic_id(bucket)
 
     plan.skipped_files = sorted(set(plan.skipped_files) - owned_seen)
-    plan.orphaned_files = sorted(set(plan.orphaned_files) - owned_seen - set(plan.skipped_files))
+    plan.orphaned_files = sorted(
+        set(plan.orphaned_files) - owned_seen - set(plan.skipped_files)
+    )
     return plan
 
 

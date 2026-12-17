@@ -183,7 +183,9 @@ class PageValidator:
             headings.add(match.group(1).strip().lower())
 
         for section in bucket.required_sections:
-            found = any(self._section_matches_heading(section, heading) for heading in headings)
+            found = any(
+                self._section_matches_heading(section, heading) for heading in headings
+            )
             if not found:
                 result.missing_sections.append(section)
 
@@ -357,9 +359,11 @@ class PageValidator:
         # Determine threshold by bucket type / generation hints
         hints = bucket.generation_hints or {}
         is_intro = hints.get("is_introduction_page") or bucket.section == "Start Here"
-        is_strict = bucket.bucket_type in ("feature", "endpoint", "system") or hints.get(
-            "is_endpoint_ref"
-        )
+        is_strict = bucket.bucket_type in (
+            "feature",
+            "endpoint",
+            "system",
+        ) or hints.get("is_endpoint_ref")
 
         if is_intro:
             threshold = 3
@@ -460,7 +464,11 @@ class PageValidator:
                 if symbol.name:
                     symbols.add(symbol.name)
         for impact in getattr(self.scan, "config_impacts", []) or []:
-            key = impact.get("key", "") if isinstance(impact, dict) else getattr(impact, "key", "")
+            key = (
+                impact.get("key", "")
+                if isinstance(impact, dict)
+                else getattr(impact, "key", "")
+            )
             if key:
                 symbols.add(str(key))
         # For integration pages, also treat any symbol-like token that appears in
@@ -468,7 +476,9 @@ class PageValidator:
         # symbols (e.g. S3Client, GupshupMessage) that are real but not in the
         # repo's parsed files — they should not be flagged as hallucinations.
         if evidence is not None and evidence.integration_context:
-            for token in re.findall(r"\b([A-Za-z_][A-Za-z0-9_]{2,})\b", evidence.integration_context):
+            for token in re.findall(
+                r"\b([A-Za-z_][A-Za-z0-9_]{2,})\b", evidence.integration_context
+            ):
                 if self._looks_like_symbol_reference(token):
                     symbols.add(token)
         return symbols
@@ -583,9 +593,7 @@ class PageValidator:
                 continue
             candidates.add(route)
 
-        unmatched = sorted(
-            route for route in candidates if route not in valid_routes
-        )
+        unmatched = sorted(route for route in candidates if route not in valid_routes)
         if unmatched:
             result.unmatched_routes = unmatched[:10]
             result.warnings.append(
@@ -610,12 +618,19 @@ class PageValidator:
 
         content_lower = content.lower()
         _flow_terms = (
-            "call flow", "execution flow", "request flow",
-            "flow diagram", "sequence diagram",
+            "call flow",
+            "execution flow",
+            "request flow",
+            "flow diagram",
+            "sequence diagram",
         )
         _effect_terms = (
-            "side effect", "downstream effect",
-            "triggers", "emits", "dispatches", "publishes",
+            "side effect",
+            "downstream effect",
+            "triggers",
+            "emits",
+            "dispatches",
+            "publishes",
         )
         if not any(t in content_lower for t in _flow_terms):
             result.missing_flow_edges.append("call_flow")
@@ -967,6 +982,7 @@ class PageValidator:
             return
 
         content_lower = content.lower()
+
         # Use token-based partial matching: an integration name is "covered" if any
         # of its meaningful tokens appear in the content. This handles paraphrasing
         # like "Amazon Web Services" vs "AWS" or "Gupshup WhatsApp" vs "WhatsApp".
@@ -1006,13 +1022,15 @@ class PageValidator:
     ) -> None:
         """Warn when many code-entity mentions lack file:line citations."""
         symbol_mentions = [
-            m for m in re.findall(r"`([A-Za-z_][A-Za-z0-9_]{3,}(?:\(\))?)`", content)
+            m
+            for m in re.findall(r"`([A-Za-z_][A-Za-z0-9_]{3,}(?:\(\))?)`", content)
             if "/" not in m and "." not in m
         ]
         if not symbol_mentions:
             return
         uncited = [
-            s for s in symbol_mentions
+            s
+            for s in symbol_mentions
             if not re.search(
                 re.escape(s) + r".{0,300}[a-zA-Z][a-zA-Z0-9_./-]+\.[a-zA-Z]{1,8}:\d+",
                 content,

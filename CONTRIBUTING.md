@@ -128,7 +128,15 @@ python3 -m pytest tests/test_state.py -q                # one file
 python3 -m pytest -k "route or stale or chatbot" -q     # by expression
 ```
 
-There is no enforced linter. `python3 -m compileall deepdoc` + pytest is the standard check.
+CI runs Ruff for syntax and name checks across `deepdoc/` and `tests/` and
+checks formatting on changed Python files in those directories. Parser fixtures
+under `tests/fixtures/` are excluded. To run the checks locally, install the
+Ruff version pinned in [tests.yml](.github/workflows/tests.yml) and run:
+
+```bash
+ruff check deepdoc tests
+ruff format --check path/to/changed_file.py
+```
 
 ### What to test
 

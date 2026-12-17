@@ -62,7 +62,9 @@ class AssembledEvidence:
     compressed_file_paths: set[str] = field(default_factory=set)
     coverage_files_total: int = 0
     helper_context: str = ""  # resolved helper/utility function bodies
-    flow_context: str = ""  # call graph + flow evidence (entrypoints, chains, side effects)
+    flow_context: str = (
+        ""  # call graph + flow evidence (entrypoints, chains, side effects)
+    )
     evidence_file_paths: set[str] = field(default_factory=set)
     config_env_context: str = ""  # extracted env var names and config keys
     evidence_budget_chars: int = 0
@@ -112,7 +114,11 @@ class EvidenceAssembler:
     COMPRESSED_CARD_TARGET = 60_000
 
     def __init__(
-        self, repo_root: Path, scan: RepoScan, plan: DocPlan, cfg: dict[str, Any],
+        self,
+        repo_root: Path,
+        scan: RepoScan,
+        plan: DocPlan,
+        cfg: dict[str, Any],
         persistent_index: Any | None = None,
     ):
         self.repo_root = repo_root
@@ -121,6 +127,7 @@ class EvidenceAssembler:
         self.cfg = cfg
         self._persistent_index = persistent_index
         llm_cfg = cfg.get("llm", {}) or {}
+
         def _token_value(value: Any, default: int) -> int:
             if value is None or (
                 isinstance(value, str)
@@ -332,7 +339,9 @@ class EvidenceAssembler:
             if not src_path.exists():
                 continue
             try:
-                content = self.scan.file_contents.get(src_file) or src_path.read_text(encoding="utf-8", errors="replace")
+                content = self.scan.file_contents.get(src_file) or src_path.read_text(
+                    encoding="utf-8", errors="replace"
+                )
                 line_count = len(content.splitlines())
                 parsed = self.scan.parsed_files.get(src_file)
                 if not parsed and content:
@@ -544,7 +553,11 @@ class EvidenceAssembler:
             file_path = context.get("file_path")
             summary = context.get("summary")
             title = context.get("title") or Path(file_path or "").stem
-            if not file_path or not summary or not self._is_evidence_eligible_file(file_path):
+            if (
+                not file_path
+                or not summary
+                or not self._is_evidence_eligible_file(file_path)
+            ):
                 continue
             doc_files.add(file_path)
             lines.append(f"- {title} (`{file_path}`): {summary}")
@@ -718,7 +731,9 @@ class EvidenceAssembler:
         if not src_path.exists():
             return ""
         try:
-            file_content = self.scan.file_contents.get(file_path) or src_path.read_text(encoding="utf-8", errors="replace")
+            file_content = self.scan.file_contents.get(file_path) or src_path.read_text(
+                encoding="utf-8", errors="replace"
+            )
         except Exception:
             return ""
 
@@ -889,7 +904,9 @@ class EvidenceAssembler:
             if not src_path.exists():
                 continue
             try:
-                content = self.scan.file_contents.get(src_file) or src_path.read_text(encoding="utf-8", errors="replace")
+                content = self.scan.file_contents.get(src_file) or src_path.read_text(
+                    encoding="utf-8", errors="replace"
+                )
             except Exception:
                 continue
             for pattern in self._ENV_VAR_PATTERNS:
@@ -1180,14 +1197,16 @@ class EvidenceAssembler:
             # owned_symbols listed names that don't match any parsed symbol in
             # this file — include header + a safe leading chunk so the page
             # still has some source context.
-            fallback = "\n".join(lines[:min(60, len(lines))])
+            fallback = "\n".join(lines[: min(60, len(lines))])
             return f"{header}\n\n{fallback}" if header else fallback
 
         total = len(parsed.symbols)
         owned_count = len(body_parts)
         marker = f"# [Owned symbols only — {owned_count} of {total} in file]"
         joined = "\n\n".join(body_parts)
-        return f"{header}\n\n{marker}\n\n{joined}" if header else f"{marker}\n\n{joined}"
+        return (
+            f"{header}\n\n{marker}\n\n{joined}" if header else f"{marker}\n\n{joined}"
+        )
 
     # ── Endpoint detail ──────────────────────────────────────────────────
 
@@ -1296,9 +1315,8 @@ class EvidenceAssembler:
                 else:
                     family_aliases.add(f"{family}s")
                 # Match if handler is in our files or family matches slug
-                if (
-                    bundle.handler_file in page_files
-                    or bool(bucket_tokens & family_aliases)
+                if bundle.handler_file in page_files or bool(
+                    bucket_tokens & family_aliases
                 ):
                     lines.append(f"\n**Endpoint Family: {bundle.endpoint_family}**")
                     for mp in bundle.methods_paths:
@@ -1412,7 +1430,6 @@ class EvidenceAssembler:
                 lines.append(f"    Symbols: {sym_list}{more}")
 
         return "\n".join(lines) if lines else ""
-
 
     def _build_flow_context(self, bucket: DocBucket) -> str:
         flow_id = (bucket.generation_hints or {}).get("flow_id")
@@ -1906,6 +1923,7 @@ class EvidenceAssembler:
         if self.plan.nav_structure:
             lines.append("\n## Planned Documentation Map")
             from ..planner.nav_shaping import _iter_nav_slugs
+
             for section, slug in _iter_nav_slugs(self.plan.nav_structure):
                 section_lines: list[str] = []
                 page = self._slug_to_bucket.get(slug)

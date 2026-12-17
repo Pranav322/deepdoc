@@ -12,6 +12,7 @@ from .common import (
 )
 from ..llm.json_utils import parse_llm_json
 
+
 def _normalize_repo_rel_path(repo_root: Path, file_path: str) -> str:
     if not file_path:
         return ""
@@ -242,7 +243,9 @@ def _fix_slug_cluster_sections(classification: dict) -> dict:
                 # Drop common filler tokens
                 filler = {"ts", "js", "py", "src", "new", "index", "main"}
                 meaningful = [p.title() for p in parts if p not in filler]
-                info["section"] = " ".join(meaningful[-3:]) if meaningful else "Architecture"
+                info["section"] = (
+                    " ".join(meaningful[-3:]) if meaningful else "Architecture"
+                )
 
     return classification
 
@@ -350,7 +353,6 @@ def _print_plan_summary(plan: DocPlan) -> None:
     )
 
 
-
 def _format_research_context(scan: RepoScan) -> str:
     if not scan.research_contexts and not scan.doc_contexts:
         return "(none)"
@@ -384,7 +386,11 @@ def _format_topology_clusters(scan: Any) -> str:
                 f"\n[foundational — shared infrastructure]\n"
                 f"  Files ({len(cluster.all_files)}): "
                 + ", ".join(cluster.all_files[:8])
-                + (f" +{len(cluster.all_files) - 8} more" if len(cluster.all_files) > 8 else "")
+                + (
+                    f" +{len(cluster.all_files) - 8} more"
+                    if len(cluster.all_files) > 8
+                    else ""
+                )
             )
             continue
 
@@ -415,8 +421,7 @@ def _format_topology_clusters(scan: Any) -> str:
         lines.append(
             f"\n[cluster:{cluster.cluster_id}]\n"
             f"  Entry: {entry_str}\n"
-            f"  Files ({len(owned)}): {owned_str}"
-            + extras_str
+            f"  Files ({len(owned)}): {owned_str}" + extras_str
         )
 
     return "\n".join(lines) if lines else "(none)"
@@ -503,8 +508,9 @@ def _build_named_clusters_str(classification: dict, scan: Any) -> str:
             + (f" | nav_position: {nav_position}" if nav_position else "")
             + f"\n  Description: {description}\n"
             f"  Entry files: {entry_str}\n"
-            f"  Files ({len(owned)}): {owned_str}"
-            + extras_str
+            f"  Files ({len(owned)}): {owned_str}" + extras_str
         )
 
-    return "\n".join(lines) if lines else _format_summaries_compressed(scan.file_summaries)
+    return (
+        "\n".join(lines) if lines else _format_summaries_compressed(scan.file_summaries)
+    )

@@ -20,6 +20,7 @@ from .common import (
     re,
 )
 
+
 def discover_config_impacts(
     file_contents: dict[str, str],
     api_endpoints: list[dict[str, Any]],
@@ -165,8 +166,8 @@ def discover_artifacts(
         def _pat_matches(pat: str) -> bool:
             pat_l = pat.lower()
             return (
-                fnmatch_simple(fname, pat)          # pattern in filename
-                or pat_l in rel_parts               # pattern is an exact path segment
+                fnmatch_simple(fname, pat)  # pattern in filename
+                or pat_l in rel_parts  # pattern is an exact path segment
                 or ("/" in pat and pat_l in rel_lower)  # path-style pattern
             )
 

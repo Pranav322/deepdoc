@@ -27,16 +27,23 @@ from typing import Any
 from dataclasses import dataclass as _dataclass, field as _field
 
 from .plan_contract import bucket_output_path
-from .v2_models import DocBucket, DocPlan, build_bucket_semantic_id, tracked_bucket_files
+from .v2_models import (
+    DocBucket,
+    DocPlan,
+    build_bucket_semantic_id,
+    tracked_bucket_files,
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Legacy v1 types — used only for loading old .deepdoc_plan.json files
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 @_dataclass
 class DocPage:
     """Single page in the planned documentation (v1 format)."""
+
     title: str
     slug: str
     page_type: str
@@ -50,10 +57,12 @@ class DocPage:
 @_dataclass
 class LegacyDocPlan:
     """Complete doc plan (v1 format)."""
+
     pages: list[DocPage]
     nav_structure: dict[str, list[str]]
     skipped_files: list[str]
     orphaned_files: list[str] = _field(default_factory=list)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # File locations
@@ -127,6 +136,7 @@ def deepdoc_state_lock(repo_root: Path):
     try:
         try:
             import fcntl
+
             try:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
@@ -143,6 +153,7 @@ def deepdoc_state_lock(repo_root: Path):
             _LOCKED_REPOS.discard(resolved)
             with contextlib.suppress(Exception):
                 import fcntl
+
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     finally:
         lock_file.close()

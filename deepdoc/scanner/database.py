@@ -144,10 +144,16 @@ def discover_database_schema(
         # files named test_*.py that live outside a tests/ directory.
         _segs = set(path_lower.replace("\\", "/").split("/"))
         _fname = path_lower.split("/")[-1]
-        if (
-            _segs & {"test", "tests", "spec", "specs", "fixture", "fixtures", "factory", "seed"}
-            or _fname.startswith(("test_", "spec_", "fixture_", "factory_"))
-        ):
+        if _segs & {
+            "test",
+            "tests",
+            "spec",
+            "specs",
+            "fixture",
+            "fixtures",
+            "factory",
+            "seed",
+        } or _fname.startswith(("test_", "spec_", "fixture_", "factory_")):
             continue
 
         # Check migrations

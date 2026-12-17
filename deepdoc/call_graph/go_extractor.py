@@ -6,7 +6,9 @@ import re
 from typing import Any
 
 from .extractor import (
-    CallExtractor, _strip_strings_and_comments, LANGUAGE_BUILTINS,
+    CallExtractor,
+    _strip_strings_and_comments,
+    LANGUAGE_BUILTINS,
 )
 
 _GO_CALL_RE = re.compile(r"(?:(\w+)\.(\w+)\s*\(|(?<![\w.])(\w+)\s*\()")
@@ -17,11 +19,18 @@ class GoCallExtractor(CallExtractor):
     builtins = LANGUAGE_BUILTINS["go"]
 
     def extract_calls(
-        self, graph: Any, file_path: str, caller: str, body: str,
-        ctx: Any, caller_class: str | None = None,
+        self,
+        graph: Any,
+        file_path: str,
+        caller: str,
+        body: str,
+        ctx: Any,
+        caller_class: str | None = None,
     ) -> None:
         from ..call_graph import (
-            _emit_call, _resolve_bare_call, _resolve_member_call,
+            _emit_call,
+            _resolve_bare_call,
+            _resolve_member_call,
         )
 
         stripped = _strip_strings_and_comments(body, "go")
@@ -29,10 +38,10 @@ class GoCallExtractor(CallExtractor):
 
         file_symbols = ctx.file_symbol_names.get(file_path, {})
         go_structs = {
-            sname for sname in file_symbols
-            if ctx.sym_index.get(sname) and any(
-                sf.kind == "class" for _, sf in ctx.sym_index.get(sname, [])
-            )
+            sname
+            for sname in file_symbols
+            if ctx.sym_index.get(sname)
+            and any(sf.kind == "class" for _, sf in ctx.sym_index.get(sname, []))
         }
 
         for m in _GO_CALL_RE.finditer(stripped):

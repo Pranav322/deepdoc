@@ -13,15 +13,19 @@ def measure_rss_bytes() -> int:
         try:
             # macOS: task_info via ps
             import subprocess
+
             result = subprocess.run(
                 ["ps", "-o", "rss=", "-p", str(os.getpid())],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True,
+                text=True,
+                timeout=5,
             )
             return int(result.stdout.strip()) * 1024  # ps returns KB
         except (ValueError, subprocess.SubprocessError, FileNotFoundError):
             pass
     try:
         import resource
+
         if hasattr(resource, "RUSAGE_SELF"):
             usage = resource.getrusage(resource.RUSAGE_SELF)
             return usage.ru_maxrss * 1024  # macOS returns KB

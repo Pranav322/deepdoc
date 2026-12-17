@@ -13,7 +13,9 @@ def call_name(node: ast.AST) -> str:
     return ""
 
 
-def call_argument(call: ast.Call, name: str, position: int | None = None) -> ast.expr | None:
+def call_argument(
+    call: ast.Call, name: str, position: int | None = None
+) -> ast.expr | None:
     """Return an explicitly supplied argument by keyword or positional index."""
     for keyword in call.keywords:
         if keyword.arg == name:

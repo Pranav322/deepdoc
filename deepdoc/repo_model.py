@@ -185,7 +185,9 @@ class CoverageReport:
     total_files_skipped: int = 0  # oversized, binary, excluded
     languages: list[LanguageCoverage] = field(default_factory=list)
     source_kinds: list[SourceKindCoverage] = field(default_factory=list)
-    unsupported_languages: list[str] = field(default_factory=list)  # languages found but no parser
+    unsupported_languages: list[str] = field(
+        default_factory=list
+    )  # languages found but no parser
     total_source_bytes: int = 0
     scan_timestamp: str = ""  # ISO 8601
 
@@ -256,7 +258,13 @@ class RepositoryModel:
             report.total_source_bytes += entry.byte_count
             lang = entry.language.name
             if lang not in by_lang:
-                by_lang[lang] = {"total": 0, "parsed": 0, "partial": 0, "inventory": 0, "skipped": 0}
+                by_lang[lang] = {
+                    "total": 0,
+                    "parsed": 0,
+                    "partial": 0,
+                    "inventory": 0,
+                    "skipped": 0,
+                }
             by_lang[lang]["total"] += 1
             if entry.language.parse_status == ParseStatus.FULL:
                 by_lang[lang]["parsed"] += 1
@@ -286,7 +294,9 @@ class RepositoryModel:
         ]
         report.source_kinds = [
             SourceKindCoverage(kind=kind, count=count)
-            for kind, count in sorted(by_kind.items(), key=lambda kv: kv[1], reverse=True)
+            for kind, count in sorted(
+                by_kind.items(), key=lambda kv: kv[1], reverse=True
+            )
         ]
         report.unsupported_languages = [
             lc.language
@@ -389,7 +399,9 @@ def build_repo_model_from_scan(scan: Any, repo_root: str) -> RepositoryModel:
 
         if was_skipped:
             parse_status = ParseStatus.SKIPPED
-            lang_name = KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(ext, ext.lstrip(".") if ext else "unknown")
+            lang_name = KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS.get(
+                ext, ext.lstrip(".") if ext else "unknown"
+            )
         elif has_parsed:
             pf = parsed[rel]
             parse_status = ParseStatus.FULL

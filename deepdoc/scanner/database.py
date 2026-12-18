@@ -1,5 +1,7 @@
+from dataclasses import replace
+
 from ..parser.js_orm import JS_ORM_EXTENSIONS, JsOrmFact, js_orm_facts
-from .django_models import find_django_models
+from ..parser.vue_parser import vue_script_inputs
 from .common import (
     DatabaseGroup,
     DatabaseScan,
@@ -12,6 +14,7 @@ from .common import (
     defaultdict,
     re,
 )
+from .django_models import find_django_models
 
 # Prose and notebook formats carry ORM *examples*, never the product's models.
 _DOC_SUFFIXES = (".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt", ".ipynb")
@@ -151,7 +154,7 @@ def discover_database_schema(
         js_models = [
             fact for fact in js_facts.get(file_path, ()) if fact.kind == "model"
         ]
-        if Path(file_path).suffix.lower() in JS_ORM_EXTENSIONS:
+        if Path(file_path).suffix.lower() in JS_ORM_EXTENSIONS | {".vue"}:
             for fact in js_models:
                 orm_counts[fact.orm] += 1
             for orm in dict.fromkeys(fact.orm for fact in js_models):
@@ -302,7 +305,7 @@ def _collect_js_orm_facts(
     found = {}
     for file_path, source in file_contents.items():
         path = Path(file_path)
-        if path.suffix.lower() not in JS_ORM_EXTENSIONS:
+        if path.suffix.lower() not in JS_ORM_EXTENSIONS | {".vue"}:
             continue
         segments = set(path.as_posix().lower().split("/"))
         if segments & {"test", "tests", "spec", "specs", "fixture", "fixtures"}:
@@ -311,9 +314,22 @@ def _collect_js_orm_facts(
             ".d.ts"
         ):
             continue
-        facts = js_orm_facts(
-            path, source, migration_file=bool(segments & {"migrations", "migration"})
-        )
+        if path.suffix.lower() == ".vue":
+            facts = tuple(
+                replace(
+                    fact,
+                    start_line=fact.start_line + line - 1,
+                    end_line=fact.end_line + line - 1,
+                )
+                for grammar, block, _, line in vue_script_inputs(path, source)
+                for fact in js_orm_facts(grammar, block)
+            )
+        else:
+            facts = js_orm_facts(
+                path,
+                source,
+                migration_file=bool(segments & {"migrations", "migration"}),
+            )
         if facts:
             found[file_path] = facts
     return found

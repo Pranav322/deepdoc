@@ -19,7 +19,9 @@ from .common import (
 from .python_imports import RepositoryWildcardExports
 from ..llm import fit_prompt_sections
 from ..parser.js_http import JS_HTTP_EXTENSIONS, js_http_calls
+from ..parser.vue_parser import executable_script_view, vue_script_inputs
 from ..parser.python_facts import local_python_import_roots
+from ..parser.registry import language_for_extension
 
 
 def discover_integrations(
@@ -105,9 +107,12 @@ def _collect_integration_candidates(
     local_roots = local_python_import_roots(file_contents)
     wildcard_exports = RepositoryWildcardExports(parsed_files)
     for file_path, parsed in parsed_files.items():
-        content = file_contents.get(file_path, "")
-        if not content:
+        source = file_contents.get(file_path, "")
+        if not source:
             continue
+        source_path = Path(file_path)
+        is_vue = source_path.suffix.lower() == ".vue"
+        content = executable_script_view(source) if is_vue else source
         lines = content.splitlines()
         line_starts = [0]
         for line in lines:
@@ -138,17 +143,24 @@ def _collect_integration_candidates(
                     file_path, parsed, content, local_roots, wildcard_exports
                 )
             )
-        source_path = Path(file_path)
-        js_source = source_path.suffix.lower() in JS_HTTP_EXTENSIONS
+        js_source = is_vue or source_path.suffix.lower() in JS_HTTP_EXTENSIONS
         if js_source:
-            language = (
-                "typescript"
-                if source_path.suffix.lower() in {".ts", ".tsx"}
-                else "javascript"
+            inputs = (
+                vue_script_inputs(source_path, source)
+                if is_vue
+                else (
+                    (
+                        source_path,
+                        source,
+                        language_for_extension(source_path.suffix),
+                        1,
+                    ),
+                )
             )
             candidates.extend(
                 _http_candidate(file_path, call.evidence, call.url, call.confidence)
-                for call in js_http_calls(source_path, content, language)
+                for grammar, block, language, _ in inputs
+                for call in js_http_calls(grammar, block, language)
             )
         patterns = [
             *([] if python_source or js_source else python_client_patterns),

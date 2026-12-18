@@ -1,0 +1,87 @@
+from pathlib import Path
+
+from deepdoc.parser import parse_file
+from deepdoc.parser.routes.detector import detect_endpoints
+from deepdoc.parser.vue_parser import executable_script_view
+
+
+def test_vue_quoted_attribute_text_does_not_override_language_or_src():
+    content = (
+        '<script data-note=" lang=python src=decoy " lang="ts">\n'
+        "export function visible(value: string) { return value; }\n"
+        "</script>\n"
+    )
+    parsed = parse_file(Path("View.vue"), content)
+    assert parsed is not None
+    assert {symbol.name: symbol.start_line for symbol in parsed.symbols}["visible"] == 2
+
+
+def test_vue_self_closed_script_and_unicode_keep_the_companion_script():
+    content = (
+        '<!-- İ🚀 and <script>app.get("/fake")</script> -->\n'
+        '<script src="./external.ts" />\n'
+        '<script setup lang="ts">\n'
+        'import express from "express";\n'
+        "const app = express();\n"
+        'app.get("/visible", (req, res) => res.send("ok"));\n'
+        "</script>\n"
+    )
+    view = executable_script_view(content)
+    assert len(view) == len(content)
+    assert view.index('app.get("/visible"') == content.index('app.get("/visible"')
+    assert "/fake" not in view and "external.ts" not in view
+    endpoints = detect_endpoints(Path("View.vue"), content, "vue")
+    assert [(ep.method, ep.path, ep.line) for ep in endpoints] == [
+        ("GET", "/visible", 6)
+    ]
+
+
+def test_vue_tag_like_string_does_not_end_script_and_tsx_uses_tsx_grammar():
+    content = (
+        '<template><div data-example="<script>fake()</script>" /></template>\n'
+        '<script setup lang="tsx">\n'
+        'const example = "</scriptish>";\n'
+        "export const View = () => <div>{example}</div>;\n"
+        "</script>\n"
+    )
+    parsed = parse_file(Path("Widget.vue"), content)
+    assert parsed is not None and parsed.parse_status.value == "full"
+    assert {symbol.name: symbol.start_line for symbol in parsed.symbols}["View"] == 4
+
+
+def test_vue_integration_and_orm_evidence_come_only_from_executable_blocks():
+    from deepdoc.scanner.database import discover_database_schema
+    from deepdoc.scanner.integrations import discover_integrations
+
+    source = (
+        "<template><div>{{ \"fetch('https://phantom.example.com')\" }}</div></template>\n"
+        '<script type="application/json">fetch("https://json.example.com");</script>\n'
+        '<script setup lang="ts">\n'
+        "import { pgTable as table } from 'drizzle-orm/pg-core';\n"
+        "import http from 'axios';\n"
+        "const orders = table('orders', {});\n"
+        "const load = () => http.get('https://shipping.example.com/orders');\n"
+        "</script>\n"
+    )
+    path = "View.vue"
+    parsed = parse_file(Path(path), source)
+    assert parsed is not None
+    files = {path: source}
+    parsed_files = {path: parsed}
+    assert [
+        identity.name
+        for identity in discover_integrations(parsed_files, files, [], Path("."))
+    ] == ["shipping"]
+    database = discover_database_schema(parsed_files, files, {}, Path("."))
+    assert [(m.orm_framework, m.model_names) for m in database.model_files] == [
+        ("drizzle", ["orders"])
+    ]
+
+
+def test_malformed_raw_vue_block_does_not_admit_nested_script():
+    source = (
+        '<script src="./other.ts">\n'
+        'const text = "</scriptish>";\n'
+        '<script setup>fetch("https://phantom.example.com");\n'
+    )
+    assert "fetch" not in executable_script_view(source)

@@ -151,8 +151,8 @@ def _collect_integration_candidates(
                 for call in js_http_calls(source_path, content, language)
             )
         patterns = [
-            *([] if python_source else python_client_patterns),
-            *([] if js_source else legacy_js_patterns),
+            *([] if python_source or js_source else python_client_patterns),
+            *([] if python_source or js_source else legacy_js_patterns),
             *http_patterns,
         ]
         for pat in patterns:

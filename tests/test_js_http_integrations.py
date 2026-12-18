@@ -261,3 +261,35 @@ def test_js_skips_static_relative_urls_but_keeps_dynamic_and_external_targets():
         "fetch('https://external.example.com');"
     )
     assert _http_targets(source) == ["unknown_http", "external"]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "Object.assign(client, {get: replacement})",
+        "Reflect.set(client, 'get', replacement)",
+        "delete client.get",
+    ],
+)
+def test_js_deferred_mutation_invalidates_replaced_axios_method(mutation):
+    source = (
+        "import client from 'axios';\n"
+        "export function run(replacement) {\n"
+        "  client.get('https://real.example.com/');\n"
+        f"  {mutation};\n"
+        "  client.get('https://phantom.example.com/');\n"
+        "}\n"
+        "client.get('https://module.example.com/');\n"
+    )
+    assert _http_targets(source) == ["real", "module"]
+
+
+@pytest.mark.parametrize(
+    ("source", "path"),
+    [
+        ("// requests.get('https://phantom.example.com');", "app.ts"),
+        ('"""fetch(\'https://phantom.example.com\')"""', "app.py"),
+    ],
+)
+def test_http_does_not_run_other_languages_legacy_patterns(source, path):
+    assert _http_targets(source, path) == []

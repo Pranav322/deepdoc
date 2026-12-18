@@ -90,7 +90,8 @@ including mounts through router aliases. Registration calls assigned to a
 variable still contribute route evidence. Literal unreachable branches do not
 contribute routes or change the bindings used for later declarations. A router
 created on both branches of a condition stays eligible after the branches join.
-Only a matching prefix carries forward.
+Only a matching prefix carries forward. Mount composition preserves trailing
+slashes and checks registration order within the same execution scope.
 
 DeepDoc uses Python syntax and import bindings to identify Django models and
 outbound calls to `requests` and `httpx`. It can follow direct imports,

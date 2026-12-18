@@ -39,6 +39,21 @@ def _member(node) -> str:
 class _HttpBinder(js._Binder):
     """Prove HTTP bindings in module code and deferred application functions."""
 
+    def __init__(self, modules: frozenset[str]) -> None:
+        super().__init__(modules)
+        self._deferred_mutations: dict[
+            js._ResolvedValue, list[tuple[int, int, int]]
+        ] = {}
+
+    def _tracks_mutation_at(self, node) -> bool:
+        return not js._is_in_dynamic_scope(node)
+
+    def _value_was_mutated(self, value: js._ResolvedValue, position: int) -> bool:
+        return super()._value_was_mutated(value, position) or any(
+            start <= at <= position < end
+            for start, end, at in self._deferred_mutations.get(value, ())
+        )
+
     def _includes_call(self, node) -> bool:
         return node.type == "call_expression"
 
@@ -104,12 +119,26 @@ class _HttpBinder(js._Binder):
         )
 
     def _record_value_mutation(self, base, position: int) -> None:
-        if (
-            base is not None
-            and base.type == "identifier"
+        if base is None:
+            return
+        is_host = (
+            base.type == "identifier"
             and js._text(base) in _HOST_NAMES
             and self._is_unshadowed_global_name(base, js._text(base))
+        )
+        start, end = js._execution_scope(base)
+        if (
+            start <= position < end
+            and not js._execution_scope_is_program(base)
+            and not js._is_proven_top_level_execution(base)
         ):
+            value = _HOST_OBJECT if is_host else self._resolve(base)
+            if value is not None:
+                self._deferred_mutations.setdefault(value, []).append(
+                    (start, end, position)
+                )
+            return
+        if is_host:
             positions = self._value_mutation_positions.setdefault(_HOST_OBJECT, [])
             positions.append(position)
             positions.sort()

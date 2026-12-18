@@ -363,11 +363,11 @@ def test_fastapi_endpoint_page_preserves_composed_routes(tmp_path: Path) -> None
     evidence = EvidenceAssembler(
         tmp_path, scan, updated, deepcopy(DEFAULT_CONFIG)
     ).assemble(ref_buckets[0])
-    assert "GET /api/v1/orders" in evidence.endpoints_detail
-    assert "POST /api/v1/orders" in evidence.endpoints_detail
+    assert "GET /api/v1/orders/" in evidence.endpoints_detail
+    assert "POST /api/v1/orders/" in evidence.endpoints_detail
 
     def complete(_system: str, prompt: str) -> str:
-        routes = sorted(set(re.findall(r"\b(?:GET|POST) /api/v1/orders\b", prompt)))
+        routes = sorted(set(re.findall(r"\b(?:GET|POST) /api/v1/orders/", prompt)))
         if not routes:
             return "# Overview\n\nThis service handles orders. See `main.py`."
         headings = ["Overview", "Endpoints", "Authentication", "Request and Response"]
@@ -400,8 +400,8 @@ def test_fastapi_endpoint_page_preserves_composed_routes(tmp_path: Path) -> None
     page = (output / bucket_output_path(result.bucket)).read_text(encoding="utf-8")
     assert page == result.content
     assert set(re.findall(r"`((?:GET|POST) /[^`]+)`", page)) == {
-        "GET /api/v1/orders",
-        "POST /api/v1/orders",
+        "GET /api/v1/orders/",
+        "POST /api/v1/orders/",
     }
 
 
@@ -584,3 +584,154 @@ def test_fastapi_preserves_only_agreed_prefix_at_branch_join(tmp_path: Path) -> 
         ("GET", "/common/items", "main.py", "main.py", "runtime_route"),
         ("GET", "/health", "main.py", "main.py", "runtime_route"),
     }
+
+
+def _route_paths(tmp_path: Path, source: str, files: dict[str, str] | None = None):
+    _write(tmp_path, "main.py", source)
+    for path, text in (files or {}).items():
+        _write(tmp_path, path, text)
+    return {route[1] for route in _published_routes(tmp_path)}
+
+
+_FASTAPI_IMPORTS = "from fastapi import FastAPI, APIRouter\napp = FastAPI()\n"
+
+
+def test_mount_after_if_join_copies_routes_from_both_alternatives(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "if enabled:\n    router = APIRouter()\n"
+            "    @router.get('/left')\n    def left(): pass\n"
+            "else:\n    router = APIRouter()\n"
+            "    @router.get('/right')\n    def right(): pass\n"
+            "app.include_router(router, prefix='/v1')\n"
+        ),
+    ) == {"/v1/left", "/v1/right"}
+
+
+def test_fastapi_expands_only_bounded_static_strings(tmp_path):
+    source = _FASTAPI_IMPORTS + "LARGE = '/x'\n" + "LARGE = LARGE + LARGE\n" * 15
+    source += "@app.get(LARGE)\ndef huge(): pass\n@app.get('/ok' + '/small')\ndef ok(): pass\n"
+    assert _route_paths(tmp_path, source) == {"/ok/small"}
+
+
+def test_fastapi_requires_current_constructor_binding(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        (
+            "import fastapi as fa\nfrom fastapi import FastAPI as Factory\n"
+            "app = fa.FastAPI()\n@app.get('/ok')\ndef ok(): pass\n"
+            "fa = replacement\nclient = fa.FastAPI()\n"
+            "@client.get('/fake-module')\ndef fake(): pass\n"
+            "def helper(Factory):\n    client = Factory()\n"
+            "    @client.get('/fake-parameter')\n    def fake(): pass\n"
+        ),
+    ) == {"/ok"}
+
+
+def test_fastapi_empty_paths_and_trailing_slashes_are_distinct(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "mounted = APIRouter()\n@mounted.get('')\ndef index(): pass\n"
+            "@mounted.get('/')\ndef slash(): pass\n"
+            "local = APIRouter(prefix='/local')\n@local.get('')\ndef local_index(): pass\n"
+            "invalid = APIRouter()\n@invalid.get('')\ndef missing(): pass\n"
+            "app.include_router(mounted, prefix='/orders')\n"
+        ),
+    ) == {"/orders", "/orders/", "/local"}
+
+
+def test_fastapi_records_direct_return_registrations_and_mounts(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "router = APIRouter()\ndef items(): pass\n"
+            "def attach():\n    return app.add_api_route('/direct', items)\n"
+            "@router.get('/items')\ndef listing(): pass\n"
+            "def setup():\n    return app.include_router(router, prefix='/mine')\n"
+        ),
+    ) == {"/direct", "/mine/items"}
+
+
+def test_fastapi_try_else_uses_success_path_bindings(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "try:\n    prepare()\nexcept ValueError:\n    app = None\n"
+            "else:\n    @app.get('/ok')\n    def ok(): pass\n"
+        ),
+    ) == {"/ok"}
+
+
+def test_fastapi_mount_and_constructor_prefix_support_aliased_imports(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "from config import OUTER as MOUNT, INNER as LOCAL\n"
+            "router = APIRouter(prefix=LOCAL)\n@router.get('/items')\ndef items(): pass\n"
+            "app.include_router(router, prefix=MOUNT)\n"
+        ),
+        {"config.py": "OUTER='/api'\nINNER='/orders'\n"},
+    ) == {"/api/orders/items"}
+
+
+def test_fastapi_mount_only_copies_routes_registered_before_include(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "router = APIRouter()\n@router.get('/early')\ndef early(): pass\n"
+            "app.include_router(router, prefix='/v1')\n"
+            "@router.get('/late')\ndef late(): pass\n"
+        ),
+    ) == {"/v1/early", "/late"}
+
+
+def test_fastapi_nested_mount_respects_outer_include_order(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "parent = APIRouter()\nleaf = APIRouter()\n"
+            "@leaf.get('/items')\ndef items(): pass\n"
+            "app.include_router(parent, prefix='/first')\n"
+            "parent.include_router(leaf, prefix='/leaf')\n"
+            "app.include_router(parent, prefix='/second')\n"
+        ),
+    ) == {"/second/leaf/items"}
+
+
+def test_fastapi_reexported_receiver_reaches_canonical_mount(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "from owner import router\nimport endpoints\n"
+            "app.include_router(router, prefix='/v1')\n"
+        ),
+        {
+            "owner.py": "from fastapi import APIRouter\nrouter = APIRouter()\n",
+            "bridge.py": "from owner import router as public_router\n",
+            "endpoints.py": "from bridge import public_router as router\n"
+            "@router.get('/items')\ndef items(): pass\n",
+        },
+    ) == {"/v1/items"}
+
+
+def test_fastapi_does_not_combine_mutually_exclusive_mounts(tmp_path):
+    assert _route_paths(
+        tmp_path,
+        _FASTAPI_IMPORTS
+        + (
+            "leaf = APIRouter()\nparent = APIRouter()\n"
+            "@leaf.get('/items')\ndef items(): pass\n"
+            "if enabled:\n    parent.include_router(leaf, prefix='/leaf')\n"
+            "else:\n    app.include_router(parent, prefix='/parent')\n"
+        ),
+    ) == {"/leaf/items"}

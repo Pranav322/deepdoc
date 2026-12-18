@@ -334,14 +334,15 @@ class _Binder:
                 node.type == "unary_expression"
                 and _text(node.child_by_field_name("operator") or node).strip()
                 == "delete"
-                and _is_proven_top_level_execution(node)
+                and self._tracks_mutation_at(node)
             ):
                 argument = node.child_by_field_name("argument")
                 if argument is not None:
                     self._record_member_mutation(argument)
             elif node.type == "call_expression":
-                if _is_proven_top_level_execution(node):
+                if self._tracks_mutation_at(node):
                     self._record_reflective_mutation(node)
+                if _is_proven_top_level_execution(node):
                     self._record_direct_eval(node)
                 self._calls.append(node)
             elif node.type == "new_expression":
@@ -1063,6 +1064,9 @@ class _Binder:
             call = self._bound_call(node)
             return _produced_value(call, node.start_byte) if call is not None else None
         return None
+
+    def _tracks_mutation_at(self, node) -> bool:
+        return _is_proven_top_level_execution(node)
 
     def _includes_call(self, node) -> bool:
         return _is_proven_top_level_execution(node)

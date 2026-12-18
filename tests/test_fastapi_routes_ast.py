@@ -550,3 +550,37 @@ def test_fastapi_mount_alias_keeps_original_router_after_reassignment(
         ("GET", "/v1/original/items", "main.py", "main.py", "runtime_route"),
         ("GET", "/replacement/items", "main.py", "main.py", "runtime_route"),
     }
+
+
+def test_fastapi_agrees_on_receiver_across_debug_and_production_branches(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        "import os\nfrom fastapi import FastAPI\n"
+        "if os.getenv('DEBUG'):\n    app = FastAPI(debug=True)\n"
+        "else:\n    app = FastAPI()\n"
+        "@app.get('/health')\ndef health(): pass\n",
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/health", "main.py", "main.py", "runtime_route"),
+    }
+
+
+def test_fastapi_preserves_only_agreed_prefix_at_branch_join(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        "from fastapi import APIRouter\n"
+        "if enabled:\n    same = APIRouter(prefix='/common')\n"
+        "    different = APIRouter(prefix='/left')\n"
+        "else:\n    same = APIRouter(prefix='/common')\n"
+        "    different = APIRouter(prefix='/right')\n"
+        "@same.get('/items')\ndef items(): pass\n"
+        "@different.get('/health')\ndef health(): pass\n",
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/common/items", "main.py", "main.py", "runtime_route"),
+        ("GET", "/health", "main.py", "main.py", "runtime_route"),
+    }

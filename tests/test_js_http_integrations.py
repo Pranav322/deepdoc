@@ -229,3 +229,35 @@ def test_js_fetch_alias_can_only_capture_the_original_host_function():
         "overridden('https://wrong.example.com/');\n"
     )
     assert _http_targets(source) == ["original"]
+
+
+def test_js_recovers_clean_external_fetch_after_unrelated_jsx_error():
+    source = (
+        "const view = <div>&nbsp</div>;\n"
+        "// fetch('https://phantom.example.com');\n"
+        "fetch('https://external.example.com/v1');\n"
+        "fetch('/api/data');\n"
+    )
+    path = "src/Example.tsx"
+    parsed = parse_file(Path(path), source)
+    assert parsed is not None and parsed.parse_status.value == "partial"
+    candidates = _collect_integration_candidates(
+        {path: parsed}, {path: source}, [], Path(".")
+    )
+    assert [
+        (c.name_hint, c.confidence)
+        for c in candidates
+        if c.signal_type == "http_client"
+    ] == [("external", 0.4)]
+
+
+def test_js_skips_static_relative_urls_but_keeps_dynamic_and_external_targets():
+    source = (
+        "import axios from 'axios';\n"
+        "fetch('/api/data');\nfetch('./local');\n"
+        "fetch(`/api/orders/${id}`);\nfetch(`orders/${id}`);\n"
+        "axios({url: '../local'});\n"
+        "fetch(url);\n"
+        "fetch('https://external.example.com');"
+    )
+    assert _http_targets(source) == ["unknown_http", "external"]

@@ -3,6 +3,7 @@
 from bisect import bisect_right
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from . import js_ts_parser as js
 
@@ -20,6 +21,7 @@ _AXIOS_METHODS = frozenset(
 class JsHttpCall(NamedTuple):
     url: str | None
     evidence: str
+    confidence: float
 
 
 def _member(node) -> str:
@@ -114,10 +116,10 @@ class _HttpBinder(js._Binder):
             return
         super()._record_value_mutation(base, position)
 
-    def http_calls(self, root) -> tuple[JsHttpCall, ...]:
+    def http_calls(self, root, *, partial: bool) -> tuple[JsHttpCall, ...]:
         found = []
         for node, call in self._iter_bound_calls(root):
-            if not _is_http_api(call):
+            if not _is_http_api(call) or (partial and not _is_clean_call(node)):
                 continue
             callee = js._unwrap_value(node.child_by_field_name("function"))
             if (
@@ -141,7 +143,12 @@ class _HttpBinder(js._Binder):
             ):
                 url_node = _config_url(url_node)
             evidence = " ".join(js._text(node).strip().splitlines())[:200]
-            found.append(JsHttpCall(_static_url(url_node), evidence))
+            url = _static_url(url_node)
+            if url is not None:
+                url = _external_url(url)
+                if url is None:
+                    continue
+            found.append(JsHttpCall(url, evidence, 0.4 if partial else 0.6))
         return tuple(found)
 
 
@@ -199,7 +206,7 @@ def _static_url(node) -> str | None:
         prefix = node.text[1 : first_substitution.start_byte - node.start_byte].decode(
             "utf-8", "replace"
         )
-        return _completed_authority(prefix)
+        return _known_url_prefix(prefix)
     if node.type == "binary_expression":
         operator = node.child_by_field_name("operator")
         if operator is not None and js._text(operator) == "+":
@@ -209,15 +216,65 @@ def _static_url(node) -> str | None:
                 prefix = js._unquote(left_node)
                 if right_node is not None and right_node.type == "string":
                     return prefix + js._unquote(right_node)
-                return _completed_authority(prefix)
+                return _known_url_prefix(prefix)
     return None
 
 
-def _completed_authority(prefix: str) -> str | None:
+def _known_url_prefix(prefix: str) -> str | None:
+    if prefix.startswith(("./", "../", "?", "#")) or (
+        prefix.startswith("/") and len(prefix) > 1 and not prefix.startswith("//")
+    ):
+        return prefix
     scheme, _, suffix = prefix.partition("://")
     if scheme in {"http", "https"} and any(char in suffix for char in "/?#"):
         return prefix
+    if prefix.startswith("//") and any(char in prefix[2:] for char in "/?#"):
+        return prefix
+    first_segment, slash, _ = prefix.partition("/")
+    if first_segment and slash and ":" not in first_segment:
+        return prefix
     return None
+
+
+def _external_url(url: str) -> str | None:
+    """Filter known same-origin paths and keep protocol-relative external URLs."""
+    url = url.strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    try:
+        parts = urlsplit(url)
+        if parts.scheme in {"https", "http"} and parts.hostname:
+            return url
+    except ValueError:
+        pass
+    return None
+
+
+def _can_recover_jsx(root) -> bool:
+    """Only recover when parser errors are confined to JSX children."""
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.is_error or node.is_missing:
+            if node.parent is None or node.parent.type not in {
+                "jsx_element",
+                "jsx_fragment",
+            }:
+                return False
+        elif node.has_error:
+            pending.extend(node.children)
+    return True
+
+
+def _is_clean_call(node) -> bool:
+    if node.has_error:
+        return False
+    parent = node.parent
+    while parent is not None:
+        if parent.is_error:
+            return False
+        parent = parent.parent
+    return True
 
 
 def js_http_calls(path: Path, content: str, language: str) -> tuple[JsHttpCall, ...]:
@@ -226,9 +283,13 @@ def js_http_calls(path: Path, content: str, language: str) -> tuple[JsHttpCall, 
     if not any(name in content for name in _MODULES | {"fetch"}):
         return ()
     try:
-        tree = js.Parser(js._grammar_for(path, language)).parse(content.encode("utf-8"))
-        if not tree.root_node.has_error:
-            return _HttpBinder(_MODULES).http_calls(tree.root_node)
+        root = (
+            js.Parser(js._grammar_for(path, language))
+            .parse(content.encode("utf-8"))
+            .root_node
+        )
+        if not root.has_error or _can_recover_jsx(root):
+            return _HttpBinder(_MODULES).http_calls(root, partial=root.has_error)
     except (ValueError, UnicodeError, RecursionError):
         pass
     return ()

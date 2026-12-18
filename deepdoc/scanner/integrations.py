@@ -147,7 +147,7 @@ def _collect_integration_candidates(
                 else "javascript"
             )
             candidates.extend(
-                _http_candidate(file_path, call.evidence, call.url, 0.6)
+                _http_candidate(file_path, call.evidence, call.url, call.confidence)
                 for call in js_http_calls(source_path, content, language)
             )
         patterns = [

@@ -95,28 +95,48 @@ class _FastAPIScope:
         self.router_prefix_exprs.pop(name, None)
         self.router_aliases.pop(name, None)
 
-    def join_branches(self, left: _FastAPIScope, right: _FastAPIScope) -> None:
-        """Retain bindings that agree on both paths through an unknown condition."""
+    def join_branches(
+        self,
+        left: _FastAPIScope,
+        right: _FastAPIScope,
+        statement: ast.If,
+        facts: FastAPIModuleFacts,
+    ) -> None:
+        """Keep proven receiver types and only the prefix shared by both paths."""
         self.str_bindings = {
             name: value
             for name, value in left.str_bindings.items()
             if right.str_bindings.get(name) == value
         }
         self.receivers = left.receivers & right.receivers
-        self.router_prefixes = left.router_prefixes.copy()
-        self.router_prefix_exprs = left.router_prefix_exprs.copy()
-        self.router_aliases = left.router_aliases.copy()
-        for name in left.receivers | right.receivers:
-            if name not in self.receivers or (
-                left.router_identity(name),
-                left.router_prefixes.get(name),
-                left.router_prefix_exprs.get(name),
-            ) != (
-                right.router_identity(name),
-                right.router_prefixes.get(name),
-                right.router_prefix_exprs.get(name),
-            ):
-                self.discard_receiver(name)
+        self.router_prefixes = {}
+        self.router_prefix_exprs = {}
+        self.router_aliases = {}
+        joined_objects: dict[tuple[str, str], str] = {}
+        for name in sorted(self.receivers):
+            left_id, right_id = left.router_identity(name), right.router_identity(name)
+            prefix = left.router_prefixes.get(name, "")
+            prefix_expr = left.router_prefix_exprs.get(name, "")
+            if prefix != right.router_prefixes.get(name, ""):
+                prefix = ""
+            if prefix_expr != right.router_prefix_exprs.get(name, ""):
+                prefix_expr = ""
+            identity = left_id
+            if left_id != right_id:
+                identity = joined_objects.setdefault(
+                    (left_id, right_id),
+                    f"@join:{statement.lineno}:{statement.col_offset}:{name}",
+                )
+                if prefix_expr:
+                    facts.router_prefix_exprs[identity] = prefix_expr
+                else:
+                    facts.router_prefixes[identity] = prefix
+            if name != identity:
+                self.router_aliases[name] = identity
+            if prefix:
+                self.router_prefixes[name] = prefix
+            if prefix_expr:
+                self.router_prefix_exprs[name] = prefix_expr
 
 
 def _imported_router_ok(module: str | None, names: tuple[str, str]) -> bool:
@@ -453,7 +473,7 @@ def _walk_statements(
                 left, right = scope.copy(), scope.copy()
                 _walk_statements(stmt.body, left, env, context_path, facts)
                 _walk_statements(stmt.orelse, right, env, context_path, facts)
-                scope.join_branches(left, right)
+                scope.join_branches(left, right, stmt, facts)
             continue
 
         # The call executes before its return value is bound to an assignment.

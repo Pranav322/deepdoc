@@ -1,3 +1,4 @@
+from ..parser.js_orm import JS_ORM_EXTENSIONS, JsOrmFact, js_orm_facts
 from .django_models import find_django_models
 from .common import (
     DatabaseGroup,
@@ -14,18 +15,6 @@ from .common import (
 
 # Prose and notebook formats carry ORM *examples*, never the product's models.
 _DOC_SUFFIXES = (".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt", ".ipynb")
-_DRIZZLE_IMPORT_RE = re.compile(r"""from\s+['"]drizzle-orm(?:/[\w.-]+)*['"]""")
-_DRIZZLE_TABLE_CALL_RE = re.compile(
-    r"\b(?:pgTable|mysqlTable|sqliteTable|singlestoreTable)\s*[<(]"
-)
-_DRIZZLE_TABLE_NAME_RE = re.compile(
-    r"\b(?:pgTable|mysqlTable|sqliteTable|singlestoreTable)\s*(?:<[^>(]*>)?\s*\(\s*['\"]([^'\"]+)['\"]"
-)
-
-
-def _strip_js_comments(content: str) -> str:
-    content = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
-    return re.sub(r"(?m)^\s*//.*$", "", content)
 
 
 def discover_database_schema(
@@ -59,43 +48,15 @@ def discover_database_schema(
             re.compile(r"model\s+\w+\s*\{"),
             re.compile(r"datasource\s+\w+\s*\{"),
         ],
-        "typeorm": [
-            re.compile(r"@Entity\s*\("),
-            re.compile(r"@Column\s*\("),
-            re.compile(r"@PrimaryGeneratedColumn"),
-            re.compile(r"@ManyToOne|@OneToMany|@ManyToMany|@OneToOne"),
-        ],
-        "sequelize": [
-            re.compile(r"sequelize\.define\("),
-            re.compile(r"DataTypes\.\w+"),
-            re.compile(r"Model\.init\("),
-            re.compile(r"\.belongsTo\(|\.hasMany\(|\.hasOne\(|\.belongsToMany\("),
-        ],
         "eloquent": [
             re.compile(r"extends Model\b"),
             re.compile(r"\$fillable|\$guarded|\$casts"),
             re.compile(r"Illuminate\\\\Database"),
         ],
-        "mongoose": [
-            re.compile(r"mongoose\.Schema\("),
-            re.compile(r"new Schema\("),
-            re.compile(r"mongoose\.model\("),
-        ],
         "gorm": [
             re.compile(r"gorm\.Model"),
             re.compile(r"gorm\.DB"),
             re.compile(r"db\.AutoMigrate"),
-        ],
-        "drizzle": [
-            _DRIZZLE_IMPORT_RE,
-            _DRIZZLE_TABLE_CALL_RE,
-        ],
-        "knex": [
-            re.compile(r"knex\.schema\.(?:createTable|alterTable|table)\s*\("),
-            re.compile(r"\bknex\s*\(\s*['\"][A-Za-z0-9_.-]+['\"]\s*\)"),
-            re.compile(
-                r"\btable\.(?:string|integer|bigInteger|uuid|boolean|timestamp|json|enu)\s*\("
-            ),
         ],
     }
 
@@ -131,6 +92,7 @@ def discover_database_schema(
     # Phase 1: Detect model files from parsed content
     orm_counts: dict[str, int] = defaultdict(int)
     django_by_path = find_django_models(parsed_files, file_contents)
+    js_facts = _collect_js_orm_facts(file_contents)
 
     for file_path, content in file_contents.items():
         if not content:
@@ -186,17 +148,27 @@ def discover_database_schema(
         # Check ORM patterns
         best_orm = ""
         best_score = 0
-        js_like = path_lower.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"))
-        drizzle_content = _strip_js_comments(content) if js_like else ""
+        js_models = [
+            fact for fact in js_facts.get(file_path, ()) if fact.kind == "model"
+        ]
+        if Path(file_path).suffix.lower() in JS_ORM_EXTENSIONS:
+            for fact in js_models:
+                orm_counts[fact.orm] += 1
+            for orm in dict.fromkeys(fact.orm for fact in js_models):
+                names = list(
+                    dict.fromkeys(fact.name for fact in js_models if fact.orm == orm)
+                )
+                result.model_files.append(
+                    ModelFileInfo(
+                        file_path=file_path, orm_framework=orm, model_names=names
+                    )
+                )
+                result.total_models += len(names)
+            continue
+
         for orm_name, patterns in ORM_PATTERNS.items():
             if orm_name == "django" and python_source:
                 score = 3 if django_models else 0
-            elif orm_name == "drizzle":
-                # Executable TS/JS only, and the drizzle import must be real
-                # code: a table call alone is not enough to claim the ORM.
-                if not (js_like and _DRIZZLE_IMPORT_RE.search(drizzle_content)):
-                    continue
-                score = sum(1 for p in patterns if p.search(drizzle_content))
             else:
                 score = sum(1 for p in patterns if p.search(content))
             if score > best_score:
@@ -222,8 +194,6 @@ def discover_database_schema(
                 model_names = django_models
             elif best_orm == "prisma":
                 model_names = re.findall(r"model\s+(\w+)\s*\{", content)
-            elif best_orm == "drizzle":
-                model_names = _DRIZZLE_TABLE_NAME_RE.findall(drizzle_content)
 
             result.model_files.append(
                 ModelFileInfo(
@@ -241,7 +211,7 @@ def discover_database_schema(
         result.orm_frameworks = sorted(orm_counts.keys())
 
     result.graphql_interfaces = discover_graphql_interfaces(parsed_files, file_contents)
-    result.knex_artifacts = discover_knex_artifacts(parsed_files, file_contents)
+    result.knex_artifacts = _knex_artifacts_from_facts(js_facts)
     if result.knex_artifacts and "knex" not in result.orm_frameworks:
         result.orm_frameworks.append("knex")
         if not result.orm_framework:
@@ -326,62 +296,57 @@ def discover_graphql_interfaces(
     return list(deduped.values())
 
 
-def discover_knex_artifacts(
-    parsed_files: dict[str, ParsedFile],
+def _collect_js_orm_facts(
     file_contents: dict[str, str],
+) -> dict[str, tuple[JsOrmFact, ...]]:
+    found = {}
+    for file_path, source in file_contents.items():
+        path = Path(file_path)
+        if path.suffix.lower() not in JS_ORM_EXTENSIONS:
+            continue
+        segments = set(path.as_posix().lower().split("/"))
+        if segments & {"test", "tests", "spec", "specs", "fixture", "fixtures"}:
+            continue
+        if path.name.startswith(("test_", "spec_", "fixture_")) or path.name.endswith(
+            ".d.ts"
+        ):
+            continue
+        facts = js_orm_facts(
+            path, source, migration_file=bool(segments & {"migrations", "migration"})
+        )
+        if facts:
+            found[file_path] = facts
+    return found
+
+
+def discover_knex_artifacts(
+    parsed_files: dict[str, ParsedFile], file_contents: dict[str, str]
 ) -> list[KnexArtifact]:
     """Detect Knex schema and query-builder usage."""
-    artifacts: list[KnexArtifact] = []
-    schema_call = re.compile(
-        r"knex\.schema\.(createTable|alterTable|table)\s*\(\s*['\"]([A-Za-z0-9_.-]+)['\"]"
-    )
-    table_column = re.compile(
-        r"table\.(string|integer|bigInteger|uuid|boolean|timestamp|json|enu)\s*\(\s*['\"]([A-Za-z0-9_.-]+)['\"]"
-    )
-    fk_pattern = re.compile(r"\.references\s*\(\s*['\"]([^'\"]+)['\"]\s*\)")
-    query_pattern = re.compile(
-        r"\bknex\s*\(\s*['\"]([A-Za-z0-9_.-]+)['\"]\s*\)\s*(\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\))?){0,6}"
-    )
+    return _knex_artifacts_from_facts(_collect_js_orm_facts(file_contents))
 
-    for file_path, content in file_contents.items():
-        if "knex" not in content:
-            continue
 
-        for match in schema_call.finditer(content):
-            snippet = content[match.start() : match.start() + 3000]
-            artifacts.append(
+def _knex_artifacts_from_facts(
+    files: dict[str, tuple[JsOrmFact, ...]],
+) -> list[KnexArtifact]:
+    artifacts: dict[tuple[str, str, str, str], KnexArtifact] = {}
+    for file_path, facts in files.items():
+        for fact in facts:
+            if fact.orm != "knex":
+                continue
+            key = file_path, fact.kind, fact.name, fact.query
+            artifacts.setdefault(
+                key,
                 KnexArtifact(
                     file_path=file_path,
-                    artifact_type="schema",
-                    table_name=match.group(2),
-                    columns=[col[1] for col in table_column.findall(snippet)[:30]],
-                    foreign_keys=fk_pattern.findall(snippet)[:20],
-                )
+                    artifact_type=fact.kind,
+                    table_name=fact.name,
+                    columns=list(fact.columns),
+                    foreign_keys=list(fact.foreign_keys),
+                    query_patterns=[fact.query] if fact.query else [],
+                ),
             )
-
-        for match in query_pattern.finditer(content):
-            table_name = match.group(1)
-            chain = match.group(0)
-            artifacts.append(
-                KnexArtifact(
-                    file_path=file_path,
-                    artifact_type="query",
-                    table_name=table_name,
-                    query_patterns=[chain[:200]],
-                )
-            )
-
-    deduped: dict[tuple[str, str, str, str], KnexArtifact] = {}
-    for item in artifacts:
-        key = (
-            item.file_path,
-            item.artifact_type,
-            item.table_name,
-            "|".join(item.query_patterns[:1]),
-        )
-        if key not in deduped:
-            deduped[key] = item
-    return list(deduped.values())
+    return list(artifacts.values())
 
 
 def build_database_groups(

@@ -1,15 +1,27 @@
-"""FastAPI route detection."""
+"""FastAPI route detection and AST mount fact extraction."""
 
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass, field
 import re
 
 from .base import APIEndpoint, RegisteredRouteDetector, RouteResolverContext
+from .common import join_route_path
 from .python_shared import call_argument, call_name
 
 
-_DECORATORS = {"get", "post", "put", "patch", "delete", "head", "options", "api_route", "websocket"}
+_DECORATORS = {
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "head",
+    "options",
+    "api_route",
+    "websocket",
+}
 
 _ROUTER_NAME = re.compile(r"(?i)(?:^|_)(?:router|routers|api|app)$|router$")
 # Imported-receiver rule (fail closed). A name imported from another module is a
@@ -24,6 +36,52 @@ _ROUTING_SEGMENT = re.compile(
     r"app|main|web|server|resources|v\d+)$"
 )
 _CLIENT_SEGMENT = re.compile(r"(?i)client|http|request|session|sdk|fetch|mock|test")
+_FASTAPI_CLASSES = {"FastAPI", "APIRouter"}
+
+
+@dataclass(frozen=True)
+class FastAPIIncludeMount:
+    """One AST-verified ``include_router`` call."""
+
+    receiver_var: str
+    target_expr: str
+    prefix: str = ""
+    prefix_expr: str = ""
+    line: int = 0
+
+
+@dataclass
+class FastAPIModuleFacts:
+    """File-local AST facts for FastAPI routes and router mounts."""
+
+    endpoints: list[APIEndpoint] = field(default_factory=list)
+    router_prefixes: dict[str, str] = field(default_factory=dict)
+    router_prefix_exprs: dict[str, str] = field(default_factory=dict)
+    includes: list[FastAPIIncludeMount] = field(default_factory=list)
+
+
+@dataclass
+class _FastAPIImportEnv:
+    fastapi_module_aliases: set[str]
+    class_names: set[str]
+    imported_names: set[str]
+    imported_modules: set[str]
+
+
+@dataclass
+class _FastAPIScope:
+    receivers: set[str]
+    router_prefixes: dict[str, str]
+    router_prefix_exprs: dict[str, str]
+    str_bindings: dict[str, str]
+
+    def copy(self) -> _FastAPIScope:
+        return _FastAPIScope(
+            receivers=set(self.receivers),
+            router_prefixes=dict(self.router_prefixes),
+            router_prefix_exprs=dict(self.router_prefix_exprs),
+            str_bindings=dict(self.str_bindings),
+        )
 
 
 def _imported_router_ok(module: str | None, names: tuple[str, str]) -> bool:
@@ -33,23 +91,41 @@ def _imported_router_ok(module: str | None, names: tuple[str, str]) -> bool:
     if any(_STRONG_ROUTER_NAME.search(name) for name in names):
         return True
     return any(_ROUTING_SEGMENT.match(seg) for seg in segments)
-_FASTAPI_CLASSES = {"FastAPI", "APIRouter"}
 
 
-def _framework_receivers(module: ast.Module) -> tuple[set[str], set[str], set[str]]:
-    """Return (proven receivers, imported router-like names, imported modules).
+def _dotted(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        head = _dotted(node.value)
+        return f"{head}.{node.attr}" if head else ""
+    return ""
 
-    A receiver is proven by construction (``x = FastAPI()``/``APIRouter()``, incl.
-    aliases and subclasses), by a ``FastAPI``/``APIRouter`` annotated parameter, or
-    by being imported from another module under a router-like name, since routers
-    are routinely defined in one file and decorated in another. HTTP clients
-    (``client.get``) are none of these.
-    """
+
+def _resolve_static_str(
+    expr: ast.AST | None, str_bindings: dict[str, str]
+) -> str | None:
+    if expr is None:
+        return None
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return expr.value
+    if isinstance(expr, ast.Name):
+        return str_bindings.get(expr.id)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+        left = _resolve_static_str(expr.left, str_bindings)
+        right = _resolve_static_str(expr.right, str_bindings)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _collect_import_env(module: ast.Module) -> _FastAPIImportEnv:
+    fastapi_module_aliases: set[str] = set()
     class_names = set(_FASTAPI_CLASSES)
     imported_names: set[str] = set()
     imported_modules: set[str] = set()
-    nodes = list(ast.walk(module))
-    for node in nodes:
+
+    for node in ast.walk(module):
         if isinstance(node, ast.ImportFrom):
             from_fastapi = bool(node.module) and node.module.split(".")[0] == "fastapi"
             for alias in node.names:
@@ -65,107 +141,336 @@ def _framework_receivers(module: ast.Module) -> tuple[set[str], set[str], set[st
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 bound = alias.asname or alias.name.split(".")[0]
-                imported_modules.add(bound)
-    for node in nodes:
+                if alias.name == "fastapi" or alias.name.startswith("fastapi."):
+                    fastapi_module_aliases.add(alias.asname or alias.name)
+                else:
+                    imported_modules.add(bound)
+
+    for node in ast.walk(module):
         if isinstance(node, ast.ClassDef) and any(
-            call_name(base) in class_names for base in node.bases
+            _is_fastapi_type_expr(base, fastapi_module_aliases, class_names)
+            for base in node.bases
         ):
             class_names.add(node.name)
 
-    def is_constructor(name: str) -> bool:
-        return name in class_names
-
-    receivers: set[str] = set()
-    for node in nodes:
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
-            if not is_constructor(call_name(node.value.func)):
-                continue
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            receivers.update(t.id for t in targets if isinstance(t, ast.Name))
-        elif isinstance(node, ast.arg) and node.annotation is not None:
-            if is_constructor(call_name(node.annotation)):
-                receivers.add(node.arg)
-    return receivers, imported_names, imported_modules
+    return _FastAPIImportEnv(
+        fastapi_module_aliases=fastapi_module_aliases,
+        class_names=class_names,
+        imported_names=imported_names,
+        imported_modules=imported_modules,
+    )
 
 
-def _dotted(node: ast.AST) -> str:
+def _is_fastapi_type_expr(
+    node: ast.AST | None,
+    fastapi_module_aliases: set[str],
+    class_names: set[str],
+) -> bool:
+    if node is None:
+        return False
     if isinstance(node, ast.Name):
-        return node.id
+        return node.id in class_names
     if isinstance(node, ast.Attribute):
-        head = _dotted(node.value)
-        return f"{head}.{node.attr}" if head else ""
-    return ""
+        owner = _dotted(node.value)
+        if owner in fastapi_module_aliases and node.attr in _FASTAPI_CLASSES:
+            return True
+        return node.attr in class_names and owner == ""
+    return False
 
 
-def _is_receiver(name: str, state: tuple[set[str], set[str], set[str]]) -> bool:
-    receivers, imported_names, imported_modules = state
-    if name in receivers or name in imported_names:
+def _is_receiver(name: str, scope: _FastAPIScope, env: _FastAPIImportEnv) -> bool:
+    if name in scope.receivers:
         return True
     head, _, tail = name.rpartition(".")
-    return bool(head) and head.split(".")[0] in imported_modules and bool(_ROUTER_NAME.search(tail))
+    return (
+        bool(head)
+        and head.split(".")[0] in env.imported_modules
+        and bool(_ROUTER_NAME.search(tail))
+    )
 
 
-def detect_fastapi(context: RouteResolverContext) -> list[APIEndpoint]:
-    content = context.content
+def _apply_assignment(
+    targets: list[ast.expr],
+    value: ast.AST | None,
+    scope: _FastAPIScope,
+    env: _FastAPIImportEnv,
+) -> None:
+    target_names = [t.id for t in targets if isinstance(t, ast.Name)]
+    if not target_names:
+        return
+
+    static_str = _resolve_static_str(value, scope.str_bindings)
+    for name in target_names:
+        if static_str is not None:
+            scope.str_bindings[name] = static_str
+        else:
+            scope.str_bindings.pop(name, None)
+
+    if isinstance(value, ast.Call) and _is_fastapi_type_expr(
+        value.func, env.fastapi_module_aliases, env.class_names
+    ):
+        prefix_arg = call_argument(value, "prefix")
+        resolved_prefix = _resolve_static_str(prefix_arg, scope.str_bindings)
+        prefix_expr = (
+            _dotted(prefix_arg)
+            if resolved_prefix is None
+            and isinstance(prefix_arg, (ast.Name, ast.Attribute))
+            else ""
+        )
+        for name in target_names:
+            scope.receivers.add(name)
+            if resolved_prefix:
+                scope.router_prefixes[name] = resolved_prefix
+                scope.router_prefix_exprs.pop(name, None)
+            elif prefix_expr:
+                scope.router_prefixes.pop(name, None)
+                scope.router_prefix_exprs[name] = prefix_expr
+            else:
+                scope.router_prefixes.pop(name, None)
+                scope.router_prefix_exprs.pop(name, None)
+        return
+
+    if isinstance(value, ast.Name) and value.id in scope.receivers:
+        for name in target_names:
+            scope.receivers.add(name)
+            if value.id in scope.router_prefixes:
+                scope.router_prefixes[name] = scope.router_prefixes[value.id]
+            else:
+                scope.router_prefixes.pop(name, None)
+            if value.id in scope.router_prefix_exprs:
+                scope.router_prefix_exprs[name] = scope.router_prefix_exprs[value.id]
+            else:
+                scope.router_prefix_exprs.pop(name, None)
+        return
+
+    for name in target_names:
+        scope.receivers.discard(name)
+        scope.router_prefixes.pop(name, None)
+        scope.router_prefix_exprs.pop(name, None)
+
+
+def _record_call_if_fastapi(
+    call: ast.Call,
+    *,
+    handler: str | None,
+    scope: _FastAPIScope,
+    env: _FastAPIImportEnv,
+    context_path: str,
+    facts: FastAPIModuleFacts,
+) -> None:
+    if not isinstance(call.func, ast.Attribute):
+        return
+    attr = call.func.attr
+    receiver = _dotted(call.func.value)
+    if not receiver or not _is_receiver(receiver, scope, env):
+        return
+
+    if attr == "include_router" and handler is None:
+        target_arg = call_argument(call, "router", 0)
+        target_expr = _dotted(target_arg) if target_arg is not None else ""
+        if not target_expr:
+            return
+        prefix_arg = call_argument(call, "prefix")
+        prefix = _resolve_static_str(prefix_arg, scope.str_bindings)
+        prefix_expr = (
+            _dotted(prefix_arg)
+            if prefix is None and isinstance(prefix_arg, (ast.Name, ast.Attribute))
+            else ""
+        )
+        facts.includes.append(
+            FastAPIIncludeMount(
+                receiver_var=receiver,
+                target_expr=target_expr,
+                prefix=prefix or "",
+                prefix_expr=prefix_expr,
+                line=call.lineno,
+            )
+        )
+        return
+
+    is_decorator = handler is not None and attr in _DECORATORS
+    is_add_api_route = handler is None and attr == "add_api_route"
+    if not is_decorator and not is_add_api_route:
+        return
+
+    if is_add_api_route:
+        endpoint_arg = call_argument(call, "endpoint", 1)
+        if endpoint_arg is None:
+            return
+        handler_name = ast.unparse(endpoint_arg)
+    else:
+        handler_name = handler or ""
+
+    path_arg = call_argument(call, "path", 0)
+    raw_route_path = _resolve_static_str(path_arg, scope.str_bindings)
+    if raw_route_path is None:
+        return
+
+    router_prefix = scope.router_prefixes.get(receiver, "")
+    router_prefix_expr = scope.router_prefix_exprs.get(receiver, "")
+    if not raw_route_path.startswith("/") and not (
+        raw_route_path == "" and (router_prefix.startswith("/") or router_prefix_expr)
+    ):
+        return
+
+    full_path = (
+        join_route_path(router_prefix, raw_route_path)
+        if router_prefix
+        else raw_route_path
+    )
+    provenance: dict[str, str] = {"router_var": receiver}
+    if router_prefix:
+        provenance["router_prefix"] = router_prefix
+    if router_prefix_expr:
+        provenance["router_prefix_expr"] = router_prefix_expr
+
+    for method in _route_methods(call):
+        facts.endpoints.append(
+            APIEndpoint(
+                method=method,
+                path=full_path,
+                handler=handler_name,
+                file=context_path,
+                route_file=context_path,
+                handler_file=context_path,
+                line=call.lineno,
+                middleware=_route_dependencies(call),
+                raw_path=raw_route_path,
+                provenance=dict(provenance),
+            )
+        )
+
+
+def _walk_function_def(
+    stmt: ast.FunctionDef | ast.AsyncFunctionDef,
+    scope: _FastAPIScope,
+    env: _FastAPIImportEnv,
+    context_path: str,
+    facts: FastAPIModuleFacts,
+) -> None:
+    for decorator in stmt.decorator_list:
+        if isinstance(decorator, ast.Call):
+            _record_call_if_fastapi(
+                decorator,
+                handler=stmt.name,
+                scope=scope,
+                env=env,
+                context_path=context_path,
+                facts=facts,
+            )
+    fn_scope = scope.copy()
+    all_args = [
+        *stmt.args.posonlyargs,
+        *stmt.args.args,
+        *stmt.args.kwonlyargs,
+    ]
+    if stmt.args.vararg is not None:
+        all_args.append(stmt.args.vararg)
+    if stmt.args.kwarg is not None:
+        all_args.append(stmt.args.kwarg)
+    for arg in all_args:
+        if _is_fastapi_type_expr(
+            arg.annotation, env.fastapi_module_aliases, env.class_names
+        ):
+            fn_scope.receivers.add(arg.arg)
+            fn_scope.router_prefixes.pop(arg.arg, None)
+            fn_scope.router_prefix_exprs.pop(arg.arg, None)
+        else:
+            fn_scope.receivers.discard(arg.arg)
+            fn_scope.router_prefixes.pop(arg.arg, None)
+            fn_scope.router_prefix_exprs.pop(arg.arg, None)
+            fn_scope.str_bindings.pop(arg.arg, None)
+    _walk_statements(stmt.body, fn_scope, env, context_path, facts)
+
+
+def _walk_statements(
+    stmts: list[ast.stmt],
+    scope: _FastAPIScope,
+    env: _FastAPIImportEnv,
+    context_path: str,
+    facts: FastAPIModuleFacts,
+) -> None:
+    for stmt in stmts:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _walk_function_def(stmt, scope, env, context_path, facts)
+            continue
+
+        if isinstance(stmt, ast.ClassDef):
+            cls_scope = scope.copy()
+            _walk_statements(stmt.body, cls_scope, env, context_path, facts)
+            continue
+
+        if isinstance(stmt, ast.Assign):
+            _apply_assignment(stmt.targets, stmt.value, scope, env)
+        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+            _apply_assignment([stmt.target], stmt.value, scope, env)
+        elif isinstance(stmt, ast.Delete):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    scope.receivers.discard(target.id)
+                    scope.router_prefixes.pop(target.id, None)
+                    scope.router_prefix_exprs.pop(target.id, None)
+                    scope.str_bindings.pop(target.id, None)
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            _record_call_if_fastapi(
+                stmt.value,
+                handler=None,
+                scope=scope,
+                env=env,
+                context_path=context_path,
+                facts=facts,
+            )
+
+        for child_body in _nested_control_blocks(stmt):
+            _walk_statements(child_body, scope, env, context_path, facts)
+
+
+def _nested_control_blocks(stmt: ast.stmt) -> list[list[ast.stmt]]:
+    blocks: list[list[ast.stmt]] = []
+    if isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+        blocks.extend([stmt.body, stmt.orelse])
+    elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+        blocks.append(stmt.body)
+    elif isinstance(stmt, ast.Try):
+        blocks.append(stmt.body)
+        blocks.extend(handler.body for handler in stmt.handlers)
+        blocks.extend([stmt.orelse, stmt.finalbody])
+    elif hasattr(ast, "Match") and isinstance(stmt, ast.Match):
+        blocks.extend(case.body for case in stmt.cases)
+    return [block for block in blocks if block]
+
+
+def extract_fastapi_file_facts(content: str, *, path: str = "") -> FastAPIModuleFacts:
+    """Parse one Python file and extract FastAPI endpoints, router prefixes, and mounts."""
     if (
         "fastapi" not in content.lower()
         and "APIRouter" not in content
         and "add_api_route" not in content
+        and "include_router" not in content
     ):
-        return []
+        return FastAPIModuleFacts()
     try:
         module = ast.parse(content)
     except (SyntaxError, ValueError):
-        return []
+        return FastAPIModuleFacts()
 
-    receivers = _framework_receivers(module)
+    env = _collect_import_env(module)
+    scope = _FastAPIScope(
+        receivers=set(env.imported_names),
+        router_prefixes={},
+        router_prefix_exprs={},
+        str_bindings={},
+    )
+    facts = FastAPIModuleFacts()
+    _walk_statements(module.body, scope, env, path, facts)
+    facts.router_prefixes = dict(scope.router_prefixes)
+    facts.router_prefix_exprs = dict(scope.router_prefix_exprs)
+    facts.endpoints.sort(key=lambda ep: (ep.line, ep.method, ep.path))
+    return facts
 
-    registrations: list[tuple[ast.Call, str]] = []
-    for node in ast.walk(module):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for decorator in node.decorator_list:
-                if (
-                    isinstance(decorator, ast.Call)
-                    and isinstance(decorator.func, ast.Attribute)
-                    and decorator.func.attr in _DECORATORS
-                ):
-                    registrations.append((decorator, node.name))
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "add_api_route"
-        ):
-            handler = call_argument(node, "endpoint", 1)
-            if handler is not None:
-                registrations.append((node, ast.unparse(handler)))
 
-    endpoints: list[APIEndpoint] = []
-    for call, handler in sorted(registrations, key=lambda item: (item[0].lineno, item[0].col_offset)):
-        receiver = _dotted(call.func.value)
-        if not receiver or not _is_receiver(receiver, receivers):
-            continue
-        path = call_argument(call, "path", 0)
-        if not isinstance(path, ast.Constant) or not isinstance(path.value, str):
-            continue
-        if not path.value.startswith("/"):
-            continue
-
-        for method in _route_methods(call):
-            endpoints.append(
-                APIEndpoint(
-                    method=method,
-                    path=path.value,
-                    handler=handler,
-                    file=str(context.path),
-                    route_file=str(context.path),
-                    handler_file=str(context.path),
-                    line=call.lineno,
-                    middleware=_route_dependencies(call),
-                    raw_path=path.value,
-                    provenance={"router_var": receiver},
-                )
-            )
-    return endpoints
+def detect_fastapi(context: RouteResolverContext) -> list[APIEndpoint]:
+    return extract_fastapi_file_facts(context.content, path=str(context.path)).endpoints
 
 
 def _route_methods(call: ast.Call) -> list[str]:
@@ -178,7 +483,8 @@ def _route_methods(call: ast.Call) -> list[str]:
     if isinstance(methods, ast.Constant) and methods.value is None:
         return ["GET"]
     if isinstance(methods, (ast.List, ast.Tuple, ast.Set)) and all(
-        isinstance(item, ast.Constant) and isinstance(item.value, str) for item in methods.elts
+        isinstance(item, ast.Constant) and isinstance(item.value, str)
+        for item in methods.elts
     ):
         return [item.value.upper() for item in methods.elts]
     return ["ANY"]

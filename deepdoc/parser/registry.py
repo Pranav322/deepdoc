@@ -22,6 +22,8 @@ _REGISTRY: dict[str, tuple[str, callable]] = {
     ".jsx": ("javascript", parse_js_ts),
     ".ts": ("typescript", parse_js_ts),
     ".tsx": ("typescript", parse_js_ts),
+    ".mts": ("typescript", parse_js_ts),
+    ".cts": ("typescript", parse_js_ts),
     ".mjs": ("javascript", parse_js_ts),
     ".cjs": ("javascript", parse_js_ts),
     ".go": ("go", parse_go),

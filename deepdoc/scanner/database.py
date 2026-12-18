@@ -1,6 +1,11 @@
 from dataclasses import replace
 
-from ..parser.js_orm import JS_ORM_EXTENSIONS, JsOrmFact, js_orm_facts
+from ..parser.js_orm import (
+    JS_ORM_EXTENSIONS,
+    JsOrmFact,
+    js_orm_client_exports,
+    js_orm_facts,
+)
 from ..parser.vue_parser import vue_script_inputs
 from .common import (
     DatabaseGroup,
@@ -18,6 +23,23 @@ from .django_models import find_django_models
 
 # Prose and notebook formats carry ORM *examples*, never the product's models.
 _DOC_SUFFIXES = (".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt", ".ipynb")
+
+
+_MIGRATION_PATH_MARKERS = ("migration", "alembic", "migrate")
+_MIGRATION_FILE_PATTERNS = (
+    re.compile(r"^\d{4}_"),
+    re.compile(r"^\d{14}"),
+    re.compile(r"V\d+__"),
+    re.compile(r"\.migration\.\w+$"),
+)
+
+
+def _is_migration_file(file_path: str) -> bool:
+    return any(
+        marker in file_path.lower() for marker in _MIGRATION_PATH_MARKERS
+    ) or any(
+        pattern.search(Path(file_path).name) for pattern in _MIGRATION_FILE_PATTERNS
+    )
 
 
 def discover_database_schema(
@@ -63,22 +85,6 @@ def discover_database_schema(
         ],
     }
 
-    # Migration directory/file patterns
-    MIGRATION_PATTERNS = [
-        "migration",
-        "migrations",
-        "alembic",
-        "migrate",
-        "db/migrate",
-        "database/migrations",
-    ]
-    MIGRATION_FILE_PATTERNS = [
-        re.compile(r"^\d{4}_"),  # Django: 0001_initial.py
-        re.compile(r"^\d{14}"),  # Alembic/Rails timestamps
-        re.compile(r"V\d+__"),  # Flyway
-        re.compile(r"\.migration\.\w+$"),
-    ]
-
     # Schema file patterns
     SCHEMA_PATTERNS = [
         "prisma/schema.prisma",
@@ -123,21 +129,8 @@ def discover_database_schema(
         } or _fname.startswith(("test_", "spec_", "fixture_", "factory_")):
             continue
 
-        # Check migrations
-        is_migration = False
-        for mp in MIGRATION_PATTERNS:
-            if mp in path_lower:
-                result.migration_files.append(file_path)
-                is_migration = True
-                break
-        if not is_migration:
-            fname = file_path.split("/")[-1]
-            for mp in MIGRATION_FILE_PATTERNS:
-                if mp.search(fname):
-                    result.migration_files.append(file_path)
-                    is_migration = True
-                    break
-        if is_migration:
+        if _is_migration_file(file_path):
+            result.migration_files.append(file_path)
             continue
 
         # Check schema files
@@ -158,12 +151,16 @@ def discover_database_schema(
             for fact in js_models:
                 orm_counts[fact.orm] += 1
             for orm in dict.fromkeys(fact.orm for fact in js_models):
-                names = list(
-                    dict.fromkeys(fact.name for fact in js_models if fact.orm == orm)
-                )
+                matches = [fact for fact in js_models if fact.orm == orm]
+                names = list(dict.fromkeys(fact.name for fact in matches))
                 result.model_files.append(
                     ModelFileInfo(
-                        file_path=file_path, orm_framework=orm, model_names=names
+                        file_path=file_path,
+                        orm_framework=orm,
+                        model_names=names,
+                        model_snippets=list(
+                            dict.fromkeys(fact.declaration for fact in matches)
+                        )[:20],
                     )
                 )
                 result.total_models += len(names)
@@ -303,6 +300,8 @@ def _collect_js_orm_facts(
     file_contents: dict[str, str],
 ) -> dict[str, tuple[JsOrmFact, ...]]:
     found = {}
+    client_exports = js_orm_client_exports(file_contents)
+    known_files = set(file_contents)
     for file_path, source in file_contents.items():
         path = Path(file_path)
         if path.suffix.lower() not in JS_ORM_EXTENSIONS | {".vue"}:
@@ -311,7 +310,7 @@ def _collect_js_orm_facts(
         if segments & {"test", "tests", "spec", "specs", "fixture", "fixtures"}:
             continue
         if path.name.startswith(("test_", "spec_", "fixture_")) or path.name.endswith(
-            ".d.ts"
+            (".d.ts", ".d.mts", ".d.cts")
         ):
             continue
         if path.suffix.lower() == ".vue":
@@ -322,13 +321,20 @@ def _collect_js_orm_facts(
                     end_line=fact.end_line + line - 1,
                 )
                 for grammar, block, _, line in vue_script_inputs(path, source)
-                for fact in js_orm_facts(grammar, block)
+                for fact in js_orm_facts(
+                    grammar,
+                    block,
+                    client_exports=client_exports,
+                    known_files=known_files,
+                )
             )
         else:
             facts = js_orm_facts(
                 path,
                 source,
-                migration_file=bool(segments & {"migrations", "migration"}),
+                migration_file=_is_migration_file(file_path),
+                client_exports=client_exports,
+                known_files=known_files,
             )
         if facts:
             found[file_path] = facts
@@ -351,16 +357,18 @@ def _knex_artifacts_from_facts(
             if fact.orm != "knex":
                 continue
             key = file_path, fact.kind, fact.name, fact.query
-            artifacts.setdefault(
+            artifact = artifacts.setdefault(
                 key,
                 KnexArtifact(
                     file_path=file_path,
                     artifact_type=fact.kind,
                     table_name=fact.name,
-                    columns=list(fact.columns),
-                    foreign_keys=list(fact.foreign_keys),
                     query_patterns=[fact.query] if fact.query else [],
                 ),
+            )
+            artifact.columns[:] = dict.fromkeys((*artifact.columns, *fact.columns))
+            artifact.foreign_keys[:] = dict.fromkeys(
+                (*artifact.foreign_keys, *fact.foreign_keys)
             )
     return list(artifacts.values())
 
@@ -371,7 +379,9 @@ def build_database_groups(
 ) -> list[DatabaseGroup]:
     """Group model/schema files into deterministic database documentation buckets."""
     grouped: dict[str, DatabaseGroup] = {}
-    model_lookup = {mf.file_path: mf for mf in db_scan.model_files}
+    model_lookup: dict[str, list[ModelFileInfo]] = defaultdict(list)
+    for model in db_scan.model_files:
+        model_lookup[model.file_path].append(model)
 
     for file_path in sorted({*model_lookup.keys(), *db_scan.schema_files}):
         parts = Path(file_path).parts
@@ -382,11 +392,12 @@ def build_database_groups(
             DatabaseGroup(key=group_key, label=label),
         )
         group.file_paths.append(file_path)
-        model_info = model_lookup.get(file_path)
-        if model_info:
-            group.model_names.extend(model_info.model_names)
-            if model_info.orm_framework:
-                group.orm_frameworks.append(model_info.orm_framework)
+        models = model_lookup.get(file_path, ())
+        if models:
+            for model in models:
+                group.model_names.extend(model.model_names)
+                if model.orm_framework:
+                    group.orm_frameworks.append(model.orm_framework)
         elif file_path in db_scan.schema_files:
             group.orm_frameworks.extend(db_scan.orm_frameworks[:1])
 

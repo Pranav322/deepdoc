@@ -108,11 +108,15 @@ Known relative paths do not count as external integrations. If a parse error is
 isolated to JSX children, intact calls can provide lower-confidence evidence.
 
 JavaScript and TypeScript database evidence follows imports for Drizzle,
-TypeORM, Sequelize, Mongoose, and Knex. Model declarations contribute model
-names. Knex schema changes and query calls are recorded separately. Vue
-components contribute source evidence from executable inline script blocks.
-Templates, external scripts, and data blocks are excluded. Script locations are
-reported against the original component.
+TypeORM, Sequelize, Mongoose, and Knex, including `.mts` and `.cts` files.
+Sequelize CLI model factories and directly exported local Sequelize and Knex
+clients contribute evidence. Knex schema changes retain columns and foreign
+keys across callbacks for the same table. Query calls are recorded separately.
+Vue components contribute source evidence from executable inline script blocks.
+Templates, styles, external scripts, and data blocks are excluded from Vue
+database source evidence. Script locations are reported against the original
+component. The next `deepdoc update` replans docs generated under the previous
+engine fingerprint so existing pages can use the new evidence.
 
 The generation scan summary reports partial, fallback, and failed parses.
 Files skipped for scan limits or read errors are tracked by path in the local

@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 
 from .base import ParsedFile, ParseStatus, Symbol
+from . import js_ts_parser as js
 from .js_ts_parser import parse_js_ts
 
 
@@ -31,7 +32,8 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
     both contribute symbols and imports. Symbol line numbers are mapped back to
     the original ``.vue`` file so downstream range consumers stay correct.
     """
-    regions = _extract_script_regions(content)
+    top_level, complete = _top_level_vue_regions(content)
+    regions = tuple(_extract_script_regions(content, top_level))
     script_content = "\n".join(body for body, _, _, _ in regions)
     component_name = _detect_component_name(path, content, script_content)
 
@@ -46,6 +48,7 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
             symbols=symbols,
             imports=[],
             raw_content=content[:12000],
+            parse_status=ParseStatus.FULL if complete else ParseStatus.FAILED,
         )
 
     symbols: list[Symbol] = []
@@ -76,7 +79,9 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
         imports.extend(imp for imp in block.imports if imp not in imports)
 
     status = (
-        next(iter(block_statuses)) if len(block_statuses) == 1 else ParseStatus.PARTIAL
+        next(iter(block_statuses))
+        if complete and len(block_statuses) == 1
+        else ParseStatus.PARTIAL
     )
     parsed = ParsedFile(
         path=path,
@@ -91,7 +96,14 @@ def parse_vue(path: Path, content: str, language: str) -> ParsedFile:
         parsed.symbols.insert(0, _make_component_symbol(component_name))
 
     # Detect template refs and slots from the template block
-    template_content = _extract_template_block(content)
+    template_content = next(
+        (
+            content[region.start : region.end].strip()
+            for region in top_level
+            if region.name == "template"
+        ),
+        "",
+    )
     if template_content:
         _extract_template_info(template_content, parsed.symbols)
 
@@ -118,6 +130,25 @@ _VUE_VOID_TAGS = frozenset(
         "source",
         "track",
         "wbr",
+    }
+)
+_OPTIONAL_END_TAGS = frozenset(
+    {
+        "li",
+        "dt",
+        "dd",
+        "p",
+        "rt",
+        "rp",
+        "optgroup",
+        "option",
+        "colgroup",
+        "thead",
+        "tbody",
+        "tfoot",
+        "tr",
+        "td",
+        "th",
     }
 )
 _VUE_EXECUTABLE_SCRIPT_TYPES = frozenset(
@@ -196,7 +227,24 @@ def _is_executable_vue_script(attrs: dict[str, str]) -> bool:
     return (attrs.get("lang", "").lower() or "js") in _VUE_RUNTIME_LANGUAGES
 
 
-def _interpolation_end(text: str, pos: int) -> int | None:
+def _interpolation_end(
+    content: str, start: int, parser: js.Parser | None
+) -> int | None:
+    if parser is None:
+        return _unparsed_interpolation_end(content, start)
+    # A candidate delimiter is real only when it closes a complete expression.
+    # Parsing a parenthesized expression handles regexes, strings and comments
+    # without duplicating JavaScript token rules.
+    candidate = content.find("}}", start)
+    while candidate >= 0:
+        expression = content[start:candidate]
+        if not parser.parse(f"({expression})".encode("utf-8")).root_node.has_error:
+            return candidate + 2
+        candidate = content.find("}}", candidate + 1)
+    return None
+
+
+def _unparsed_interpolation_end(text: str, pos: int) -> int | None:
     quote = ""
     braces = 0
     while pos < len(text):
@@ -234,27 +282,33 @@ def _vue_tag_end(content: str, start: int) -> int | None:
     return None
 
 
-def _top_level_vue_regions(content: str) -> Iterator[_VueRegion]:
-    """Read top-level SFC spans using offsets into the original source."""
-    stack: list[str] = []
+def _top_level_vue_regions(content: str) -> tuple[list[_VueRegion], bool]:
+    """Return top-level SFC spans and whether their boundaries were complete."""
+    stack: list[tuple[str, bool]] = []
+    regions: list[_VueRegion] = []
     root: tuple[str, dict[str, str], int] | None = None
+    parser = None
+    complete = True
     position = 0
     while position < len(content):
         tag_start = content.find("<", position)
         if tag_start < 0:
-            return
-        if stack:
+            break
+        literal_text = bool(stack and stack[-1][1])
+        if stack and not literal_text:
             literal = content.find("{{", position, tag_start)
             if literal >= 0:
-                end = _interpolation_end(content, literal + 2)
+                if parser is None and js._TS_AVAILABLE and js.Parser is not None:
+                    parser = js.Parser(js.TS_LANGUAGE)
+                end = _interpolation_end(content, literal + 2, parser)
                 if end is None:
-                    return
+                    return regions, False
                 position = end
                 continue
         if content.startswith("<!--", tag_start):
             end = content.find("-->", tag_start + 4)
             if end < 0:
-                return
+                return regions, False
             position = end + 3
             continue
         match = _TAG.match(content, tag_start)
@@ -262,7 +316,7 @@ def _top_level_vue_regions(content: str) -> Iterator[_VueRegion]:
             if content.startswith(("<!", "<?"), tag_start):
                 end = _vue_tag_end(content, tag_start + 2)
                 if end is None:
-                    return
+                    return regions, False
                 position = end + 1
             else:
                 position = tag_start + 1
@@ -270,14 +324,23 @@ def _top_level_vue_regions(content: str) -> Iterator[_VueRegion]:
         name = match[2].lower()
         end = _vue_tag_end(content, match.end())
         if end is None:
-            return
+            return regions, False
         position = end + 1
         if match[1]:
-            if stack and stack[-1] == name:
-                stack.pop()
-                if not stack and root is not None:
-                    yield _VueRegion(*root, tag_start)
-                    root = None
+            for index in range(len(stack) - 1, -1, -1):
+                open_name, _ = stack[index]
+                if open_name != name:
+                    continue
+                optional_children = all(
+                    child in _OPTIONAL_END_TAGS for child, _ in stack[index + 1 :]
+                )
+                if optional_children or name == "template":
+                    complete = complete and optional_children
+                    del stack[index:]
+                    if not stack and root is not None:
+                        regions.append(_VueRegion(*root, tag_start))
+                        root = None
+                break
             continue
         raw_attrs = content[match.end() : end]
         if raw_attrs.rstrip().endswith("/") or name in _VUE_VOID_TAGS:
@@ -285,42 +348,44 @@ def _top_level_vue_regions(content: str) -> Iterator[_VueRegion]:
         if name in _RAW_CLOSE:
             close = _RAW_CLOSE[name].search(content, position)
             if close is None:
-                return
+                return regions, False
             if not stack:
-                yield _VueRegion(
-                    name, _tag_attributes(raw_attrs), position, close.start()
+                regions.append(
+                    _VueRegion(
+                        name, _tag_attributes(raw_attrs), position, close.start()
+                    )
                 )
             position = close.end()
             continue
+        attrs = _tag_attributes(raw_attrs)
         if not stack:
-            root = (name, _tag_attributes(raw_attrs), position)
-        stack.append(name)
+            root = (name, attrs, position)
+        stack.append((name, literal_text or "v-pre" in attrs))
+    return regions, complete and not stack
 
 
-def _executable_vue_regions(content: str) -> Iterator[_VueRegion]:
-    for region in _top_level_vue_regions(content):
+def _executable_vue_regions(regions: list[_VueRegion]) -> Iterator[_VueRegion]:
+    for region in regions:
         if region.name == "script" and _is_executable_vue_script(region.attrs):
             yield region
 
 
-def _extract_script_regions(content: str) -> tuple[tuple[str, str, bool, int], ...]:
+def _extract_script_regions(
+    content: str, regions: list[_VueRegion]
+) -> Iterator[tuple[str, str, bool, int]]:
     """Executable bodies with their language, setup flag, and original first line."""
-    found = []
-    for region in _executable_vue_regions(content):
+    for region in _executable_vue_regions(regions):
         raw = content[region.start : region.end]
         body = raw.strip()
         if body:
             first = region.start + len(raw) - len(raw.lstrip())
             first_line = 1 + sum(1 for _ in _LINE_BREAK.finditer(content, 0, first))
-            found.append(
-                (
-                    body,
-                    region.attrs.get("lang", "").lower() or "js",
-                    "setup" in region.attrs,
-                    first_line,
-                )
+            yield (
+                body,
+                region.attrs.get("lang", "").lower() or "js",
+                "setup" in region.attrs,
+                first_line,
             )
-    return tuple(found)
 
 
 def _script_grammar(path: Path, lang: str) -> tuple[Path, str]:
@@ -333,7 +398,8 @@ def _script_grammar(path: Path, lang: str) -> tuple[Path, str]:
 
 def vue_script_inputs(path: Path, content: str) -> Iterator[tuple[Path, str, str, int]]:
     """Yield independent script inputs with the grammar path and source line."""
-    for body, lang, _, first_line in _extract_script_regions(content):
+    regions, _ = _top_level_vue_regions(content)
+    for body, lang, _, first_line in _extract_script_regions(content, regions):
         grammar, language = _script_grammar(path, lang)
         yield grammar, body, language, first_line
 
@@ -342,19 +408,13 @@ def executable_script_view(content: str) -> str:
     """Blank non-executable text while preserving character offsets and newlines."""
     parts = []
     previous = 0
-    for region in _executable_vue_regions(content):
+    regions, _ = _top_level_vue_regions(content)
+    for region in _executable_vue_regions(regions):
         parts.append(_NON_NEWLINE.sub(" ", content[previous : region.start]))
         parts.append(content[region.start : region.end])
         previous = region.end
     parts.append(_NON_NEWLINE.sub(" ", content[previous:]))
     return "".join(parts)
-
-
-def _extract_template_block(content: str) -> str:
-    for region in _top_level_vue_regions(content):
-        if region.name == "template":
-            return content[region.start : region.end].strip()
-    return ""
 
 
 # ─────────────────────────────────────────────────────────────────────────────

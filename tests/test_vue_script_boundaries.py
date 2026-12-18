@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from deepdoc.parser import parse_file
 from deepdoc.parser.routes.detector import detect_endpoints
 from deepdoc.parser.vue_parser import executable_script_view
@@ -85,3 +87,47 @@ def test_malformed_raw_vue_block_does_not_admit_nested_script():
         '<script setup>fetch("https://phantom.example.com");\n'
     )
     assert "fetch" not in executable_script_view(source)
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "<template>{{ /'/.test(value) }}</template>",
+        "<template>{{ /[}]{2}/.test(value) /* ' */ }}</template>",
+        "<template>{{ count / 2 // ' \\n }}</template>".replace("\\n", "\n"),
+        "<template><div v-pre><span>{{</span></div></template>",
+        "<template v-pre><div>{{</div></template>",
+    ],
+)
+def test_vue_literal_template_text_preserves_companion_script(template):
+    content = (
+        template + "\n<script>\n"
+        "import express from 'express';\n"
+        "const app = express();\n"
+        "export function visible() {}\n"
+        "app.get('/health', visible);\n</script>"
+    )
+    file = Path("View.vue")
+    parsed = parse_file(file, content)
+    assert parsed is not None
+    assert {symbol.name for symbol in parsed.symbols} >= {"visible"}
+    assert [(ep.method, ep.path) for ep in detect_endpoints(file, content, "vue")] == [
+        ("GET", "/health")
+    ]
+
+
+def test_unclosed_vue_template_reports_incomplete_parse():
+    parsed = parse_file(Path("View.vue"), "<template><div>unfinished")
+    assert parsed is not None
+    assert parsed.parse_status.value in {"partial", "failed"}
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["<template><p>text</template>", "<template><ul><li>one<li>two</ul></template>"],
+)
+def test_vue_companion_script_survives_optional_html_end_tags(template):
+    content = template + "\n<script>export function visible() {}</script>"
+    parsed = parse_file(Path("View.vue"), content)
+    assert parsed is not None and parsed.parse_status.value == "full"
+    assert {symbol.name: symbol.start_line for symbol in parsed.symbols}["visible"] == 2

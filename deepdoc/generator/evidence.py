@@ -22,6 +22,8 @@ from rich.console import Console
 
 from ..parser import parse_file
 from ..parser.base import ParsedFile, Symbol
+from ..parser.registry import language_for_extension
+from ..parser.vue_parser import executable_script_view
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..scanner import _classify_file_role
 
@@ -346,6 +348,10 @@ class EvidenceAssembler:
                 parsed = self.scan.parsed_files.get(src_file)
                 if not parsed and content:
                     parsed = parse_file(src_path, content=content)
+                if (bucket.generation_hints or {}).get(
+                    "include_database_context"
+                ) and src_path.suffix.lower() == ".vue":
+                    content = executable_script_view(content)
                 files_data.append((src_file, content, line_count, parsed))
             except Exception:
                 continue
@@ -1674,8 +1680,18 @@ class EvidenceAssembler:
             )
             lines.append(f"- `{mf.file_path}` ({mf.orm_framework}): {model_list}")
 
-            # Try to include actual model source for richer context
+            # Syntax-backed models carry bounded declaration text from the scan.
             src_path = self.repo_root / mf.file_path
+            declarations = getattr(mf, "model_snippets", ())
+            if declarations:
+                lang = language_for_extension(src_path.suffix)
+                model_snippets = "\n\n".join(declarations)[:15_000]
+                lines.append(f"\n```{lang}\n{model_snippets}\n```\n")
+                continue
+            if src_path.suffix.lower() == ".vue":
+                continue
+
+            # Legacy model records can still use the existing source fallback.
             if src_path.exists():
                 try:
                     content = src_path.read_text(encoding="utf-8", errors="replace")

@@ -29,6 +29,7 @@ FILE_EXT_RE = re.compile(r"\.(py|ts|js|tsx|jsx|go|php|mjs|cjs|vue)$")
 
 WORD_TOKEN_RE = re.compile(r"[\w]+")
 
+
 @dataclass
 class SymbolCluster:
     """A group of related symbols within a giant file."""
@@ -41,6 +42,7 @@ class SymbolCluster:
     )  # (start, end) per symbol
     related_imports: list[str] = field(default_factory=list)
 
+
 @dataclass
 class GiantFileAnalysis:
     """Result of decomposing a giant file into feature clusters."""
@@ -50,6 +52,7 @@ class GiantFileAnalysis:
     total_symbols: int
     clusters: list[SymbolCluster] = field(default_factory=list)
 
+
 @dataclass
 class EvidenceUnit:
     """A single piece of evidence for an endpoint bundle."""
@@ -58,6 +61,7 @@ class EvidenceUnit:
     role: str  # "handler", "service", "model", "validator", "task", "config", "test", "auth"
     symbols: list[str] = field(default_factory=list)
     relevance: float = 1.0  # 0.0 to 1.0
+
 
 @dataclass
 class EndpointBundle:
@@ -72,9 +76,11 @@ class EndpointBundle:
         default_factory=list
     )  # integration names touched
 
+
 MAX_EVIDENCE_DEPTH = 2
 
 MAX_EVIDENCE_FILES = 15
+
 
 @dataclass
 class IntegrationCandidate:
@@ -85,6 +91,7 @@ class IntegrationCandidate:
     file_path: str
     evidence: str  # the actual line/import/pattern found
     confidence: float = 0.5
+
 
 @dataclass
 class IntegrationIdentity:
@@ -98,6 +105,7 @@ class IntegrationIdentity:
     is_substantial: bool = True  # True = standalone page; False = embed in feature page
     party: str = "third_party"
 
+
 @dataclass
 class ModelFileInfo:
     """Info about a model/schema definition file."""
@@ -106,6 +114,10 @@ class ModelFileInfo:
     orm_framework: str  # django, sqlalchemy, prisma, typeorm, sequelize, eloquent, mongoose, gorm, generic
     model_names: list[str] = field(default_factory=list)  # detected class/table names
     is_migration: bool = False
+    model_snippets: list[str] = field(
+        default_factory=list
+    )  # bounded syntax-backed declarations
+
 
 @dataclass
 class DatabaseGroup:
@@ -118,6 +130,7 @@ class DatabaseGroup:
     orm_frameworks: list[str] = field(default_factory=list)
     external_refs: list[str] = field(default_factory=list)
 
+
 @dataclass
 class GraphQLInterface:
     """Detected GraphQL schema surface."""
@@ -127,6 +140,7 @@ class GraphQLInterface:
     kind: str  # object_type | mutation | schema | resolver | field
     fields: list[str] = field(default_factory=list)
     related_types: list[str] = field(default_factory=list)
+
 
 @dataclass
 class KnexArtifact:
@@ -138,6 +152,7 @@ class KnexArtifact:
     columns: list[str] = field(default_factory=list)
     foreign_keys: list[str] = field(default_factory=list)
     query_patterns: list[str] = field(default_factory=list)
+
 
 @dataclass
 class RuntimeTask:
@@ -186,6 +201,7 @@ class RuntimeScheduler:
     # Stable per-file declaration identity for source-owner endpoint evidence.
     owner_key: str = ""
 
+
 @dataclass
 class RealtimeConsumer:
     """Realtime/websocket surface such as a Django Channels consumer."""
@@ -196,6 +212,7 @@ class RealtimeConsumer:
     routes: list[str] = field(default_factory=list)
     groups: list[str] = field(default_factory=list)
     auth_hints: list[str] = field(default_factory=list)
+
 
 @dataclass
 class RuntimeScan:
@@ -208,6 +225,7 @@ class RuntimeScan:
     # Observable work counters for the scan (see `discover_runtime_surfaces`).
     scan_stats: dict[str, int] = field(default_factory=dict)
 
+
 @dataclass
 class ConfigImpact:
     """A concrete config/env key and the code surfaces it influences."""
@@ -218,6 +236,7 @@ class ConfigImpact:
     default_value: str = ""
     related_files: list[str] = field(default_factory=list)
     related_endpoints: list[str] = field(default_factory=list)
+
 
 @dataclass
 class DatabaseScan:
@@ -235,6 +254,7 @@ class DatabaseScan:
     graphql_interfaces: list[GraphQLInterface] = field(default_factory=list)
     knex_artifacts: list[KnexArtifact] = field(default_factory=list)
 
+
 @dataclass
 class ArtifactScan:
     """Categorized artifact discovery results."""
@@ -245,6 +265,7 @@ class ArtifactScan:
     ci_artifacts: list[str] = field(default_factory=list)
     ops_artifacts: list[str] = field(default_factory=list)
     database_scan: DatabaseScan | None = None
+
 
 SETUP_PATTERNS = [
     "requirements.txt",
@@ -337,6 +358,7 @@ OPS_PATTERNS = [
     "filebeat",
 ]
 
+
 @dataclass
 class DebugSignal:
     """An observability / debug signal detected in the codebase."""
@@ -347,6 +369,7 @@ class DebugSignal:
     description: str
     patterns: list[str] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
+
 
 _LOG_RE = re.compile(
     r"""(?:logger|log|logging|LOG)\.(debug|info|warning|warn|error|critical|exception)\s*\(""",
@@ -376,4 +399,4 @@ _HEALTH_PATHS = frozenset(
 )
 
 
-__all__ = [k for k in list(globals().keys()) if not k.startswith('__')]
+__all__ = [k for k in list(globals().keys()) if not k.startswith("__")]

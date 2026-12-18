@@ -526,12 +526,16 @@ def test_engine_fingerprint_mismatch_forces_full_replan(tmp_repo_with_plan):
     """Outdated sync state should trigger a one-time full replan."""
     root, plan = tmp_repo_with_plan
     state = load_sync_state(root)
+    old_fingerprint = (
+        "planning_units_namespaced_routes_semantic_boundaries_"
+        "runtime_evidence_src_layout_imports_polyglot_routes_v14"
+    )
     save_sync_state(
         root,
         commit_sha=state["last_synced_commit"],
         status="success",
         generator_version="v2_buckets",
-        engine_fingerprint="outdated-engine",
+        engine_fingerprint=old_fingerprint,
         advance_baseline=True,
     )
 
@@ -551,7 +555,7 @@ def test_engine_fingerprint_mismatch_forces_full_replan(tmp_repo_with_plan):
     ):
         stats = updater.update(since=state["last_synced_commit"])
 
-    assert ENGINE_FINGERPRINT != "outdated-engine"
+    assert ENGINE_FINGERPRINT != old_fingerprint
     assert stats["strategy"] == "full_replan"
     assert replan_mock.called
 
@@ -810,18 +814,21 @@ def test_handle_deleted_files_removes_orphaned_bucket_and_mdx(tmp_repo_with_plan
     save_plan(plan, root)
 
     # Write a ledger entry so cleanup_stale_generated_files knows about payment.mdx
-    write_ledger(root, {
-        "payment": {
-            "slug": "payment",
-            "title": "Payment System",
-            "bucket_type": "system",
-            "section": "core",
-            "doc_path": "payment.mdx",
-            "success": True,
-            "word_count": 100,
-            "file_hashes": {"payment.py": "abc", "utils.py": "def"},
-        }
-    })
+    write_ledger(
+        root,
+        {
+            "payment": {
+                "slug": "payment",
+                "title": "Payment System",
+                "bucket_type": "system",
+                "section": "core",
+                "doc_path": "payment.mdx",
+                "success": True,
+                "word_count": 100,
+                "file_hashes": {"payment.py": "abc", "utils.py": "def"},
+            }
+        },
+    )
 
     cs = ChangeSet(orphaned_bucket_slugs=["payment"])
     updater = _make_updater(root)
@@ -864,14 +871,25 @@ def test_merge_targeted_plan_mutates_existing_by_slug(tmp_repo_with_plan):
     new_plan = make_plan([replanned_bucket])
 
     scan = RepoScan(
-        file_tree={}, file_summaries={}, api_endpoints=[], languages={},
-        has_openapi=False, openapi_paths=[], total_files=0,
-        frameworks_detected=[], entry_points=[], config_files=[],
-        file_line_counts={}, parsed_files={}, file_contents={},
+        file_tree={},
+        file_summaries={},
+        api_endpoints=[],
+        languages={},
+        has_openapi=False,
+        openapi_paths=[],
+        total_files=0,
+        frameworks_detected=[],
+        entry_points=[],
+        config_files=[],
+        file_line_counts={},
+        parsed_files={},
+        file_contents={},
         giant_file_clusters={},
     )
     updater = _make_updater(root)
-    merged, added, updated_slugs = updater._merge_targeted_plan(existing_plan, new_plan, scan)
+    merged, added, updated_slugs = updater._merge_targeted_plan(
+        existing_plan, new_plan, scan
+    )
 
     # No new bucket should be added — the existing one is mutated
     assert added == []
@@ -893,14 +911,25 @@ def test_merge_targeted_plan_adds_genuinely_new_bucket(tmp_repo_with_plan):
     new_plan = make_plan([make_bucket("Payment Flow", "payment", ["payment.py"])])
 
     scan = RepoScan(
-        file_tree={}, file_summaries={}, api_endpoints=[], languages={},
-        has_openapi=False, openapi_paths=[], total_files=0,
-        frameworks_detected=[], entry_points=[], config_files=[],
-        file_line_counts={}, parsed_files={}, file_contents={},
+        file_tree={},
+        file_summaries={},
+        api_endpoints=[],
+        languages={},
+        has_openapi=False,
+        openapi_paths=[],
+        total_files=0,
+        frameworks_detected=[],
+        entry_points=[],
+        config_files=[],
+        file_line_counts={},
+        parsed_files={},
+        file_contents={},
         giant_file_clusters={},
     )
     updater = _make_updater(root)
-    merged, added, updated_slugs = updater._merge_targeted_plan(existing_plan, new_plan, scan)
+    merged, added, updated_slugs = updater._merge_targeted_plan(
+        existing_plan, new_plan, scan
+    )
 
     assert len(added) == 1
     assert added[0].slug == "payment"

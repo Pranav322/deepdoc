@@ -22,6 +22,7 @@ from .django import (
     unwrap_django_handler_expr,
 )
 from .falcon import find_falcon_responders
+from .fastapi import compose_fastapi_path, extract_fastapi_file_facts
 from .python_shared import call_argument, call_name
 from .js_shared import (
     FASTIFY_REGISTER_CALL,
@@ -51,10 +52,38 @@ class JSImportIndex:
 
 @dataclass
 class PythonImportIndex:
-    """Minimal Python import + constant index for Falcon resolution."""
+    """Minimal Python import + constant index for Falcon, Django, and FastAPI."""
 
     imports: dict[str, str] = field(default_factory=dict)
     constants: dict[str, str] = field(default_factory=dict)
+    import_symbols: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _FastAPISite:
+    file: str
+    region: str
+    position: tuple[int, int]
+    branches: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _FastAPIMount:
+    parent: tuple[str, str]
+    prefix: str
+    site: _FastAPISite
+
+
+@dataclass
+class FastAPIMountIndex:
+    """AST-derived FastAPI router mount graph and per-router prefixes."""
+
+    incoming_edges: dict[tuple[str, str], list[_FastAPIMount]] = field(
+        default_factory=dict
+    )
+    router_prefixes: dict[tuple[str, str], str] = field(default_factory=dict)
+    router_aliases: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
+    known_routers: set[tuple[str, str]] = field(default_factory=set)
 
 
 @dataclass
@@ -106,7 +135,11 @@ def resolve_repo_endpoints(
             resolved.extend(
                 _resolve_falcon_endpoint(repo_root, endpoint, file_contents, py_index)
             )
-        elif framework == "fastapi" and py_index is not None and fastapi_mounts is not None:
+        elif (
+            framework == "fastapi"
+            and py_index is not None
+            and fastapi_mounts is not None
+        ):
             resolved.extend(
                 _resolve_fastapi_endpoint(repo_root, endpoint, py_index, fastapi_mounts)
             )
@@ -115,7 +148,9 @@ def resolve_repo_endpoints(
         elif framework == "django":
             has_django = True
         elif framework == "laravel":
-            resolved.extend(_resolve_laravel_endpoints(repo_root, endpoint, file_contents))
+            resolved.extend(
+                _resolve_laravel_endpoints(repo_root, endpoint, file_contents)
+            )
             continue
         else:
             resolved.append(_normalize_endpoint(repo_root, endpoint))
@@ -289,9 +324,7 @@ def _resolve_express_endpoint(
     return endpoints
 
 
-NESTJS_GLOBAL_PREFIX = re.compile(
-    r"\.setGlobalPrefix\s*\(\s*['\"](.*?)['\"]\s*\)"
-)
+NESTJS_GLOBAL_PREFIX = re.compile(r"\.setGlobalPrefix\s*\(\s*['\"](.*?)['\"]\s*\)")
 
 
 def _detect_nestjs_global_prefix(file_contents: dict[str, str]) -> str:
@@ -718,67 +751,77 @@ def _resolve_go_handler_file(
     return route_file
 
 
-def _build_python_index(file_contents: dict[str, str]) -> dict[str, PythonImportIndex]:
-    index: dict[str, PythonImportIndex] = {}
-    known_files = set(file_contents)
-    for rel_path, content in file_contents.items():
-        if Path(rel_path).suffix.lower() != ".py":
-            continue
-        imports: dict[str, str] = {}
-        constants: dict[str, str] = {}
-        try:
-            module = ast.parse(content)
-        except SyntaxError:
-            index[rel_path] = PythonImportIndex(imports=imports, constants=constants)
-            continue
+_CONST_NAME_RE = re.compile(r"""^[A-Z][A-Z0-9_]*$""")
 
-        for node in module.body:
-            if isinstance(node, ast.Import):
-                for alias_node in node.names:
-                    module_spec = alias_node.name
-                    alias = alias_node.asname or module_spec.split(".")[-1]
-                    resolved = _resolve_python_module_path(
-                        rel_path, module_spec, known_files, imported_name=None
-                    )
-                    if resolved:
-                        imports[alias] = resolved
-            elif isinstance(node, ast.ImportFrom):
-                module_name = node.module or ""
-                module_spec = f"{'.' * node.level}{module_name}"
-                for alias_node in node.names:
-                    if alias_node.name == "*":
-                        continue
-                    clean_name = alias_node.name
-                    alias = alias_node.asname or clean_name
-                    resolved = _resolve_python_module_path(
-                        rel_path, module_spec, known_files, imported_name=clean_name
-                    )
-                    if resolved:
-                        imports[alias] = resolved
-            elif isinstance(node, ast.Assign):
-                value = node.value
-                if not (
-                    isinstance(value, ast.Constant) and isinstance(value.value, str)
-                ):
+
+def _index_python_module(
+    rel_path: str, content: str, known_files: set[str]
+) -> PythonImportIndex:
+    imports: dict[str, str] = {}
+    constants: dict[str, str] = {}
+    import_symbols: dict[str, tuple[str, str]] = {}
+    try:
+        module = ast.parse(content)
+    except SyntaxError:
+        return PythonImportIndex(
+            imports=imports, constants=constants, import_symbols=import_symbols
+        )
+
+    for node in module.body:
+        if isinstance(node, ast.Import):
+            for alias_node in node.names:
+                module_spec = alias_node.name
+                alias = alias_node.asname or module_spec.split(".")[-1]
+                resolved = _resolve_python_module_path(
+                    rel_path, module_spec, known_files, imported_name=None
+                )
+                if resolved:
+                    imports[alias] = resolved
+                    symbol_key = alias_node.asname or module_spec
+                    import_symbols[symbol_key] = (resolved, "")
+                    if "." not in symbol_key:
+                        import_symbols[alias] = (resolved, "")
+        elif isinstance(node, ast.ImportFrom):
+            module_spec = f"{'.' * node.level}{node.module or ''}"
+            for alias_node in node.names:
+                if alias_node.name == "*":
                     continue
+                clean_name = alias_node.name
+                alias = alias_node.asname or clean_name
+                resolved = _resolve_python_module_path(
+                    rel_path, module_spec, known_files, imported_name=clean_name
+                )
+                if resolved:
+                    imports[alias] = resolved
+                    import_symbols[alias] = (resolved, clean_name)
+        elif isinstance(node, ast.Assign):
+            if isinstance(node.value, ast.Constant) and isinstance(
+                node.value.value, str
+            ):
                 for target in node.targets:
-                    if isinstance(target, ast.Name) and re.match(
-                        r"""^[A-Z][A-Z0-9_]*$""", target.id
-                    ):
-                        constants[target.id] = value.value
-            elif isinstance(node, ast.AnnAssign):
-                value = node.value
-                target = node.target
-                if (
-                    isinstance(target, ast.Name)
-                    and isinstance(value, ast.Constant)
-                    and isinstance(value.value, str)
-                    and re.match(r"""^[A-Z][A-Z0-9_]*$""", target.id)
-                ):
-                    constants[target.id] = value.value
+                    if isinstance(target, ast.Name) and _CONST_NAME_RE.match(target.id):
+                        constants[target.id] = node.value.value
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+            and _CONST_NAME_RE.match(node.target.id)
+        ):
+            constants[node.target.id] = node.value.value
 
-        index[rel_path] = PythonImportIndex(imports=imports, constants=constants)
-    return index
+    return PythonImportIndex(
+        imports=imports, constants=constants, import_symbols=import_symbols
+    )
+
+
+def _build_python_index(file_contents: dict[str, str]) -> dict[str, PythonImportIndex]:
+    known_files = set(file_contents)
+    return {
+        rel_path: _index_python_module(rel_path, content, known_files)
+        for rel_path, content in file_contents.items()
+        if Path(rel_path).suffix.lower() == ".py"
+    }
 
 
 def _resolve_python_module_path(
@@ -1530,54 +1573,222 @@ def _ordered_unique(items: list[str]) -> list[str]:
             ordered.append(item)
     return ordered
 
+
+def _follow_python_symbol_reexport(
+    file_path: str,
+    symbol_name: str,
+    py_index: dict[str, PythonImportIndex],
+    known_routers: set[tuple[str, str]],
+) -> tuple[str, str]:
+    current = (file_path, symbol_name)
+    visited: set[tuple[str, str]] = set()
+    while current not in visited:
+        visited.add(current)
+        cur_file, cur_sym = current
+        if (cur_file, cur_sym) in known_routers:
+            return current
+        file_idx = py_index.get(cur_file)
+        if not file_idx or cur_sym not in file_idx.import_symbols:
+            return current
+        next_file, next_sym = file_idx.import_symbols[cur_sym]
+        current = (next_file, next_sym or cur_sym)
+    return current
+
+
+def _resolve_fastapi_mount_target(
+    rel_path: str,
+    target_expr: str,
+    py_index: dict[str, PythonImportIndex],
+    known_routers: set[tuple[str, str]],
+) -> tuple[str, str]:
+    file_idx = py_index.get(rel_path)
+    if file_idx:
+        if target_expr in file_idx.import_symbols:
+            target_file, orig_sym = file_idx.import_symbols[target_expr]
+            return _follow_python_symbol_reexport(
+                target_file, orig_sym or target_expr, py_index, known_routers
+            )
+        if "." in target_expr:
+            head, _, tail = target_expr.rpartition(".")
+            if head in file_idx.import_symbols:
+                target_file, _ = file_idx.import_symbols[head]
+                return _follow_python_symbol_reexport(
+                    target_file, tail, py_index, known_routers
+                )
+            top = target_expr.split(".", 1)[0]
+            if top in file_idx.import_symbols:
+                target_file, _ = file_idx.import_symbols[top]
+                return _follow_python_symbol_reexport(
+                    target_file, target_expr.rsplit(".", 1)[-1], py_index, known_routers
+                )
+    return rel_path, target_expr
+
+
+def _resolve_fastapi_constant(
+    expr: str, file: str, py_index: dict[str, PythonImportIndex]
+) -> str | None:
+    """Follow the original symbol without changing other frameworks' lookup."""
+    name = expr
+    visited: set[tuple[str, str]] = set()
+    while (file, name) not in visited:
+        visited.add((file, name))
+        index = py_index.get(file)
+        if index is None:
+            break
+        if name in index.constants:
+            return index.constants[name]
+        origin = index.import_symbols.get(name)
+        if origin and origin[1]:
+            file, name = origin
+            continue
+        qualifier, _, member = name.rpartition(".")
+        origin = index.import_symbols.get(qualifier)
+        if origin and member:
+            file, name = origin[0], member
+            continue
+        break
+    return None
+
+
+def _router_alternatives(identity: str, alternatives: dict[str, tuple[str, str]]):
+    pending = [identity]
+    visited: set[str] = set()
+    while pending:
+        candidate = pending.pop()
+        if candidate in visited:
+            continue
+        visited.add(candidate)
+        yield candidate
+        pending.extend(reversed(alternatives.get(candidate, ())))
+
+
 def _extract_fastapi_routers(
     file_contents: dict[str, str], py_index: dict[str, PythonImportIndex]
-) -> dict[str, list[str]]:
-    mounts: list[tuple[str, str, str]] = []
-    from .common import parse_string_arg
+) -> FastAPIMountIndex:
+    mount_index = FastAPIMountIndex()
+    per_file_facts = {}
+    known_routers = mount_index.known_routers
 
     for rel_path, content in file_contents.items():
         if Path(rel_path).suffix.lower() != ".py":
             continue
-        index = py_index.get(rel_path)
-
-        for match in re.finditer(
-            r"""(?:\w+)\s*\.\s*include_router\s*\(\s*([\w\.]+)(.*?)\)""",
-            content,
-            re.DOTALL,
+        facts = extract_fastapi_file_facts(content, path=rel_path)
+        if not (
+            facts.router_prefixes
+            or facts.router_prefix_exprs
+            or facts.includes
+            or facts.router_aliases
+            or facts.endpoints
         ):
-            router_expr = match.group(1)
-            rest_args = match.group(2)
+            continue
+        per_file_facts[rel_path] = facts
+        for alias, router in facts.router_aliases.items():
+            mount_index.router_aliases[(rel_path, alias)] = (rel_path, router)
+            known_routers.add((rel_path, alias))
+        for router_var, prefix in facts.router_prefixes.items():
+            mount_index.router_prefixes[(rel_path, router_var)] = prefix
+            known_routers.add((rel_path, router_var))
+        for router_var, expr in facts.router_prefix_exprs.items():
+            resolved_prefix = _resolve_fastapi_constant(expr, rel_path, py_index) or ""
+            mount_index.router_prefixes[(rel_path, router_var)] = resolved_prefix
+            known_routers.add((rel_path, router_var))
 
-            prefix = ""
-            prefix_match = re.search(r"""prefix\s*=\s*(['"][^'"]+['"])""", rest_args)
-            if prefix_match:
-                prefix = parse_string_arg(prefix_match.group(1)) or prefix_match.group(1).strip("'\"")
+    for rel_path, facts in per_file_facts.items():
+        for inc in facts.includes:
+            prefix = inc.prefix
+            if not prefix and inc.prefix_expr:
+                prefix = (
+                    _resolve_fastapi_constant(inc.prefix_expr, rel_path, py_index) or ""
+                )
+            target = _resolve_fastapi_mount_target(
+                rel_path, inc.target_expr, py_index, known_routers
+            )
+            target = mount_index.router_aliases.get(target, target)
+            owner, identity = target
+            owner_facts = per_file_facts.get(owner)
+            alternatives = owner_facts.router_alternatives if owner_facts else {}
+            edge = _FastAPIMount(
+                (rel_path, inc.receiver_var),
+                prefix,
+                _FastAPISite(
+                    rel_path, inc.region, (inc.line, inc.column), inc.branches
+                ),
+            )
+            for candidate in _router_alternatives(identity, alternatives):
+                mount_index.incoming_edges.setdefault((owner, candidate), []).append(
+                    edge
+                )
 
-            qualifier = router_expr.split(".")[0]
-            if index and qualifier in index.imports:
-                target_file = index.imports[qualifier]
-                target_router = router_expr.split(".")[-1] if "." in router_expr else qualifier
-                mounts.append((target_file, target_router, prefix))
-            else:
-                mounts.append((rel_path, qualifier, prefix))
+    return mount_index
 
-    file_prefixes: dict[str, list[str]] = {}
-    for target_file, _, prefix in mounts:
-        if target_file not in file_prefixes:
-            file_prefixes[target_file] = []
-        file_prefixes[target_file].append(prefix)
 
-    return file_prefixes
+def _extend_fastapi_branches(
+    selected: dict[tuple[str, str], str], site: _FastAPISite
+) -> dict[tuple[str, str], str] | None:
+    result = selected.copy()
+    for branch in site.branches:
+        condition, _, arm = branch.rpartition(":")
+        key = (site.file, condition)
+        if key in result and result[key] != arm:
+            return None
+        result[key] = arm
+    return result
+
+
+def _resolve_fastapi_router_prefixes(
+    target: tuple[str, str],
+    fastapi_mounts: FastAPIMountIndex,
+    py_index: dict[str, PythonImportIndex],
+    *,
+    origin: _FastAPISite,
+    selected: dict[tuple[str, str], str],
+    fallback_router_prefix: str = "",
+    stack: frozenset[tuple[str, str]] = frozenset(),
+) -> list[str]:
+    from .common import join_route_path
+
+    route_file, router_var = target
+    if target not in fastapi_mounts.router_prefixes:
+        target = _resolve_fastapi_mount_target(
+            route_file, router_var, py_index, fastapi_mounts.known_routers
+        )
+    target = fastapi_mounts.router_aliases.get(target, target)
+    if target in stack:
+        return []
+
+    local_prefix = fastapi_mounts.router_prefixes.get(target, fallback_router_prefix)
+    composed = []
+    for mount in fastapi_mounts.incoming_edges.get(target, ()):
+        site = mount.site
+        if (
+            site.file == origin.file
+            and site.region == origin.region
+            and site.position < origin.position
+        ):
+            continue
+        choices = _extend_fastapi_branches(selected, site)
+        if choices is None:
+            continue
+        for parent_prefix in _resolve_fastapi_router_prefixes(
+            mount.parent,
+            fastapi_mounts,
+            py_index,
+            origin=site,
+            selected=choices,
+            stack=stack | {target},
+        ):
+            parts = (parent_prefix, mount.prefix, local_prefix)
+            composed.append(join_route_path(*parts) if any(parts) else "")
+    return list(dict.fromkeys(composed)) or [local_prefix]
 
 
 def _resolve_fastapi_endpoint(
     repo_root: Path,
     endpoint: APIEndpoint,
     py_index: dict[str, PythonImportIndex],
-    fastapi_mounts: dict[str, list[str]],
+    fastapi_mounts: FastAPIMountIndex,
 ) -> list[APIEndpoint]:
-    from .common import join_route_path, parse_string_arg
+    from .common import parse_string_arg
 
     resolved = _normalize_endpoint(repo_root, endpoint)
     route_file = resolved.route_file
@@ -1588,18 +1799,55 @@ def _resolve_fastapi_endpoint(
     resolved.handler_file = handler_file or resolved.handler_file
     resolved.file = resolved.handler_file or resolved.file
 
-    prefixes = fastapi_mounts.get(route_file, [""])
-    if not prefixes:
-        prefixes = [""]
+    provenance = resolved.provenance or {}
+    router_var = str(
+        provenance.pop("router_identity", "") or provenance.get("router_var") or ""
+    )
+    fallback_router_prefix = str(provenance.get("router_prefix") or "")
+    if not fallback_router_prefix and provenance.get("router_prefix_expr"):
+        fallback_router_prefix = (
+            _resolve_fastapi_constant(
+                str(provenance["router_prefix_expr"]), route_file, py_index
+            )
+            or ""
+        )
+
+    origin = _FastAPISite(
+        route_file,
+        str(provenance.pop("_fastapi_region", "")),
+        (resolved.line, int(provenance.pop("_fastapi_column", "0"))),
+        tuple(filter(None, str(provenance.pop("_fastapi_branches", "")).split(","))),
+    )
+    empty_child = bool(provenance.pop("_fastapi_empty_path", ""))
+    prefixes = (
+        _resolve_fastapi_router_prefixes(
+            (route_file, router_var),
+            fastapi_mounts,
+            py_index,
+            fallback_router_prefix=fallback_router_prefix,
+            origin=origin,
+            selected=_extend_fastapi_branches({}, origin) or {},
+        )
+        if router_var
+        else [fallback_router_prefix or ""]
+    )
 
     route_path = (
-        parse_string_arg(resolved.raw_path or "") or resolved.raw_path or resolved.path
+        ""
+        if empty_child
+        else (
+            parse_string_arg(resolved.raw_path or "")
+            or resolved.raw_path
+            or resolved.path
+        )
     )
 
     endpoints: list[APIEndpoint] = []
     for prefix in prefixes:
+        if empty_child and not prefix.strip("/"):
+            continue
         ep = copy.deepcopy(resolved)
-        ep.path = join_route_path(prefix, route_path)
+        ep.path = compose_fastapi_path(prefix, route_path)
         endpoints.append(ep)
 
     return endpoints

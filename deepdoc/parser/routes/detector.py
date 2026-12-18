@@ -30,7 +30,9 @@ def detect_endpoints(path: Path, content: str, language: str) -> list[APIEndpoin
                 endpoint.file = endpoint.route_file
             if not endpoint.handler_file:
                 endpoint.handler_file = endpoint.file
-            if not endpoint.raw_path:
+            if not endpoint.raw_path and not (endpoint.provenance or {}).get(
+                "_fastapi_empty_path"
+            ):
                 endpoint.raw_path = endpoint.path
         endpoints.extend(detected)
     return dedupe_endpoints(endpoints)

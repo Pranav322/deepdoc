@@ -85,6 +85,14 @@ Embeddings default to a local `fastembed` model, so one API key is usually enoug
 
 ## Source analysis
 
+FastAPI route analysis follows statically known router prefixes and mounts,
+including mounts through router aliases. Registration calls assigned to a
+variable still contribute route evidence. Literal unreachable branches do not
+contribute routes or change the bindings used for later declarations. A router
+created on both branches of a condition stays eligible after the branches join.
+Only a matching prefix carries forward. Mount composition preserves trailing
+slashes and checks registration order within the same execution scope.
+
 DeepDoc uses Python syntax and import bindings to identify Django models and
 outbound calls to `requests` and `httpx`. It can follow direct imports,
 aliases, and Django model inheritance across files in the scanned repository.
@@ -92,6 +100,12 @@ A class with an unavailable imported base needs an executable Django field
 declaration to count as a model. When native Python parsing fails, recognizable
 direct HTTP calls can still contribute lower-confidence evidence. Comments and
 string examples do not produce HTTP evidence through this fallback.
+
+JavaScript and TypeScript scanning recognizes calls through imported Axios
+bindings, supported fetch packages, and unshadowed global `fetch`. A call with
+a dynamic URL can still provide HTTP evidence without naming an integration.
+Known relative paths do not count as external integrations. If a parse error is
+isolated to JSX children, intact calls can provide lower-confidence evidence.
 
 The generation scan summary reports partial, fallback, and failed parses.
 Files skipped for scan limits or read errors are tracked by path in the local

@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
+import re
+from types import SimpleNamespace
 
 from deepdoc.config import DEFAULT_CONFIG
 from deepdoc.generator.evidence import EvidenceAssembler
+from deepdoc.generator.generation import BucketGenerationEngine
+from deepdoc.llm.token_budget import ModelCapabilities
+from deepdoc.plan_contract import bucket_output_path
 from deepdoc.parser.routes.base import RouteResolverContext
 from deepdoc.parser.routes.fastapi import detect_fastapi
 from deepdoc.planner import scan_repo
@@ -301,7 +306,7 @@ def test_fastapi_cross_file_constant_prefix_reexport_and_dual_mount(
     assert routes == {("GET", "/items"), ("GET", "/v1/items")}
 
 
-def test_fastapi_endpoint_refs_receive_composed_routes(tmp_path: Path) -> None:
+def test_fastapi_endpoint_page_preserves_composed_routes(tmp_path: Path) -> None:
     _write(
         tmp_path,
         "main.py",
@@ -360,3 +365,188 @@ def test_fastapi_endpoint_refs_receive_composed_routes(tmp_path: Path) -> None:
     ).assemble(ref_buckets[0])
     assert "GET /api/v1/orders" in evidence.endpoints_detail
     assert "POST /api/v1/orders" in evidence.endpoints_detail
+
+    def complete(_system: str, prompt: str) -> str:
+        routes = sorted(set(re.findall(r"\b(?:GET|POST) /api/v1/orders\b", prompt)))
+        if not routes:
+            return "# Overview\n\nThis service handles orders. See `main.py`."
+        headings = ["Overview", "Endpoints", "Authentication", "Request and Response"]
+        body = "\n\n".join(
+            f"## {heading}\n\nThe order endpoints are implemented in `orders.py`. "
+            "Callers can list existing orders or create an order. The FastAPI "
+            "application registers the order router under its API prefix."
+            for heading in headings
+        )
+        return (
+            "# Orders API\n\n"
+            + body
+            + "\n\n"
+            + "\n".join(f"- `{route}`" for route in routes)
+        )
+
+    model = SimpleNamespace(
+        complete=complete,
+        capabilities=ModelCapabilities("test", "test", 32000, 2048, "test"),
+        output_reserve_tokens=1024,
+    )
+    output = tmp_path / "generated"
+    cfg = dict(DEFAULT_CONFIG, rate_limit_pause=0)
+    results = BucketGenerationEngine(
+        tmp_path, cfg, model, scan, updated, output
+    ).generate_all()
+    result = next(item for item in results if item.bucket.slug == ref_buckets[0].slug)
+    assert result.error is None
+    assert result.validation is not None and result.validation.is_valid
+    page = (output / bucket_output_path(result.bucket)).read_text(encoding="utf-8")
+    assert page == result.content
+    assert set(re.findall(r"`((?:GET|POST) /[^`]+)`", page)) == {
+        "GET /api/v1/orders",
+        "POST /api/v1/orders",
+    }
+
+
+def _published_routes(root: Path) -> set[tuple[str, str, str, str, str]]:
+    scan = scan_repo(root, deepcopy(DEFAULT_CONFIG))
+    return {
+        (
+            ep["method"],
+            ep["path"],
+            ep["handler_file"],
+            ep["route_file"],
+            ep["publication_reason"],
+        )
+        for ep in scan.published_api_endpoints
+    }
+
+
+def test_fastapi_mount_and_registration_share_router_alias_identity(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI, APIRouter\n"
+            "app = FastAPI()\n"
+            "router = APIRouter(prefix='/orders')\n"
+            "public = router\n"
+            "@router.get('/items')\n"
+            "def items(): pass\n"
+            "@public.post('/items')\n"
+            "def create(): pass\n"
+            "app.include_router(public, prefix='/v1')\n"
+        ),
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/v1/orders/items", "main.py", "main.py", "runtime_route"),
+        ("POST", "/v1/orders/items", "main.py", "main.py", "runtime_route"),
+    }
+
+
+def test_fastapi_mount_resolves_alias_exported_from_another_file(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI\nfrom orders import public_router\n"
+            "app = FastAPI()\napp.include_router(public_router, prefix='/v1')\n"
+        ),
+    )
+    _write(
+        tmp_path,
+        "orders.py",
+        (
+            "from fastapi import APIRouter\nrouter = APIRouter()\n"
+            "public_router = router\n@router.get('/items')\ndef items(): pass\n"
+        ),
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/v1/items", "orders.py", "orders.py", "runtime_route"),
+    }
+
+
+def test_fastapi_unreachable_branch_cannot_rebind_receiver_or_publish_route(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI\napp = FastAPI()\n"
+            "if False:\n"
+            "    @app.get('/dead')\n    def dead(): pass\n"
+            "    app = object()\n"
+            "@app.get('/real')\ndef endpoint(): pass\n"
+        ),
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/real", "main.py", "main.py", "runtime_route"),
+    }
+
+
+def test_fastapi_unknown_branches_do_not_leak_bindings_to_siblings_or_join(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI\napp = FastAPI()\n"
+            "if enabled:\n"
+            "    app = object()\n"
+            "else:\n"
+            "    @app.get('/other-branch')\n    def valid(): pass\n"
+            "@app.get('/ambiguous')\ndef skipped(): pass\n"
+        ),
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/other-branch", "main.py", "main.py", "runtime_route"),
+    }
+
+
+def test_fastapi_assignment_rhs_keeps_add_api_route_side_effect(tmp_path: Path) -> None:
+    _write(tmp_path, "handlers.py", "def items(): pass\n")
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI\nfrom handlers import items\n"
+            "app = FastAPI()\n"
+            "registered = app.add_api_route('/items', items, methods=['POST'])\n"
+            "other: None = app.add_api_route('/other', items)\n"
+            "app = app.add_api_route('/before-rebind', items)\n"
+            "app.add_api_route('/after-rebind', items)\n"
+        ),
+    )
+    assert _published_routes(tmp_path) == {
+        ("POST", "/items", "handlers.py", "main.py", "runtime_route"),
+        ("GET", "/other", "handlers.py", "main.py", "runtime_route"),
+        ("GET", "/before-rebind", "handlers.py", "main.py", "runtime_route"),
+    }
+
+
+def test_fastapi_mount_alias_keeps_original_router_after_reassignment(
+    tmp_path: Path,
+) -> None:
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI, APIRouter\n"
+            "app = FastAPI()\n"
+            "router = APIRouter(prefix='/original')\n"
+            "public = router\n"
+            "router = APIRouter(prefix='/replacement')\n"
+            "@public.get('/items')\n"
+            "def original(): pass\n"
+            "@router.get('/items')\n"
+            "def replacement(): pass\n"
+            "app.include_router(public, prefix='/v1')\n"
+        ),
+    )
+    assert _published_routes(tmp_path) == {
+        ("GET", "/v1/original/items", "main.py", "main.py", "runtime_route"),
+        ("GET", "/replacement/items", "main.py", "main.py", "runtime_route"),
+    }

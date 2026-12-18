@@ -67,6 +67,7 @@ class FastAPIMountIndex:
         default_factory=dict
     )
     router_prefixes: dict[tuple[str, str], str] = field(default_factory=dict)
+    router_aliases: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -1622,10 +1623,14 @@ def _extract_fastapi_routers(
             facts.router_prefixes
             or facts.router_prefix_exprs
             or facts.includes
+            or facts.router_aliases
             or facts.endpoints
         ):
             continue
         per_file_facts[rel_path] = facts
+        for alias, router in facts.router_aliases.items():
+            mount_index.router_aliases[(rel_path, alias)] = (rel_path, router)
+            known_routers.add((rel_path, alias))
         for router_var, prefix in facts.router_prefixes.items():
             mount_index.router_prefixes[(rel_path, router_var)] = prefix
             known_routers.add((rel_path, router_var))
@@ -1648,6 +1653,7 @@ def _extract_fastapi_routers(
             target = _resolve_fastapi_mount_target(
                 rel_path, inc.target_expr, py_index, known_routers
             )
+            target = mount_index.router_aliases.get(target, target)
             mount_index.incoming_edges.setdefault(target, []).append(
                 (rel_path, inc.receiver_var, prefix)
             )
@@ -1686,6 +1692,7 @@ def _resolve_fastapi_router_prefixes(
             def_file, def_var = file_idx.import_symbols[router_var]
             def_target = (def_file, def_var or router_var)
             if def_target != target:
+                def_target = fastapi_mounts.router_aliases.get(def_target, def_target)
                 edges = fastapi_mounts.incoming_edges.get(def_target, [])
                 if not local_prefix:
                     local_prefix = fastapi_mounts.router_prefixes.get(def_target, "")
@@ -1735,7 +1742,9 @@ def _resolve_fastapi_endpoint(
     resolved.file = resolved.handler_file or resolved.file
 
     provenance = resolved.provenance or {}
-    router_var = str(provenance.get("router_var") or "")
+    router_var = str(
+        provenance.pop("router_identity", "") or provenance.get("router_var") or ""
+    )
     fallback_router_prefix = str(provenance.get("router_prefix") or "")
     if not fallback_router_prefix and provenance.get("router_prefix_expr"):
         fallback_router_prefix = (

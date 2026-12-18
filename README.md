@@ -85,6 +85,11 @@ Embeddings default to a local `fastembed` model, so one API key is usually enoug
 
 ## Source analysis
 
+FastAPI route analysis follows statically known router prefixes and mounts,
+including mounts through router aliases. Registration calls assigned to a
+variable still contribute route evidence. Literal unreachable branches do not
+contribute routes or change the bindings used for later declarations.
+
 DeepDoc uses Python syntax and import bindings to identify Django models and
 outbound calls to `requests` and `httpx`. It can follow direct imports,
 aliases, and Django model inheritance across files in the scanned repository.

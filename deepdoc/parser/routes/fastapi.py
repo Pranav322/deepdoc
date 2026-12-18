@@ -58,6 +58,7 @@ class FastAPIModuleFacts:
     router_prefixes: dict[str, str] = field(default_factory=dict)
     router_prefix_exprs: dict[str, str] = field(default_factory=dict)
     includes: list[FastAPIIncludeMount] = field(default_factory=list)
+    router_aliases: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -74,6 +75,7 @@ class _FastAPIScope:
     router_prefixes: dict[str, str]
     router_prefix_exprs: dict[str, str]
     str_bindings: dict[str, str]
+    router_aliases: dict[str, str] = field(default_factory=dict)
 
     def copy(self) -> _FastAPIScope:
         return _FastAPIScope(
@@ -81,7 +83,40 @@ class _FastAPIScope:
             router_prefixes=dict(self.router_prefixes),
             router_prefix_exprs=dict(self.router_prefix_exprs),
             str_bindings=dict(self.str_bindings),
+            router_aliases=dict(self.router_aliases),
         )
+
+    def router_identity(self, name: str) -> str:
+        return self.router_aliases.get(name, name)
+
+    def discard_receiver(self, name: str) -> None:
+        self.receivers.discard(name)
+        self.router_prefixes.pop(name, None)
+        self.router_prefix_exprs.pop(name, None)
+        self.router_aliases.pop(name, None)
+
+    def join_branches(self, left: _FastAPIScope, right: _FastAPIScope) -> None:
+        """Retain bindings that agree on both paths through an unknown condition."""
+        self.str_bindings = {
+            name: value
+            for name, value in left.str_bindings.items()
+            if right.str_bindings.get(name) == value
+        }
+        self.receivers = left.receivers & right.receivers
+        self.router_prefixes = left.router_prefixes.copy()
+        self.router_prefix_exprs = left.router_prefix_exprs.copy()
+        self.router_aliases = left.router_aliases.copy()
+        for name in left.receivers | right.receivers:
+            if name not in self.receivers or (
+                left.router_identity(name),
+                left.router_prefixes.get(name),
+                left.router_prefix_exprs.get(name),
+            ) != (
+                right.router_identity(name),
+                right.router_prefixes.get(name),
+                right.router_prefix_exprs.get(name),
+            ):
+                self.discard_receiver(name)
 
 
 def _imported_router_ok(module: str | None, names: tuple[str, str]) -> bool:
@@ -194,6 +229,7 @@ def _apply_assignment(
     value: ast.AST | None,
     scope: _FastAPIScope,
     env: _FastAPIImportEnv,
+    facts: FastAPIModuleFacts,
 ) -> None:
     target_names = [t.id for t in targets if isinstance(t, ast.Name)]
     if not target_names:
@@ -217,8 +253,15 @@ def _apply_assignment(
             and isinstance(prefix_arg, (ast.Name, ast.Attribute))
             else ""
         )
+        # A constructor call identifies the object even if a variable is reused.
+        identity = f"@{value.lineno}:{value.col_offset}:{target_names[0]}"
+        if prefix_expr:
+            facts.router_prefix_exprs[identity] = prefix_expr
+        else:
+            facts.router_prefixes[identity] = resolved_prefix or ""
         for name in target_names:
             scope.receivers.add(name)
+            scope.router_aliases[name] = identity
             if resolved_prefix:
                 scope.router_prefixes[name] = resolved_prefix
                 scope.router_prefix_exprs.pop(name, None)
@@ -231,8 +274,13 @@ def _apply_assignment(
         return
 
     if isinstance(value, ast.Name) and value.id in scope.receivers:
+        identity = scope.router_identity(value.id)
         for name in target_names:
             scope.receivers.add(name)
+            if name != identity:
+                scope.router_aliases[name] = identity
+            else:
+                scope.router_aliases.pop(name, None)
             if value.id in scope.router_prefixes:
                 scope.router_prefixes[name] = scope.router_prefixes[value.id]
             else:
@@ -244,9 +292,7 @@ def _apply_assignment(
         return
 
     for name in target_names:
-        scope.receivers.discard(name)
-        scope.router_prefixes.pop(name, None)
-        scope.router_prefix_exprs.pop(name, None)
+        scope.discard_receiver(name)
 
 
 def _record_call_if_fastapi(
@@ -279,8 +325,8 @@ def _record_call_if_fastapi(
         )
         facts.includes.append(
             FastAPIIncludeMount(
-                receiver_var=receiver,
-                target_expr=target_expr,
+                receiver_var=scope.router_identity(receiver),
+                target_expr=scope.router_identity(target_expr),
                 prefix=prefix or "",
                 prefix_expr=prefix_expr,
                 line=call.lineno,
@@ -319,6 +365,8 @@ def _record_call_if_fastapi(
         else raw_route_path
     )
     provenance: dict[str, str] = {"router_var": receiver}
+    if scope.router_identity(receiver) != receiver:
+        provenance["router_identity"] = scope.router_identity(receiver)
     if router_prefix:
         provenance["router_prefix"] = router_prefix
     if router_prefix_expr:
@@ -369,17 +417,12 @@ def _walk_function_def(
     if stmt.args.kwarg is not None:
         all_args.append(stmt.args.kwarg)
     for arg in all_args:
+        fn_scope.discard_receiver(arg.arg)
+        fn_scope.str_bindings.pop(arg.arg, None)
         if _is_fastapi_type_expr(
             arg.annotation, env.fastapi_module_aliases, env.class_names
         ):
             fn_scope.receivers.add(arg.arg)
-            fn_scope.router_prefixes.pop(arg.arg, None)
-            fn_scope.router_prefix_exprs.pop(arg.arg, None)
-        else:
-            fn_scope.receivers.discard(arg.arg)
-            fn_scope.router_prefixes.pop(arg.arg, None)
-            fn_scope.router_prefix_exprs.pop(arg.arg, None)
-            fn_scope.str_bindings.pop(arg.arg, None)
     _walk_statements(stmt.body, fn_scope, env, context_path, facts)
 
 
@@ -400,18 +443,23 @@ def _walk_statements(
             _walk_statements(stmt.body, cls_scope, env, context_path, facts)
             continue
 
-        if isinstance(stmt, ast.Assign):
-            _apply_assignment(stmt.targets, stmt.value, scope, env)
-        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
-            _apply_assignment([stmt.target], stmt.value, scope, env)
-        elif isinstance(stmt, ast.Delete):
-            for target in stmt.targets:
-                if isinstance(target, ast.Name):
-                    scope.receivers.discard(target.id)
-                    scope.router_prefixes.pop(target.id, None)
-                    scope.router_prefix_exprs.pop(target.id, None)
-                    scope.str_bindings.pop(target.id, None)
-        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+        if isinstance(stmt, ast.If):
+            if isinstance(stmt.test, ast.Constant) and isinstance(
+                stmt.test.value, bool
+            ):
+                reachable = stmt.body if stmt.test.value else stmt.orelse
+                _walk_statements(reachable, scope, env, context_path, facts)
+            else:
+                left, right = scope.copy(), scope.copy()
+                _walk_statements(stmt.body, left, env, context_path, facts)
+                _walk_statements(stmt.orelse, right, env, context_path, facts)
+                scope.join_branches(left, right)
+            continue
+
+        # The call executes before its return value is bound to an assignment.
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Expr)) and isinstance(
+            stmt.value, ast.Call
+        ):
             _record_call_if_fastapi(
                 stmt.value,
                 handler=None,
@@ -421,13 +469,23 @@ def _walk_statements(
                 facts=facts,
             )
 
+        if isinstance(stmt, ast.Assign):
+            _apply_assignment(stmt.targets, stmt.value, scope, env, facts)
+        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+            _apply_assignment([stmt.target], stmt.value, scope, env, facts)
+        elif isinstance(stmt, ast.Delete):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    scope.discard_receiver(target.id)
+                    scope.str_bindings.pop(target.id, None)
+
         for child_body in _nested_control_blocks(stmt):
             _walk_statements(child_body, scope, env, context_path, facts)
 
 
 def _nested_control_blocks(stmt: ast.stmt) -> list[list[ast.stmt]]:
     blocks: list[list[ast.stmt]] = []
-    if isinstance(stmt, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+    if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
         blocks.extend([stmt.body, stmt.orelse])
     elif isinstance(stmt, (ast.With, ast.AsyncWith)):
         blocks.append(stmt.body)
@@ -463,8 +521,7 @@ def extract_fastapi_file_facts(content: str, *, path: str = "") -> FastAPIModule
     )
     facts = FastAPIModuleFacts()
     _walk_statements(module.body, scope, env, path, facts)
-    facts.router_prefixes = dict(scope.router_prefixes)
-    facts.router_prefix_exprs = dict(scope.router_prefix_exprs)
+    facts.router_aliases = dict(scope.router_aliases)
     facts.endpoints.sort(key=lambda ep: (ep.line, ep.method, ep.path))
     return facts
 

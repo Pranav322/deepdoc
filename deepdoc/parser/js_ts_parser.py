@@ -285,6 +285,16 @@ class _Binder:
         self._calls: list = []
 
     def run(self, root) -> tuple[JsBoundCall, ...]:
+        return tuple(call for _, call in self._iter_bound_calls(root))
+
+    def _iter_bound_calls(self, root):
+        self._prepare(root)
+        for node in self._calls:
+            call = self._bound_call(node)
+            if call is not None:
+                yield node, call
+
+    def _prepare(self, root) -> None:
         nodes = self._nodes_in_source_order(root)
         # Collect every declaration first so a hoisted/lexical shadow makes a
         # later `require(...)` fail closed even when the declaration appears
@@ -338,8 +348,6 @@ class _Binder:
                 self._calls.append(node)
         self._record_hoisted_direct_eval_invocations(nodes)
         self._record_hoisted_nested_mutations(nodes)
-        found = (self._bound_call(node) for node in self._calls)
-        return tuple(call for call in found if call is not None)
 
     @staticmethod
     def _nodes_in_source_order(root) -> list:
@@ -1056,8 +1064,11 @@ class _Binder:
             return _produced_value(call, node.start_byte) if call is not None else None
         return None
 
+    def _includes_call(self, node) -> bool:
+        return _is_proven_top_level_execution(node)
+
     def _bound_call(self, node) -> JsBoundCall | None:
-        if _is_in_dynamic_scope(node) or not _is_proven_top_level_execution(node):
+        if _is_in_dynamic_scope(node) or not self._includes_call(node):
             return None
         is_new = node.type == "new_expression"
         callee = node.child_by_field_name("constructor" if is_new else "function")
@@ -1066,7 +1077,7 @@ class _Binder:
             return None
         receiver_identity = ""
         if callee.type == "identifier":
-            resolved = self._lookup(callee)
+            resolved = self._resolve(callee)
             if resolved is None:
                 return None
             module, symbol, receiver = resolved.module, resolved.member, ""

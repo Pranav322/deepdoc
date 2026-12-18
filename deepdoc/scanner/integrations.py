@@ -18,6 +18,7 @@ from .common import (
 )
 from .python_imports import RepositoryWildcardExports
 from ..llm import fit_prompt_sections
+from ..parser.js_http import JS_HTTP_EXTENSIONS, js_http_calls
 from ..parser.python_facts import local_python_import_roots
 
 
@@ -66,9 +67,11 @@ def _collect_integration_candidates(
         re.compile(r"requests\.(get|post|put|patch|delete)\s*\("),
         re.compile(r"httpx\.(?:get|post|put|patch|delete)\s*\("),
     ]
-    http_patterns = [
+    legacy_js_patterns = [
         re.compile(r"axios\.(get|post|put|patch|delete)\s*\("),
         re.compile(r"fetch\s*\(\s*['\"]https?://"),
+    ]
+    http_patterns = [
         re.compile(r"http\.(?:Get|Post|Put|Delete)\s*\("),
         re.compile(r"aiohttp\.ClientSession"),
         re.compile(r"urllib\.request"),
@@ -135,11 +138,23 @@ def _collect_integration_candidates(
                     file_path, parsed, content, local_roots, wildcard_exports
                 )
             )
-        patterns = (
-            http_patterns
-            if python_source
-            else [*python_client_patterns, *http_patterns]
-        )
+        source_path = Path(file_path)
+        js_source = source_path.suffix.lower() in JS_HTTP_EXTENSIONS
+        if js_source:
+            language = (
+                "typescript"
+                if source_path.suffix.lower() in {".ts", ".tsx"}
+                else "javascript"
+            )
+            candidates.extend(
+                _http_candidate(file_path, call.evidence, call.url, 0.6)
+                for call in js_http_calls(source_path, content, language)
+            )
+        patterns = [
+            *([] if python_source else python_client_patterns),
+            *([] if js_source else legacy_js_patterns),
+            *http_patterns,
+        ]
         for pat in patterns:
             for m in pat.finditer(content):
                 line_num = _line_number_for_offset(line_starts, m.start())

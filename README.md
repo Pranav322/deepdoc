@@ -98,6 +98,11 @@ declaration to count as a model. When native Python parsing fails, recognizable
 direct HTTP calls can still contribute lower-confidence evidence. Comments and
 string examples do not produce HTTP evidence through this fallback.
 
+JavaScript and TypeScript scanning recognizes calls through imported Axios
+bindings, supported fetch packages, and unshadowed global `fetch`. A call with
+a dynamic URL can still provide HTTP evidence without naming an integration.
+The scanner needs readable syntax for these detections.
+
 The generation scan summary reports partial, fallback, and failed parses.
 Files skipped for scan limits or read errors are tracked by path in the local
 index, so they do not affect the reported parse status of other files.

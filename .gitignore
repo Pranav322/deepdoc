@@ -8,7 +8,6 @@ scripts/
 
 # Generated docs/site output
 /docs/*
-!/docs/PRODUCTION_INFRA.md
 /build/
 /site/node_modules/
 deepdoc/generator/mdx_validator/node_modules/

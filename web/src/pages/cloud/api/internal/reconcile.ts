@@ -17,7 +17,7 @@ import { fetchLiveJobStatus, syncProjectStatus } from "../../../../lib/hosted/jo
  *
  * Called by the generation task itself (hosted-runner/pipeline.py
  * `notify_completion`) the moment a job reaches a terminal state, and by hand
- * as an escape hatch — see docs/PRODUCTION_INFRA.md. Cloudflare Pages has no
+ * as an escape hatch. Cloudflare Pages has no
  * native Cron Triggers (verified against the Pages project config API: no
  * cron/trigger field exists), so nothing polls this on a schedule.
  */

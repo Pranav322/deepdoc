@@ -141,6 +141,7 @@ def test_runtime_and_database_discovery_extracts_runtime_graphql_and_knex_surfac
             "schema = graphene.Schema(query=OrderType, mutation=CreateOrder)\n"
         ),
         "db/orders.js": (
+            "const knex = require('knex')({client: 'pg'});\n"
             "exports.up = async function(knex) {\n"
             "  await knex.schema.createTable('orders', function(table) {\n"
             "    table.uuid('id');\n"
@@ -388,9 +389,7 @@ def test_php_non_laravel_shouldqueue_interface_cannot_create_job() -> None:
     """A matching terminal interface name is not Laravel framework proof."""
     path = "app/Worker.php"
     source = (
-        "<?php\n"
-        "namespace Vendor;\n"
-        "class Worker implements Contracts\\ShouldQueue {}\n"
+        "<?php\nnamespace Vendor;\nclass Worker implements Contracts\\ShouldQueue {}\n"
     )
     runtime = discover_runtime_surfaces(
         {path: _parsed_file(path, language="php")}, {path: source}
@@ -538,7 +537,7 @@ def test_php_by_value_closure_invocation_preserves_schedule_binding() -> None:
         "        (function () use ($schedule) {\n"
         "            $schedule = new FakeScheduler();\n"
         "        })();\n"
-        "        $schedule->command(\"orders:sync\")->daily();\n"
+        '        $schedule->command("orders:sync")->daily();\n'
         "    }\n"
         "}\n"
     )
@@ -638,7 +637,7 @@ def test_php_static_double_quoted_schedule_command_is_preserved() -> None:
             "use Illuminate\\Foundation\\Console\\Kernel as ConsoleKernel;\n"
             "class Kernel extends ConsoleKernel {\n"
             "    protected function schedule(Schedule $schedule): void {\n"
-            "        $schedule->command(\"orders:sync\")->daily();\n"
+            '        $schedule->command("orders:sync")->daily();\n'
             "    }\n"
             "}\n"
         ),
@@ -648,7 +647,7 @@ def test_php_static_double_quoted_schedule_command_is_preserved() -> None:
             "use Illuminate\\Foundation\\Console\\Kernel as ConsoleKernel;\n"
             "class Kernel extends ConsoleKernel {\n"
             "    protected function schedule(Schedule $schedule): void {\n"
-            "        $schedule->command(\"orders:$name\")->daily();\n"
+            '        $schedule->command("orders:$name")->daily();\n'
             "    }\n"
             "}\n"
         ),
@@ -695,9 +694,7 @@ def test_php_canonical_scheduled_job_target_links_its_endpoint() -> None:
             "dispatch(new SyncOrders());\n"
         ),
     }
-    parsed = {
-        path: _parsed_file(path, language="php") for path in sources
-    }
+    parsed = {path: _parsed_file(path, language="php") for path in sources}
     runtime = discover_runtime_surfaces(
         parsed,
         sources,
@@ -712,9 +709,7 @@ def test_php_canonical_scheduled_job_target_links_its_endpoint() -> None:
         ],
     )
     scheduler = next(
-        item
-        for item in runtime.schedulers
-        if item.scheduler_type == "laravel_schedule"
+        item for item in runtime.schedulers if item.scheduler_type == "laravel_schedule"
     )
 
     assert scheduler.invoked_targets == [r"App\Jobs\SyncOrders"]
@@ -730,7 +725,9 @@ def test_php_listener_path_and_handle_without_laravel_role_create_no_listener() 
         {path: _parsed_file(path, language="php")}, {path: source}
     )
 
-    assert [task for task in runtime.tasks if task.runtime_kind == "laravel_listener"] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind == "laravel_listener"
+    ] == []
 
 
 def test_php_event_path_without_role_proof_creates_no_event() -> None:
@@ -741,10 +738,14 @@ def test_php_event_path_without_role_proof_creates_no_event() -> None:
         {path: "<?php\nclass Fake {}\n"},
     )
 
-    assert [task for task in runtime.tasks if task.runtime_kind == "laravel_event"] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind == "laravel_event"
+    ] == []
 
 
-def test_laravel_comments_strings_and_invalid_php_never_create_runtime_surfaces() -> None:
+def test_laravel_comments_strings_and_invalid_php_never_create_runtime_surfaces() -> (
+    None
+):
     """Laravel facts require complete PHP syntax nodes, never raw source text."""
     sources = {
         "app/Jobs/comment.php": "<?php\n// class CommentJob implements ShouldQueue\n",
@@ -756,9 +757,7 @@ def test_laravel_comments_strings_and_invalid_php_never_create_runtime_surfaces(
             "<?php\n// $schedule->command('fake:run')->daily();\n"
         ),
     }
-    parsed = {
-        path: _parsed_file(path, language="php") for path in sources
-    }
+    parsed = {path: _parsed_file(path, language="php") for path in sources}
 
     runtime = discover_runtime_surfaces(
         parsed,
@@ -768,7 +767,9 @@ def test_laravel_comments_strings_and_invalid_php_never_create_runtime_surfaces(
         ],
     )
 
-    assert [task for task in runtime.tasks if task.runtime_kind.startswith("laravel_")] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind.startswith("laravel_")
+    ] == []
     assert [
         scheduler
         for scheduler in runtime.schedulers
@@ -796,16 +797,16 @@ def test_runtime_discovery_extracts_js_and_go_workers() -> None:
         "cmd/worker/main.go": (
             "package main\n\n"
             "import (\n"
-            "    \"time\"\n"
-            "    cron \"github.com/robfig/cron/v3\"\n"
-            "    gocron \"github.com/go-co-op/gocron\"\n"
+            '    "time"\n'
+            '    cron "github.com/robfig/cron/v3"\n'
+            '    gocron "github.com/go-co-op/gocron"\n'
             ")\n\n"
             "func syncLoop() {}\nfunc cleanup() {}\n\n"
             "func main() {\n"
             "    c := cron.New()\n"
             "    scheduler := gocron.NewScheduler(time.UTC)\n"
             "    go syncLoop()\n"
-            "    c.AddFunc(\"@every 5m\", cleanup)\n"
+            '    c.AddFunc("@every 5m", cleanup)\n'
             "    scheduler.Every(10 * time.Minute).Do(syncLoop)\n"
             "    c.Start()\n"
             "    scheduler.StartAsync()\n"
@@ -869,7 +870,7 @@ def test_go_generic_scheduler_method_names_create_no_runtime_surfaces() -> None:
         "func task() {}\n"
         "func boot() {\n"
         "    var fake Faux\n"
-        "    fake.AddFunc(\"* * * * *\", task)\n"
+        '    fake.AddFunc("* * * * *", task)\n'
         "    fake.Every(5).Do(task)\n"
         "}\n"
     )
@@ -890,18 +891,18 @@ def test_go_shadowed_or_reassigned_scheduler_bindings_create_no_facts() -> None:
     sources = {
         "internal/shadow.go": (
             "package internal\n"
-            "import cron \"github.com/robfig/cron/v3\"\n"
+            'import cron "github.com/robfig/cron/v3"\n'
             "type Faux struct{}\n"
             "func (Faux) AddFunc(string, func()) {}\n"
             "func task() {}\n"
             "func boot() {\n"
             "    cron := Faux{}\n"
-            "    cron.AddFunc(\"@every 1m\", task)\n"
+            '    cron.AddFunc("@every 1m", task)\n'
             "}\n"
         ),
         "internal/reassigned.go": (
             "package internal\n"
-            "import cron \"github.com/robfig/cron/v3\"\n"
+            'import cron "github.com/robfig/cron/v3"\n'
             "type Scheduler interface { AddFunc(string, func()) }\n"
             "type Faux struct{}\n"
             "func (Faux) AddFunc(string, func()) {}\n"
@@ -909,7 +910,7 @@ def test_go_shadowed_or_reassigned_scheduler_bindings_create_no_facts() -> None:
             "func boot() {\n"
             "    var c Scheduler = cron.New()\n"
             "    c = Faux{}\n"
-            "    c.AddFunc(\"@every 1m\", task)\n"
+            '    c.AddFunc("@every 1m", task)\n'
             "}\n"
         ),
     }
@@ -930,11 +931,11 @@ def test_go_inner_block_scheduler_binding_cannot_escape_its_scope() -> None:
     path = "internal/escaped_scope.go"
     source = (
         "package internal\n"
-        "import cron \"github.com/robfig/cron/v3\"\n"
+        'import cron "github.com/robfig/cron/v3"\n'
         "func task() {}\n"
         "func boot() {\n"
         "    { c := cron.New(); _ = c }\n"
-        "    c.AddFunc(\"@every 1m\", task)\n"
+        '    c.AddFunc("@every 1m", task)\n'
         "}\n"
     )
     runtime = discover_runtime_surfaces(
@@ -954,7 +955,7 @@ def test_go_nested_assignment_revokes_outer_scheduler_receiver() -> None:
     sources = {
         "internal/block_assignment.go": (
             "package internal\n"
-            "import cron \"github.com/robfig/cron/v3\"\n"
+            'import cron "github.com/robfig/cron/v3"\n'
             "type Scheduler interface { AddFunc(string, func()) }\n"
             "type Faux struct{}\n"
             "func (Faux) AddFunc(string, func()) {}\n"
@@ -962,12 +963,12 @@ def test_go_nested_assignment_revokes_outer_scheduler_receiver() -> None:
             "func boot() {\n"
             "    var c Scheduler = cron.New()\n"
             "    { c = Faux{} }\n"
-            "    c.AddFunc(\"@every 1m\", task)\n"
+            '    c.AddFunc("@every 1m", task)\n'
             "}\n"
         ),
         "internal/closure_assignment.go": (
             "package internal\n"
-            "import cron \"github.com/robfig/cron/v3\"\n"
+            'import cron "github.com/robfig/cron/v3"\n'
             "type Scheduler interface { AddFunc(string, func()) }\n"
             "type Faux struct{}\n"
             "func (Faux) AddFunc(string, func()) {}\n"
@@ -975,7 +976,7 @@ def test_go_nested_assignment_revokes_outer_scheduler_receiver() -> None:
             "func boot() {\n"
             "    var c Scheduler = cron.New()\n"
             "    func() { c = Faux{} }()\n"
-            "    c.AddFunc(\"@every 1m\", task)\n"
+            '    c.AddFunc("@every 1m", task)\n'
             "}\n"
         ),
     }
@@ -1079,9 +1080,9 @@ def test_agenda_jobs_need_agenda_evidence() -> None:
     assert [s for s in noise.schedulers if s.scheduler_type == "agenda"] == []
 
     detected = discover_runtime_surfaces(parsed, real)
-    assert [task.name for task in detected.tasks if task.runtime_kind == "js_worker"] == [
-        "nightly-report"
-    ]
+    assert [
+        task.name for task in detected.tasks if task.runtime_kind == "js_worker"
+    ] == ["nightly-report"]
     assert [s.scheduler_type for s in detected.schedulers] == ["agenda"]
 
 
@@ -1218,7 +1219,9 @@ def test_js_short_circuit_rhs_cannot_create_runtime_evidence() -> None:
         for task in runtime.tasks
         if task.runtime_kind == "js_worker" and task.file_path == "producers/short.js"
     ] == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -1248,7 +1251,9 @@ def test_js_computed_or_aliased_object_assign_taints_queue_receiver() -> None:
     )
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -1280,7 +1285,9 @@ def test_js_destructured_or_transitive_object_assign_alias_taints_queue() -> Non
     )
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -1304,7 +1311,9 @@ def test_js_nested_direct_eval_revokes_later_outer_queue_proof() -> None:
     )
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -1328,7 +1337,9 @@ def test_js_hoisted_direct_eval_revokes_later_outer_queue_proof() -> None:
     )
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -1384,7 +1395,9 @@ def test_js_direct_eval_body_before_its_invocation_keeps_prior_dispatch() -> Non
     assert [item.file_path for item in runtime.dispatch_evidence] == [
         "producers/before.js"
     ]
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == ["producers/before.js"]
 
 
@@ -1434,7 +1447,9 @@ def test_uninvoked_exported_initializer_cannot_bind_an_outer_queue() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -1696,16 +1711,13 @@ def test_queue_roles_follow_aliases_but_not_unrelated_receivers() -> None:
 
 def test_unmodelled_queue_apis_fail_closed() -> None:
     """A real library value with an unmapped API shape makes no claim."""
-    assert (
-        _js_worker_names(
-            "src/jobs/unmapped.ts",
-            'import { Worker, Queue } from "bullmq";\n'
-            'const worker = new Worker("orders-sync", handleOrder);\n'
-            'worker.getQueue().process("derived-job", handleOrder);\n'
-            'Queue.prototype.process.call(queue, "reflected-job", handleOrder);\n',
-        )
-        == ["orders-sync"]
-    )
+    assert _js_worker_names(
+        "src/jobs/unmapped.ts",
+        'import { Worker, Queue } from "bullmq";\n'
+        'const worker = new Worker("orders-sync", handleOrder);\n'
+        'worker.getQueue().process("derived-job", handleOrder);\n'
+        'Queue.prototype.process.call(queue, "reflected-job", handleOrder);\n',
+    ) == ["orders-sync"]
 
 
 def test_js_runtime_fails_closed_without_tree_sitter(monkeypatch) -> None:
@@ -1862,9 +1874,9 @@ def test_embedded_foreign_language_snippets_do_not_trigger_foreign_detectors() -
     runtime = discover_runtime_surfaces(parsed_files, file_contents)
 
     assert {task.name for task in runtime.tasks} == {"sync_orders"}
-    assert all(
-        not task.file_path.endswith(".ts") for task in runtime.tasks
-    ), [task.file_path for task in runtime.tasks]
+    assert all(not task.file_path.endswith(".ts") for task in runtime.tasks), [
+        task.file_path for task in runtime.tasks
+    ]
 
 
 def test_workflow_linking_is_bounded_to_dispatch_candidates() -> None:
@@ -1901,8 +1913,7 @@ def test_workflow_linking_is_bounded_to_dispatch_candidates() -> None:
         parsed_files[mention] = _parsed_file(mention, language="typescript")
         file_contents[mention] = (
             f"// see worker/tasks.py sync_orders for the ordering contract\n"
-            f"export const LABEL_{index} = 'sync_orders';\n"
-            + "// padding\n" * 200
+            f"export const LABEL_{index} = 'sync_orders';\n" + "// padding\n" * 200
         )
         # Low-trust fixture that *does* contain dispatch syntax.
         fixture = f"src/vs/workbench/test/fixtures/prompt{index}.ts"
@@ -2012,7 +2023,9 @@ def _marker_heavy_corpus(
     """Many product files with unrelated `.delay(` calls, plus many real tasks."""
     body = "from celery import shared_task\n\n"
     for index in range(task_count):
-        body += f"@shared_task(queue='q{index}')\ndef task_{index}(x):\n    return x\n\n"
+        body += (
+            f"@shared_task(queue='q{index}')\ndef task_{index}(x):\n    return x\n\n"
+        )
     parsed_files = {"worker/tasks.py": _parsed_file("worker/tasks.py")}
     file_contents: dict[str, str] = {
         "worker/tasks.py": _ProbeCountingStr(body),
@@ -2028,7 +2041,8 @@ def _marker_heavy_corpus(
         file_contents[path] = _ProbeCountingStr(
             "import { timeout } from './async';\n"
             f"export function run{index}() {{ this.anim.delay(120); }}\n"
-            + "// padding\n" * 50
+            + "// padding\n"
+            * 50
         )
     return parsed_files, file_contents
 
@@ -2237,7 +2251,9 @@ def test_qualified_laravel_dispatch_keeps_its_producer_link() -> None:
         target_identities=(r"App\Jobs\SyncOrders",),
     )
     evidence = _collect_dispatch_evidence(
-        {"app/Http/OrderController.php": "<?php\ndispatch(new App\\Jobs\\SyncOrders($order));\n"},
+        {
+            "app/Http/OrderController.php": "<?php\ndispatch(new App\\Jobs\\SyncOrders($order));\n"
+        },
         {"app/Http/OrderController.php": "php"},
     )
     _link_runtime_evidence(RuntimeScan(tasks=[task]), evidence, [])
@@ -2298,8 +2314,7 @@ def test_unindexable_cron_trigger_does_not_restore_task_candidate_multiplier() -
         languages[path] = "typescript"
     producer_path = "src/jobs/producer.py"
     file_contents[producer_path] = (
-        "from .tasks import task_7\n\n"
-        "task_7.delay(payload)\n"
+        "from .tasks import task_7\n\ntask_7.delay(payload)\n"
     )
     languages[producer_path] = "python"
 
@@ -2328,11 +2343,13 @@ def test_js_queue_worker_accepts_whitespace_before_process_call() -> None:
     parsed = parse_file(Path("workers/email.js"), source)
     assert parsed is not None
 
-    runtime = discover_runtime_surfaces({"workers/email.js": parsed}, {"workers/email.js": source})
+    runtime = discover_runtime_surfaces(
+        {"workers/email.js": parsed}, {"workers/email.js": source}
+    )
 
-    assert [
-        (task.name, task.runtime_kind, task.queue) for task in runtime.tasks
-    ] == [("send-digest", "js_worker", "send-digest")]
+    assert [(task.name, task.runtime_kind, task.queue) for task in runtime.tasks] == [
+        ("send-digest", "js_worker", "send-digest")
+    ]
 
 
 def test_js_scheduler_and_realtime_require_bound_executable_calls() -> None:
@@ -2371,20 +2388,20 @@ def test_js_scheduler_and_realtime_require_bound_executable_calls() -> None:
         parsed[path] = parsed_file
     runtime = discover_runtime_surfaces(parsed, sources)
 
-    assert [(scheduler.scheduler_type, scheduler.cron) for scheduler in runtime.schedulers] == [
-        ("node_cron", "*/5 * * * *")
-    ]
-    assert [(consumer.consumer_type, consumer.routes) for consumer in runtime.realtime_consumers] == [
-        ("socket_io", ["connection"])
-    ]
+    assert [
+        (scheduler.scheduler_type, scheduler.cron) for scheduler in runtime.schedulers
+    ] == [("node_cron", "*/5 * * * *")]
+    assert [
+        (consumer.consumer_type, consumer.routes)
+        for consumer in runtime.realtime_consumers
+    ] == [("socket_io", ["connection"])]
 
 
 def test_js_node_cron_schedule_names_reset_per_file() -> None:
     """Structural node-cron discovery preserves the prior per-file name scope."""
     sources = {
         "jobs/first.js": (
-            "const cron = require('node-cron');\n"
-            "cron.schedule('* * * * *', first);\n"
+            "const cron = require('node-cron');\ncron.schedule('* * * * *', first);\n"
         ),
         "jobs/second.js": (
             "const cron = require('node-cron');\n"
@@ -2399,7 +2416,9 @@ def test_js_node_cron_schedule_names_reset_per_file() -> None:
 
     runtime = discover_runtime_surfaces(parsed, sources)
 
-    assert [(scheduler.file_path, scheduler.name) for scheduler in runtime.schedulers] == [
+    assert [
+        (scheduler.file_path, scheduler.name) for scheduler in runtime.schedulers
+    ] == [
         ("jobs/first.js", "node-cron-1"),
         ("jobs/second.js", "node-cron-1"),
     ]
@@ -2420,9 +2439,10 @@ def test_js_socketio_default_factory_has_bound_connection() -> None:
         {"realtime/default-factory.js": source},
     )
 
-    assert [(consumer.consumer_type, consumer.routes) for consumer in runtime.realtime_consumers] == [
-        ("socket_io", ["connection"])
-    ]
+    assert [
+        (consumer.consumer_type, consumer.routes)
+        for consumer in runtime.realtime_consumers
+    ] == [("socket_io", ["connection"])]
 
 
 def test_js_socketio_direct_require_factory_has_bound_connection() -> None:
@@ -2439,9 +2459,10 @@ def test_js_socketio_direct_require_factory_has_bound_connection() -> None:
         {"realtime/direct-factory.js": source},
     )
 
-    assert [(consumer.consumer_type, consumer.routes) for consumer in runtime.realtime_consumers] == [
-        ("socket_io", ["connection"])
-    ]
+    assert [
+        (consumer.consumer_type, consumer.routes)
+        for consumer in runtime.realtime_consumers
+    ] == [("socket_io", ["connection"])]
 
 
 def test_js_shadowed_require_is_not_runtime_evidence() -> None:
@@ -2485,8 +2506,7 @@ def test_queue_add_preserves_punctuation_only_worker_queue_links() -> None:
     """Queue literals need an exact index even when their names have no word run."""
     files = {
         "workers/punctuation.js": (
-            "const Worker = require('bullmq').Worker;\n"
-            "new Worker('---', handler);\n"
+            "const Worker = require('bullmq').Worker;\nnew Worker('---', handler);\n"
         ),
         "src/producer.js": (
             "const Queue = require('bullmq').Queue;\n"
@@ -2535,7 +2555,9 @@ def test_direct_dispatch_evidence_rejects_ambiguous_duplicate_task_bucket() -> N
     assert all(task.producer_files == [] for task in tasks)
 
 
-def test_queue_evidence_rejects_ambiguous_duplicate_queue_bucket_in_constant_lookups() -> None:
+def test_queue_evidence_rejects_ambiguous_duplicate_queue_bucket_in_constant_lookups() -> (
+    None
+):
     """A duplicate queue name cannot restore producer-evidence × worker work."""
     tasks = [
         RuntimeTask(
@@ -2762,9 +2784,7 @@ use App\\Jobs\\ActualJob as JobAlias;
 dispatch(new jobalias());
 """
 
-    assert [item.target for item in php_dispatches(source)] == [
-        r"App\Jobs\ActualJob"
-    ]
+    assert [item.target for item in php_dispatches(source)] == [r"App\Jobs\ActualJob"]
 
 
 def test_php_static_dispatch_and_global_helper_preserve_valid_case_forms() -> None:
@@ -2777,12 +2797,8 @@ Real::DISPATCH($payload);
 \\dispatch(new \\App\\Jobs\\Real($payload));
 """
 
-    assert [item.target for item in php_dispatches(static_source)] == [
-        r"App\Jobs\Real"
-    ]
-    assert [item.target for item in php_dispatches(global_source)] == [
-        r"App\Jobs\Real"
-    ]
+    assert [item.target for item in php_dispatches(static_source)] == [r"App\Jobs\Real"]
+    assert [item.target for item in php_dispatches(global_source)] == [r"App\Jobs\Real"]
 
 
 def test_php_shadowed_laravel_helpers_never_emit_dispatch_evidence() -> None:
@@ -3019,7 +3035,9 @@ def test_js_member_alias_queue_add_requires_bound_queue_role() -> None:
 
     _link_runtime_evidence(runtime, evidence, [])
 
-    assert [(item.file_path, item.relation, item.target_aliases) for item in evidence] == [
+    assert [
+        (item.file_path, item.relation, item.target_aliases) for item in evidence
+    ] == [
         (bound_path, "queue", ("---",)),
     ]
     assert task.producer_files == [bound_path]
@@ -3161,7 +3179,9 @@ def test_endpoint_attachment_bounds_work_for_endpoint_heavy_files(monkeypatch) -
     assert runtime.scan_stats["link_endpoint_cap_rejections"] == endpoint_count - 64
 
 
-def test_repeated_endpoint_evidence_counts_downstream_cap_once_per_source_batch() -> None:
+def test_repeated_endpoint_evidence_counts_downstream_cap_once_per_source_batch() -> (
+    None
+):
     """Repeated evidence cannot multiply one destination/source cap rejection."""
     task = RuntimeTask(
         name="sync",
@@ -3268,14 +3288,11 @@ def test_duplicate_scheduler_declarations_keep_their_own_source_endpoint() -> No
             }
         ],
     )
-    schedulers = [
-        item for item in runtime.schedulers if item.scheduler_type == "beat"
-    ]
+    schedulers = [item for item in runtime.schedulers if item.scheduler_type == "beat"]
 
     assert len(schedulers) == 2
     assert all(
-        item.linked_endpoints == ["POST /orders/reconcile"]
-        for item in schedulers
+        item.linked_endpoints == ["POST /orders/reconcile"] for item in schedulers
     )
 
 
@@ -3320,8 +3337,7 @@ def test_runtime_scan_links_only_structural_dispatch_evidence() -> None:
             "    return order_id\n"
         ),
         "handlers/orders.py": (
-            "from workers.tasks import sync\n\n"
-            "sync . delay(order_id)\n"
+            "from workers.tasks import sync\n\nsync . delay(order_id)\n"
         ),
         "src/notes.ts": "const prompt = `sync.delay(order_id)`;\n",
         "src/generic.js": "const queue = getQueue();\nqueue.add('sync', {});\n",
@@ -3361,16 +3377,10 @@ def test_python_runtime_discovery_requires_framework_bound_ast_declarations() ->
             "unrelated.delay(value)\n"
         ),
         "workers/quoted.py": (
-            'example = """\n'
-            "@shared_task\n"
-            "def ghost(value):\n"
-            "    return value\n"
-            '"""\n'
+            'example = """\n@shared_task\ndef ghost(value):\n    return value\n"""\n'
         ),
         "workers/broken.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def broken(\n"
+            "from celery import shared_task\n@shared_task\ndef broken(\n"
         ),
         "signals/generic.py": "socket.connect(callback)\n",
     }
@@ -3386,7 +3396,9 @@ def test_python_runtime_discovery_requires_framework_bound_ast_declarations() ->
     assert runtime.dispatch_evidence == []
 
 
-def test_python_channels_comments_strings_and_invalid_source_create_no_consumers() -> None:
+def test_python_channels_comments_strings_and_invalid_source_create_no_consumers() -> (
+    None
+):
     """Channels consumers require a valid AST and a bound framework base class."""
     sources = {
         "realtime/comment.py": "# class CommentGhost(AsyncWebsocketConsumer):\n",
@@ -3422,19 +3434,16 @@ def test_python_only_the_decorated_same_name_declaration_authenticates_delay() -
 
     runtime = discover_runtime_surfaces({path: parsed}, {path: source})
 
-    assert [(item.file_path, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        (path, ("actual",))
-    ]
+    assert [
+        (item.file_path, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [(path, ("actual",))]
 
 
 def test_python_exception_and_match_captures_revoke_imported_task_proof() -> None:
     """Post-scope captures cannot retain an imported task binding."""
     sources = {
         "pkg/tasks.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def actual():\n"
-            "    pass\n"
+            "from celery import shared_task\n@shared_task\ndef actual():\n    pass\n"
         ),
         "pkg/except_api.py": (
             "from .tasks import actual\n"
@@ -3463,10 +3472,7 @@ def test_python_function_exception_and_match_captures_shadow_imported_task() -> 
     """Function-local captures cannot authenticate an imported task receiver."""
     sources = {
         "pkg/tasks.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def actual():\n"
-            "    pass\n"
+            "from celery import shared_task\n@shared_task\ndef actual():\n    pass\n"
         ),
         "pkg/except_api.py": (
             "from .tasks import actual\n"
@@ -3493,14 +3499,13 @@ def test_python_function_exception_and_match_captures_shadow_imported_task() -> 
     assert runtime.dispatch_evidence == []
 
 
-def test_python_task_receiver_mutation_or_globals_rebind_revokes_dispatch_proof() -> None:
+def test_python_task_receiver_mutation_or_globals_rebind_revokes_dispatch_proof() -> (
+    None
+):
     """Task receiver authority cannot survive direct or reflective mutation."""
     sources = {
         "pkg/tasks.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def actual():\n"
-            "    pass\n"
+            "from celery import shared_task\n@shared_task\ndef actual():\n    pass\n"
         ),
         "pkg/local_api.py": (
             "from .tasks import actual\n"
@@ -3525,10 +3530,7 @@ def test_python_dispatch_before_later_receiver_mutation_remains_evidence() -> No
     """Later reflective/member mutation cannot erase an already-run dispatch."""
     sources = {
         "pkg/tasks.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def actual():\n"
-            "    pass\n"
+            "from celery import shared_task\n@shared_task\ndef actual():\n    pass\n"
         ),
         "pkg/member_api.py": (
             "from .tasks import actual\n"
@@ -3545,7 +3547,9 @@ def test_python_dispatch_before_later_receiver_mutation_remains_evidence() -> No
         {path: _parsed_file(path) for path in sources}, sources
     )
 
-    assert [(item.file_path, item.target_aliases) for item in runtime.dispatch_evidence] == [
+    assert [
+        (item.file_path, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [
         ("pkg/member_api.py", ("pkg/tasks.py::actual", "actual")),
         ("pkg/global_api.py", ("pkg/tasks.py::actual", "actual")),
     ]
@@ -3806,10 +3810,7 @@ def test_python_reflected_global_write_keeps_earlier_dispatch_evidence() -> None
     """Only dispatches after the reflected global write lose their receiver."""
     sources = {
         "pkg/tasks.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def actual():\n"
-            "    pass\n"
+            "from celery import shared_task\n@shared_task\ndef actual():\n    pass\n"
         ),
         "pkg/api.py": (
             "from .tasks import actual\n"
@@ -3839,7 +3840,9 @@ def test_python_nested_reflected_global_rebind_revokes_django_command() -> None:
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
-    assert [task for task in runtime.tasks if task.runtime_kind == "django_command"] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind == "django_command"
+    ] == []
 
 
 def test_python_dynamic_reflected_global_write_suppresses_framework_proof() -> None:
@@ -3878,8 +3881,7 @@ def test_python_plain_module_import_cannot_shorten_runtime_receivers() -> None:
             "    pass\n"
         ),
         "schedules/faux.py": (
-            "import celery.schedules\n"
-            "SCHEDULE = celery.crontab(hour=1)\n"
+            "import celery.schedules\nSCHEDULE = celery.crontab(hour=1)\n"
         ),
     }
     runtime = discover_runtime_surfaces(
@@ -3908,8 +3910,7 @@ def test_python_exact_module_import_receivers_are_preserved() -> None:
             "    pass\n"
         ),
         "schedules/dotted.py": (
-            "import celery.schedules\n"
-            "SCHEDULE = celery.schedules.crontab(hour=1)\n"
+            "import celery.schedules\nSCHEDULE = celery.schedules.crontab(hour=1)\n"
         ),
         "schedules/aliased.py": (
             "import celery.schedules as schedules\n"
@@ -3936,7 +3937,7 @@ def test_python_direct_exec_suppresses_celery_runtime_proof() -> None:
     path = "workers/faux.py"
     source = (
         "import celery\n"
-        "exec(\"celery.shared_task = fake\")\n"
+        'exec("celery.shared_task = fake")\n'
         "@celery.shared_task\n"
         "def forged():\n"
         "    return None\n"
@@ -3950,10 +3951,7 @@ def test_python_celery_submodules_cannot_authenticate_task_roles_or_factories() 
     """Only canonical `celery` imports may establish task API authority."""
     sources = {
         "workers/submodule.py": (
-            "from celery.schedules import task\n"
-            "@task\n"
-            "def forged():\n"
-            "    pass\n"
+            "from celery.schedules import task\n@task\ndef forged():\n    pass\n"
         ),
         "workers/factory.py": (
             "import celery.schedules as sched\n"
@@ -3968,9 +3966,7 @@ def test_python_celery_submodules_cannot_authenticate_task_roles_or_factories() 
     )
 
     assert [
-        task
-        for task in runtime.tasks
-        if task.name in {"forged", "forged_factory"}
+        task for task in runtime.tasks if task.name in {"forged", "forged_factory"}
     ] == []
 
 
@@ -3989,7 +3985,11 @@ def test_python_unbound_beat_schedule_cannot_create_celery_surfaces() -> None:
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
     assert [task for task in runtime.tasks if task.runtime_kind == "celery"] == []
-    assert [scheduler for scheduler in runtime.schedulers if scheduler.scheduler_type == "beat"] == []
+    assert [
+        scheduler
+        for scheduler in runtime.schedulers
+        if scheduler.scheduler_type == "beat"
+    ] == []
 
 
 def test_python_channels_plain_redefinition_revokes_prior_consumer() -> None:
@@ -4037,7 +4037,9 @@ def test_python_plain_command_redefinition_revokes_django_command() -> None:
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
-    assert [task for task in runtime.tasks if task.runtime_kind == "django_command"] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind == "django_command"
+    ] == []
 
 
 def test_python_command_assignment_or_delete_revokes_django_command() -> None:
@@ -4060,7 +4062,9 @@ def test_python_command_assignment_or_delete_revokes_django_command() -> None:
         {path: _parsed_file(path) for path in sources}, sources
     )
 
-    assert [task for task in runtime.tasks if task.runtime_kind == "django_command"] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind == "django_command"
+    ] == []
 
 
 def test_python_control_flow_command_rebind_revokes_django_command() -> None:
@@ -4071,16 +4075,21 @@ def test_python_control_flow_command_rebind_revokes_django_command() -> None:
         "    pass\n"
     )
     sources = {
-        "app/management/commands/assigned.py": prefix + "if True:\n    Command = object\n",
+        "app/management/commands/assigned.py": prefix
+        + "if True:\n    Command = object\n",
         "app/management/commands/deleted.py": prefix + "if True:\n    del Command\n",
-        "app/management/commands/imported.py": prefix + "if True:\n    from somewhere import Command\n",
-        "app/management/commands/function.py": prefix + "if True:\n    def Command():\n        pass\n",
+        "app/management/commands/imported.py": prefix
+        + "if True:\n    from somewhere import Command\n",
+        "app/management/commands/function.py": prefix
+        + "if True:\n    def Command():\n        pass\n",
     }
     runtime = discover_runtime_surfaces(
         {path: _parsed_file(path) for path in sources}, sources
     )
 
-    assert [task for task in runtime.tasks if task.runtime_kind == "django_command"] == []
+    assert [
+        task for task in runtime.tasks if task.runtime_kind == "django_command"
+    ] == []
 
 
 def test_python_channels_local_route_and_auth_shadows_create_no_metadata() -> None:
@@ -4098,7 +4107,9 @@ def test_python_channels_local_route_and_auth_shadows_create_no_metadata() -> No
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
-    assert [(item.routes, item.auth_hints) for item in runtime.realtime_consumers] == [([], [])]
+    assert [(item.routes, item.auth_hints) for item in runtime.realtime_consumers] == [
+        ([], [])
+    ]
 
 
 def test_python_channels_route_and_auth_imports_require_prior_source_position() -> None:
@@ -4115,9 +4126,9 @@ def test_python_channels_route_and_auth_imports_require_prior_source_position() 
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
-    assert [(item.name, item.routes, item.auth_hints) for item in runtime.realtime_consumers] == [
-        ("Valid", [], [])
-    ]
+    assert [
+        (item.name, item.routes, item.auth_hints) for item in runtime.realtime_consumers
+    ] == [("Valid", [], [])]
 
 
 def test_python_channels_auth_requires_imported_receiver_identity() -> None:
@@ -4146,7 +4157,11 @@ def test_python_crontab_parameter_shadow_cannot_create_scheduler() -> None:
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
-    assert [scheduler for scheduler in runtime.schedulers if scheduler.scheduler_type == "crontab"] == []
+    assert [
+        scheduler
+        for scheduler in runtime.schedulers
+        if scheduler.scheduler_type == "crontab"
+    ] == []
 
 
 def test_python_literal_setattr_revokes_django_signal_proof() -> None:
@@ -4167,7 +4182,7 @@ def test_python_direct_exec_suppresses_django_signal_proof() -> None:
     path = "signals/faux.py"
     source = (
         "from django.db.models.signals import post_save\n"
-        "exec(\"post_save.connect = fake\")\n"
+        'exec("post_save.connect = fake")\n'
         "post_save.connect(forged)\n"
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
@@ -4185,7 +4200,11 @@ def test_python_direct_exec_suppresses_scheduler_proof() -> None:
     )
     runtime = discover_runtime_surfaces({path: _parsed_file(path)}, {path: source})
 
-    assert [scheduler for scheduler in runtime.schedulers if scheduler.scheduler_type == "crontab"] == []
+    assert [
+        scheduler
+        for scheduler in runtime.schedulers
+        if scheduler.scheduler_type == "crontab"
+    ] == []
 
 
 def test_python_direct_exec_suppresses_channels_consumer_proof() -> None:
@@ -4206,15 +4225,10 @@ def test_python_direct_exec_suppresses_imported_task_dispatch_proof() -> None:
     """Unknown direct execution makes imported task values unsafe at call sites."""
     sources = {
         "pkg/tasks.py": (
-            "from celery import shared_task\n"
-            "@shared_task\n"
-            "def actual():\n"
-            "    pass\n"
+            "from celery import shared_task\n@shared_task\ndef actual():\n    pass\n"
         ),
         "pkg/api.py": (
-            "from .tasks import actual\n"
-            "exec('actual = fake')\n"
-            "actual.delay(1)\n"
+            "from .tasks import actual\nexec('actual = fake')\nactual.delay(1)\n"
         ),
     }
     parsed = {}
@@ -4225,7 +4239,10 @@ def test_python_direct_exec_suppresses_imported_task_dispatch_proof() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    assert next(task for task in runtime.tasks if task.name == "actual").producer_files == []
+    assert (
+        next(task for task in runtime.tasks if task.name == "actual").producer_files
+        == []
+    )
 
 
 def test_python_framework_member_deletes_revoke_runtime_proof() -> None:
@@ -4251,7 +4268,9 @@ def test_python_framework_member_deletes_revoke_runtime_proof() -> None:
     assert runtime.tasks == []
 
 
-def test_python_celery_aliases_multiline_decorators_and_bound_app_are_discovered() -> None:
+def test_python_celery_aliases_multiline_decorators_and_bound_app_are_discovered() -> (
+    None
+):
     """Valid AST-bound Celery forms remain surfaces without raw decorator matching."""
     path = "workers/tasks.py"
     source = (
@@ -4320,15 +4339,16 @@ def test_python_comprehension_binding_cannot_authenticate_imported_task() -> Non
             "    return None\n"
         ),
         "pkg/api.py": (
-            "from .tasks import actual\n"
-            "[actual.delay(1) for actual in values]\n"
+            "from .tasks import actual\n[actual.delay(1) for actual in values]\n"
         ),
     }
     parsed = {path: _parsed_file(path) for path in sources}
 
     runtime = discover_runtime_surfaces(parsed, sources)
 
-    assert [item for item in runtime.dispatch_evidence if item.file_path == "pkg/api.py"] == []
+    assert [
+        item for item in runtime.dispatch_evidence if item.file_path == "pkg/api.py"
+    ] == []
 
 
 def test_python_exception_target_cannot_authenticate_imported_task() -> None:
@@ -4352,7 +4372,9 @@ def test_python_exception_target_cannot_authenticate_imported_task() -> None:
         {path: _parsed_file(path) for path in sources}, sources
     )
 
-    assert [item for item in runtime.dispatch_evidence if item.file_path == "pkg/api.py"] == []
+    assert [
+        item for item in runtime.dispatch_evidence if item.file_path == "pkg/api.py"
+    ] == []
 
 
 def test_python_match_capture_cannot_authenticate_imported_task() -> None:
@@ -4375,7 +4397,9 @@ def test_python_match_capture_cannot_authenticate_imported_task() -> None:
         {path: _parsed_file(path) for path in sources}, sources
     )
 
-    assert [item for item in runtime.dispatch_evidence if item.file_path == "pkg/api.py"] == []
+    assert [
+        item for item in runtime.dispatch_evidence if item.file_path == "pkg/api.py"
+    ] == []
 
 
 def test_python_signal_binding_obeys_exact_statement_order() -> None:
@@ -4398,7 +4422,10 @@ def test_python_signal_binding_obeys_exact_statement_order() -> None:
 
     runtime = discover_runtime_surfaces(parsed, sources)
 
-    assert [(item.file_path, item.relation, item.target_aliases) for item in runtime.dispatch_evidence] == [
+    assert [
+        (item.file_path, item.relation, item.target_aliases)
+        for item in runtime.dispatch_evidence
+    ] == [
         ("signals/after.py", "signal", ("post_save",)),
     ]
 
@@ -4414,9 +4441,7 @@ def test_python_module_imports_and_bare_annotations_preserve_task_bindings() -> 
         ),
         "pkg/module_import.py": "import pkg.tasks\npkg.tasks.actual.delay(1)\n",
         "pkg/annotation.py": (
-            "from .tasks import actual\n"
-            "actual: object\n"
-            "actual.delay(1)\n"
+            "from .tasks import actual\nactual: object\nactual.delay(1)\n"
         ),
     }
     parsed = {}
@@ -4428,7 +4453,9 @@ def test_python_module_imports_and_bare_annotations_preserve_task_bindings() -> 
     runtime = discover_runtime_surfaces(parsed, sources)
     task = next(item for item in runtime.tasks if item.name == "actual")
 
-    assert [(item.file_path, item.target_aliases) for item in runtime.dispatch_evidence] == [
+    assert [
+        (item.file_path, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [
         ("pkg/module_import.py", ("pkg/tasks.py::actual", "actual")),
         ("pkg/annotation.py", ("pkg/tasks.py::actual", "actual")),
     ]
@@ -4452,9 +4479,9 @@ def test_python_bare_annotation_does_not_revoke_decorated_task_export() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
     task = next(item for item in runtime.tasks if item.name == "actual")
 
-    assert [(item.file_path, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        ("orders/api.py", ("orders/tasks.py::actual", "actual"))
-    ]
+    assert [
+        (item.file_path, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [("orders/api.py", ("orders/tasks.py::actual", "actual"))]
     assert task.producer_files == ["orders/api.py"]
 
 
@@ -4501,9 +4528,9 @@ def test_python_local_task_binding_remains_valid_before_a_later_rebind() -> None
     runtime = discover_runtime_surfaces({path: parsed}, {path: source})
     task = next(item for item in runtime.tasks if item.name == "actual")
 
-    assert [(item.file_path, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        (path, ("actual",))
-    ]
+    assert [
+        (item.file_path, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [(path, ("actual",))]
     assert task.producer_files == [path]
 
 
@@ -4532,7 +4559,9 @@ def test_python_schedule_entry_cannot_prove_a_same_name_plain_function() -> None
     ] == []
 
 
-def test_python_binding_history_uses_one_indexed_probe_per_dispatch(monkeypatch) -> None:
+def test_python_binding_history_uses_one_indexed_probe_per_dispatch(
+    monkeypatch,
+) -> None:
     """Large rebinding histories do not trigger a linear scan for each call."""
     calls: list[tuple[int, tuple[int, int]]] = []
     original_bisect = runtime_parser.bisect_right
@@ -4600,9 +4629,9 @@ def test_python_dispatch_requires_a_resolved_task_binding() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
     task = next(item for item in runtime.tasks if item.name == "actual")
 
-    assert [(item.relation, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        ("direct", ("orders/tasks.py::actual", "actual"))
-    ]
+    assert [
+        (item.relation, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [("direct", ("orders/tasks.py::actual", "actual"))]
     assert task.producer_files == ["orders/api.py"]
 
 
@@ -4632,9 +4661,9 @@ def test_python_imported_task_survives_unrelated_inner_shadow() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
     task = next(item for item in runtime.tasks if item.name == "actual")
 
-    assert [(item.relation, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        ("direct", ("orders/tasks.py::actual", "actual"))
-    ]
+    assert [
+        (item.relation, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [("direct", ("orders/tasks.py::actual", "actual"))]
     assert task.producer_files == ["orders/api.py"]
 
 
@@ -4662,9 +4691,9 @@ def test_python_dispatch_before_later_module_rebind_remains_evidence() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
     task = next(item for item in runtime.tasks if item.name == "actual")
 
-    assert [(item.relation, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        ("direct", ("orders/tasks.py::actual", "actual"))
-    ]
+    assert [
+        (item.relation, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [("direct", ("orders/tasks.py::actual", "actual"))]
     assert task.producer_files == ["orders/api.py"]
 
 
@@ -4795,10 +4824,7 @@ def test_queue_evidence_never_uses_terminal_queue_aliases() -> None:
 def test_malformed_js_never_creates_runtime_evidence() -> None:
     """Tree-sitter recovery nodes cannot authenticate JS runtime APIs."""
     path = "workers/broken.js"
-    source = (
-        "const { Worker } = require('bullmq');\n"
-        "new Worker('broken', handler;\n"
-    )
+    source = "const { Worker } = require('bullmq');\nnew Worker('broken', handler;\n"
     parsed = parse_file(Path(path), source)
     assert parsed is not None
 
@@ -4896,26 +4922,25 @@ def test_js_destructuring_from_a_proven_default_module_binds_runtime_exports() -
 
     runtime = discover_runtime_surfaces({path: parsed}, {path: content})
 
-    assert [(item.scheduler_type, item.invoked_targets) for item in runtime.schedulers] == [
-        ("node_cron", ["syncReports"])
-    ]
+    assert [
+        (item.scheduler_type, item.invoked_targets) for item in runtime.schedulers
+    ] == [("node_cron", ["syncReports"])]
 
 
 def test_js_static_import_bindings_are_hoisted_for_runtime_calls() -> None:
     """Static ES imports exist for the whole module, not only after their text."""
     path = "jobs/hoisted-schedule.ts"
     content = (
-        "schedule('* * * * *', syncReports);\n"
-        "import { schedule } from 'node-cron';\n"
+        "schedule('* * * * *', syncReports);\nimport { schedule } from 'node-cron';\n"
     )
     parsed = parse_file(Path(path), content)
     assert parsed is not None
 
     runtime = discover_runtime_surfaces({path: parsed}, {path: content})
 
-    assert [(item.scheduler_type, item.invoked_targets) for item in runtime.schedulers] == [
-        ("node_cron", ["syncReports"])
-    ]
+    assert [
+        (item.scheduler_type, item.invoked_targets) for item in runtime.schedulers
+    ] == [("node_cron", ["syncReports"])]
 
 
 def test_typescript_import_equals_require_binds_runtime_module_exports() -> None:
@@ -4930,17 +4955,16 @@ def test_typescript_import_equals_require_binds_runtime_module_exports() -> None
 
     runtime = discover_runtime_surfaces({path: parsed}, {path: content})
 
-    assert [(item.scheduler_type, item.invoked_targets) for item in runtime.schedulers] == [
-        ("node_cron", ["syncReports"])
-    ]
+    assert [
+        (item.scheduler_type, item.invoked_targets) for item in runtime.schedulers
+    ] == [("node_cron", ["syncReports"])]
 
 
 def test_js_named_node_cron_schedule_bindings_are_discovered() -> None:
     """Named and CommonJS-member scheduler bindings survive prefiltering."""
     sources = {
         "jobs/named.ts": (
-            "import { schedule } from 'node-cron';\n"
-            "schedule('* * * * *', namedTask);\n"
+            "import { schedule } from 'node-cron';\nschedule('* * * * *', namedTask);\n"
         ),
         "jobs/member.js": (
             "const schedule = require('node-cron').schedule;\n"
@@ -4999,11 +5023,7 @@ def test_js_runtime_bindings_do_not_assume_uninvoked_sibling_functions() -> None
 
     runtime = discover_runtime_surfaces(parsed, sources)
 
-    assert [
-        task
-        for task in runtime.tasks
-        if task.runtime_kind == "js_worker"
-    ] == []
+    assert [task for task in runtime.tasks if task.runtime_kind == "js_worker"] == []
     assert runtime.dispatch_evidence == []
     assert runtime.realtime_consumers == []
 
@@ -5036,7 +5056,9 @@ def test_js_augmented_assignments_invalidate_runtime_bindings() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
     assert runtime.realtime_consumers == []
 
@@ -5080,7 +5102,12 @@ def test_js_object_assign_cannot_preserve_mutated_module_role() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    assert next(task for task in runtime.tasks if task.file_path == worker_path).producer_files == []
+    assert (
+        next(
+            task for task in runtime.tasks if task.file_path == worker_path
+        ).producer_files
+        == []
+    )
 
 
 def test_js_destructuring_member_target_cannot_preserve_queue_role() -> None:
@@ -5111,9 +5138,9 @@ def test_js_static_import_is_available_before_its_source_position() -> None:
     assert parsed is not None
     runtime = discover_runtime_surfaces({path: parsed}, {path: source})
 
-    assert [(item.relation, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        ("queue", ("orders",))
-    ]
+    assert [
+        (item.relation, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [("queue", ("orders",))]
 
 
 def test_js_uninvoked_function_body_cannot_create_worker() -> None:
@@ -5162,7 +5189,9 @@ def test_js_member_writes_invalidate_runtime_receivers_and_exports() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -5188,12 +5217,12 @@ def test_js_alias_member_writes_revoke_original_runtime_values() -> None:
             "queue.add('forged', {});\n"
         ),
     }
-    parsed = {
-        path: _parsed_file(path, language="javascript") for path in sources
-    }
+    parsed = {path: _parsed_file(path, language="javascript") for path in sources}
 
     runtime = discover_runtime_surfaces(parsed, sources)
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
 
     assert runtime.dispatch_evidence == []
     assert worker.producer_files == []
@@ -5229,7 +5258,9 @@ def test_js_nested_mutator_revokes_outer_runtime_bindings() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
     assert runtime.realtime_consumers == []
 
@@ -5259,12 +5290,12 @@ def test_js_eval_and_with_scope_cannot_authenticate_runtime_evidence() -> None:
             "io.on('connection', handler);\n"
         ),
     }
-    parsed = {
-        path: _parsed_file(path, language="javascript") for path in sources
-    }
+    parsed = {path: _parsed_file(path, language="javascript") for path in sources}
 
     runtime = discover_runtime_surfaces(parsed, sources)
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
 
     assert runtime.dispatch_evidence == []
     assert worker.producer_files == []
@@ -5321,7 +5352,9 @@ def test_js_non_guaranteed_writes_do_not_prove_queue_receivers() -> None:
     runtime = discover_runtime_surfaces(parsed, sources)
 
     assert runtime.dispatch_evidence == []
-    worker = next(item for item in runtime.tasks if item.file_path == "workers/orders.js")
+    worker = next(
+        item for item in runtime.tasks if item.file_path == "workers/orders.js"
+    )
     assert worker.producer_files == []
 
 
@@ -5389,9 +5422,9 @@ def test_js_for_of_local_declaration_shadows_without_erasing_outer_binding() -> 
 
     runtime = discover_runtime_surfaces({path: parsed}, {path: source})
 
-    assert [(item.relation, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        ("queue", ("outer",))
-    ]
+    assert [
+        (item.relation, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [("queue", ("outer",))]
 
 
 def test_js_update_expression_invalidates_bound_receiver() -> None:
@@ -5441,10 +5474,12 @@ def test_js_queue_evidence_uses_bound_constructor_queue_identity() -> None:
         parsed[path] = parsed_file
 
     runtime = discover_runtime_surfaces(parsed, sources)
-    workers = {task.queue: task for task in runtime.tasks if task.runtime_kind == "js_worker"}
+    workers = {
+        task.queue: task for task in runtime.tasks if task.runtime_kind == "js_worker"
+    }
 
-    assert [(item.file_path, item.target_aliases) for item in runtime.dispatch_evidence] == [
-        (producer, ("email-events",))
-    ]
+    assert [
+        (item.file_path, item.target_aliases) for item in runtime.dispatch_evidence
+    ] == [(producer, ("email-events",))]
     assert workers["email-events"].producer_files == [producer]
     assert workers["send-digest"].producer_files == []

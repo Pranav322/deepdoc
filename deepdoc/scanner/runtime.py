@@ -22,7 +22,7 @@ from ..parser.php_parser import (
     php_schedules,
 )
 from ..parser.registry import language_for_extension
-from ..parser.vue_parser import _extract_script_blocks
+from ..parser.vue_parser import vue_script_inputs
 from ..source_metadata import classify_source_kind, is_low_trust_source_kind
 
 # Runtime detectors are framework-specific, so each one only sees files whose
@@ -2204,39 +2204,26 @@ def _js_str_arg(call: JsBoundCall, index: int) -> str:
     return value if kind == "str" else ""
 
 
-def _js_parse_inputs(file_path: str, content: str) -> tuple[tuple[str, str, str], ...]:
-    """Independent executable JS/TS scopes for one source file or Vue SFC."""
-    suffix = Path(file_path).suffix.lower()
-    if suffix == ".vue":
-        return tuple(
-            (
-                script,
-                "typescript" if lang in ("ts", "tsx") else "javascript",
-                lang,
-            )
-            for script, lang, _ in _extract_script_blocks(content)
-        )
-    return ((content, language_for_extension(suffix), ""),)
-
-
 def _js_bound_runtime_calls(
     file_path: str, content: str
 ) -> tuple[tuple[str, JsBoundCall], ...]:
     """Bound calls from each real script scope, never merged across Vue blocks."""
+    path = Path(file_path)
+    is_vue = path.suffix.lower() == ".vue"
+    inputs = (
+        vue_script_inputs(path, content)
+        if is_vue
+        else ((path, content, language_for_extension(path.suffix.lower()), 1),)
+    )
     found: list[tuple[str, JsBoundCall]] = []
-    for source, language, source_lang in _js_parse_inputs(file_path, content):
-        path = Path(file_path)
-        if source_lang == "tsx":
-            path = path.with_suffix(".tsx")
-        calls = js_bound_calls(path, source, language, JS_BOUND_RUNTIME_MODULES)
+    for script_path, source, language, _ in inputs:
+        calls = js_bound_calls(script_path, source, language, JS_BOUND_RUNTIME_MODULES)
         if calls is None:
-            # A Vue SFC compiles its executable script blocks as one component;
-            # an invalid companion block means no block can be runtime proof.
-            if Path(file_path).suffix.lower() == ".vue":
+            # An invalid executable companion block means no Vue block proves runtime behavior.
+            if is_vue:
                 return ()
             continue
-        if calls:
-            found.extend((language, call) for call in calls)
+        found.extend((language, call) for call in calls)
     return tuple(found)
 
 

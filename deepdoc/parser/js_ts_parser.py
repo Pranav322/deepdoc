@@ -313,6 +313,7 @@ class _Binder:
         for node in nodes:
             if node.type in ("import_statement", "import_declaration"):
                 continue
+            self._seed_binding(node)
             if node.type in (
                 "variable_declarator",
                 "assignment_expression",
@@ -349,6 +350,9 @@ class _Binder:
                 self._calls.append(node)
         self._record_hoisted_direct_eval_invocations(nodes)
         self._record_hoisted_nested_mutations(nodes)
+
+    def _seed_binding(self, node) -> None:
+        """Allow syntax-specific bindings before resolving writes in their body."""
 
     @staticmethod
     def _nodes_in_source_order(root) -> list:

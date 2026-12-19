@@ -94,28 +94,34 @@ class ClaimExtractor:
     def _extract_route_claims(self, body: str) -> list[Claim]:
         claims: list[Claim] = []
         for m in self._ROUTE_PATTERN.finditer(body):
-            claims.append(Claim(
-                claim_type="route",
-                claim_text=m.group(0).strip(),
-            ))
+            claims.append(
+                Claim(
+                    claim_type="route",
+                    claim_text=m.group(0).strip(),
+                )
+            )
         return claims
 
     def _extract_call_claims(self, body: str) -> list[Claim]:
         claims: list[Claim] = []
         for m in self._CALL_PATTERN.finditer(body):
-            claims.append(Claim(
-                claim_type="call_edge",
-                claim_text=m.group(0).strip(),
-            ))
+            claims.append(
+                Claim(
+                    claim_type="call_edge",
+                    claim_text=m.group(0).strip(),
+                )
+            )
         return claims
 
     def _extract_framework_claims(self, body: str) -> list[Claim]:
         claims: list[Claim] = []
         for m in self._FRAMEWORK_PATTERN.finditer(body):
-            claims.append(Claim(
-                claim_type="framework",
-                claim_text=m.group(0).strip(),
-            ))
+            claims.append(
+                Claim(
+                    claim_type="framework",
+                    claim_text=m.group(0).strip(),
+                )
+            )
         return claims
 
     def _extract_file_refs(self, body: str) -> list[Claim]:
@@ -124,10 +130,12 @@ class ClaimExtractor:
             file_path = m.group(1)
             if _is_false_positive_file_ref(file_path):
                 continue
-            claims.append(Claim(
-                claim_type="file_ref",
-                claim_text=f"{file_path}:{m.group(2)}",
-            ))
+            claims.append(
+                Claim(
+                    claim_type="file_ref",
+                    claim_text=f"{file_path}:{m.group(2)}",
+                )
+            )
         return claims
 
 
@@ -254,8 +262,7 @@ class ClaimValidator:
         if not claim_path:
             return
         if any(
-            ClaimValidator._normalize_route(r) == claim_path
-            for r in self._known_routes
+            ClaimValidator._normalize_route(r) == claim_path for r in self._known_routes
         ):
             result.grounded_claims += 1
         else:
@@ -302,6 +309,10 @@ class ClaimValidator:
 
     @staticmethod
     def _extract_symbol_from_call(text: str) -> str:
+        call = ClaimExtractor._CALL_PATTERN.match(text.strip())
+        if call:
+            return call.group(1)
+        # Manually constructed call claims may contain only the symbol.
         m = re.search(r"`?(\w+(?:\.\w+)*)`?", text)
         return m.group(1) if m else ""
 
@@ -324,7 +335,9 @@ def has_generated_marker(content: str) -> bool:
 
 
 def compute_source_trust(
-    source_kind: str, content: str = "", lockfile_hashes: set | None = None,
+    source_kind: str,
+    content: str = "",
+    lockfile_hashes: set | None = None,
 ) -> float:
     """Compute source trust score for a file.
 
@@ -338,6 +351,7 @@ def compute_source_trust(
         return 0.0
     if lockfile_hashes is not None:
         import hashlib
+
         ch = hashlib.sha256(content.encode("utf-8")).hexdigest()
         if ch in lockfile_hashes:
             return 0.0
@@ -349,7 +363,10 @@ def compute_source_trust(
 
 
 __all__ = [
-    "Claim", "ClaimValidation",
-    "ClaimExtractor", "ClaimValidator",
-    "compute_source_trust", "has_generated_marker",
+    "Claim",
+    "ClaimValidation",
+    "ClaimExtractor",
+    "ClaimValidator",
+    "compute_source_trust",
+    "has_generated_marker",
 ]

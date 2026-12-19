@@ -8,9 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from deepdoc.generator.claims import (
-    Claim, ClaimValidation,
-    ClaimExtractor, ClaimValidator,
-    compute_source_trust, has_generated_marker,
+    Claim,
+    ClaimValidation,
+    ClaimExtractor,
+    ClaimValidator,
+    compute_source_trust,
+    has_generated_marker,
 )
 
 
@@ -54,7 +57,9 @@ Real route: `GET /api/health`."""
         assert claims == []
 
     def test_no_claims_in_plain_text(self):
-        claims = ClaimExtractor().extract("This is just a paragraph about architecture.")
+        claims = ClaimExtractor().extract(
+            "This is just a paragraph about architecture."
+        )
         assert len(claims) == 0
 
 
@@ -68,9 +73,7 @@ class TestClaimValidation:
         scan = MagicMock()
         scan.file_summaries = {f: "" for f in (files or [])}
         scan.file_contents = {f: "" for f in (files or [])}
-        scan.published_api_endpoints = [
-            {"path": r} for r in (routes or [])
-        ]
+        scan.published_api_endpoints = [{"path": r} for r in (routes or [])]
         scan.parsed_files = {}
         if symbols:
             syms = MagicMock()
@@ -114,7 +117,9 @@ class TestClaimValidation:
     def test_ungrounded_call_fails(self):
         scan = self._make_scan(symbols=["findAll"])
         validator = ClaimValidator(scan)
-        claims = [Claim(claim_type="call_edge", claim_text="calls `fabricatedMethod`")] * 5
+        claims = [
+            Claim(claim_type="call_edge", claim_text="calls `fabricatedMethod`")
+        ] * 5
         result = validator.validate(claims)
         assert not result.is_valid
 
@@ -131,7 +136,8 @@ class TestClaimValidation:
         scan = self._make_scan(files=["src/main.py"])
         validator = ClaimValidator(scan)
         claims = [
-            Claim(claim_type="file_ref", claim_text=f"src/fake{i}.py:9") for i in range(3)
+            Claim(claim_type="file_ref", claim_text=f"src/fake{i}.py:9")
+            for i in range(3)
         ]
         result = validator.validate(claims)
         assert not result.is_valid
@@ -157,7 +163,8 @@ class TestClaimValidation:
         scan = self._make_scan(frameworks=["express"])
         validator = ClaimValidator(scan)
         claims = [
-            Claim(claim_type="framework", claim_text=f"built with Fake{i}") for i in range(3)
+            Claim(claim_type="framework", claim_text=f"built with Fake{i}")
+            for i in range(3)
         ]
         result = validator.validate(claims)
         assert not result.is_valid
@@ -181,6 +188,31 @@ class TestClaimValidation:
         result = validator.validate(claims)
         assert result.grounded_claims == 1
         assert result.ungrounded_call_claims == 1
+
+    def test_page_with_five_grounded_call_claims_passes(self):
+        scan = self._make_scan(symbols=["run_generate", "Planner.plan"])
+        markdown = (
+            "The CLI calls `run_generate`.\n"
+            "The command invokes run_generate.\n"
+            "The wrapper dispatches `run_generate`.\n"
+            "The workflow triggers `Planner.plan`.\n"
+            "The handler delegates to `Planner.plan`.\n"
+        )
+        claims = ClaimExtractor().extract(markdown)
+        result = ClaimValidator(scan).validate(claims)
+
+        assert result.total_claims == result.grounded_claims == 5
+        assert result.ungrounded_call_claims == 0
+        assert result.is_valid
+
+    def test_call_verb_does_not_ground_a_missing_target(self):
+        scan = self._make_scan(symbols=["calls"])
+        claims = ClaimExtractor().extract("The CLI calls `missing_target`.\n" * 5)
+        result = ClaimValidator(scan).validate(claims)
+
+        assert result.grounded_claims == 0
+        assert result.ungrounded_call_claims == 5
+        assert not result.is_valid
 
 
 # ---------------------------------------------------------------------------
@@ -215,7 +247,9 @@ class TestSourceTrust:
 
     def test_marker_only_in_first_50_lines(self):
         long = "line\n" * 60 + "// @generated"
-        assert compute_source_trust("product", long) == 1.0  # marker past line 50, ignored
+        assert (
+            compute_source_trust("product", long) == 1.0
+        )  # marker past line 50, ignored
 
 
 class TestGeneratedMarker:

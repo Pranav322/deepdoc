@@ -13,3 +13,5 @@ deepdoc/video
 deepdoc/generator/mdx_validator/node_modules
 hosted-runner/.venv
 hosted-runner/aws
+hosted-runner/.git
+hosted-runner/tests

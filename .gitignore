@@ -38,9 +38,8 @@ chatbot_backend/__pycache__/
 codewiki.egg-info/
 deepdoc.egg-info/
 
-# Hosted-generation local validation harness
-hosted-runner/.venv/
-hosted-runner/__pycache__/
+# Hosted runner: a private repo kept locally at this path, not published here
+/hosted-runner/
 pytest-cache-files-7ktathll
 .claude/
 
@@ -64,6 +63,7 @@ web/*
 !web/*.toml
 !web/bun.lock
 !web/*.sql
+!web/AGENTS.md
 !web/content/
 !web/server/
 !web/server/**

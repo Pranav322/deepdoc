@@ -6,10 +6,8 @@
 // captured once via Cloudflare's Browser Rendering REST API and cached in R2
 // forever.
 //
-// Capture happens in the Worker rather than in the Python generation pipeline
-// because hosted-runner/ has uncommitted work by another developer — see
-// AGENTS.md. If that lands and you'd rather capture at generation time, this
-// endpoint can become a pure R2 read.
+// Capture happens in the Worker, not in the generation runner. Moving it into
+// the runner would let this endpoint become a pure R2 read.
 
 // Bindings this feature needs. Declared here rather than folded into CloudEnv
 // (src/env.d.ts and lib/hosted/queue.ts both declare it, and both have

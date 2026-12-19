@@ -15,7 +15,7 @@ import { fetchLiveJobStatus, syncProjectStatus } from "../../../../lib/hosted/jo
  * manual `wrangler d1 execute UPDATE` each time, which does not scale and
  * was the whole point of this endpoint.
  *
- * Called by the generation task itself (hosted-runner/pipeline.py
+ * Called by the generation task itself (the hosted runner's
  * `notify_completion`) the moment a job reaches a terminal state, and by hand
  * as an escape hatch. Cloudflare Pages has no
  * native Cron Triggers (verified against the Pages project config API: no

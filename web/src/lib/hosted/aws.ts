@@ -4,7 +4,7 @@
 //
 // The IAM user behind AWS_ACCESS_KEY_ID can do exactly three things: RunTask on
 // the deepdoc-gen task definition, StopTask/DescribeTasks in the deepdoc cluster,
-// and pass the two task roles. See hosted-runner/aws/provision.sh.
+// and pass the two task roles.
 
 export interface AwsEnv {
   AWS_ACCESS_KEY_ID: string;

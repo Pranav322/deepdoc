@@ -189,6 +189,31 @@ class TestClaimValidation:
         assert result.grounded_claims == 1
         assert result.ungrounded_call_claims == 1
 
+    def test_page_with_five_grounded_call_claims_passes(self):
+        scan = self._make_scan(symbols=["run_generate", "Planner.plan"])
+        markdown = (
+            "The CLI calls `run_generate`.\n"
+            "The command invokes run_generate.\n"
+            "The wrapper dispatches `run_generate`.\n"
+            "The workflow triggers `Planner.plan`.\n"
+            "The handler delegates to `Planner.plan`.\n"
+        )
+        claims = ClaimExtractor().extract(markdown)
+        result = ClaimValidator(scan).validate(claims)
+
+        assert result.total_claims == result.grounded_claims == 5
+        assert result.ungrounded_call_claims == 0
+        assert result.is_valid
+
+    def test_call_verb_does_not_ground_a_missing_target(self):
+        scan = self._make_scan(symbols=["calls"])
+        claims = ClaimExtractor().extract("The CLI calls `missing_target`.\n" * 5)
+        result = ClaimValidator(scan).validate(claims)
+
+        assert result.grounded_claims == 0
+        assert result.ungrounded_call_claims == 5
+        assert not result.is_valid
+
 
 # ---------------------------------------------------------------------------
 # Source trust scoring

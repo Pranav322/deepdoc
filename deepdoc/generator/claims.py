@@ -309,6 +309,10 @@ class ClaimValidator:
 
     @staticmethod
     def _extract_symbol_from_call(text: str) -> str:
+        call = ClaimExtractor._CALL_PATTERN.match(text.strip())
+        if call:
+            return call.group(1)
+        # Manually constructed call claims may contain only the symbol.
         m = re.search(r"`?(\w+(?:\.\w+)*)`?", text)
         return m.group(1) if m else ""
 

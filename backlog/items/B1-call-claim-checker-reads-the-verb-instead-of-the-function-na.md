@@ -3,11 +3,11 @@ id: B1
 title: "Call-claim checker reads the verb instead of the function name"
 area: quality-gate
 priority: P1
-status: in-progress
+status: done
 verified: "yes"
 depends_on: ""
 related: ""
-pr: ""
+pr: "#50"
 found: 2026-12-18
 ---
 
@@ -25,3 +25,8 @@ Store the captured symbol (group 1) on the Claim, or make `_extract_symbol_from_
 ## Done when
 - New test passes; a page with five correct 'calls X' sentences is valid.
 - Full suite passes.
+
+## Resolution
+The generated-page claim validator uses the target captured by the call
+pattern and keeps the original claim text. Added regressions for five
+grounded calls and for missing targets when a symbol named `calls` exists.

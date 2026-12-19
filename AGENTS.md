@@ -32,8 +32,8 @@ you can read straight from the code do not belong here.
 | Stage | Where |
 |---|---|
 | CLI and config | `cli.py` (init, generate, update, clean, status, performance, benchmark, serve, deploy, config), `config.py` |
-| Scan | `planner/engine.py` (scan entrypoint, skip rules), `parser/` (per-language parsing, `python_facts.py`, `js_orm.py`, `js_http.py`), `parser/routes/` (one detector per framework; `repo_resolver.py` for repo-wide resolution), `scanner/` (runtime, integrations, database), `call_graph.py` |
-| Plan | `planner/`: `topology.py` (call-graph clusters, no LLM) → classify/propose/assign LLM steps (`engine.py`, `heuristics.py`) → `bucket_refinement.py`, `bucket_injection.py` (Start Here, glossary, debug), `specializations.py` (database/runtime/interface pages), `nav_shaping.py`. Multi-service repos are split by `partitioning.py`, refined by `unit_boundaries.py`, joined by `merge.py` |
+| Scan | `planner.scan_repo` delegates to `scanner/repository.py`. See `scanner/inventory.py` for discovery and skip rules, `documentation.py` for doc roles, `sources.py` for workers, `indexing.py` for cache writes. Language parsers live in `parser/` (`python_facts.py`, `js_orm.py`, `js_http.py`), route detectors and `repo_resolver.py` in `parser/routes/`. |
+| Plan | `planner/engine.py` orchestrates Phase 2 enrichment (`scanner/`, `call_graph/`, `planner/topology.py`) → classify/propose/assign (`local_steps.py`, `heuristics.py`) → `bucket_refinement.py`, `bucket_injection.py` (Start Here, glossary, debug), `specializations.py` (database/runtime/interface pages), `nav_shaping.py`. Multi-service repos are split by `partitioning.py`, refined by `unit_boundaries.py`, joined by `merge.py` |
 | Generate | `generator/`: `generation.py` (`BucketGenerationEngine`), `evidence.py`, `post_processors.py`, `consistency.py` (one cross-link pass) |
 | Validate | `generator/validation.py`, `generator/claims.py` (claim grounding, source citations), `plan_contract.py` (structural gate before generation) |
 | Prompts | `prompts/` — import from `deepdoc.prompts`, not the submodules |

@@ -1,32 +1,18 @@
 from __future__ import annotations
 from collections import defaultdict
-import fnmatch
 import json
-import os
 from pathlib import Path
 import re
 import time
 from typing import Any
 from rich.console import Console
 from rich.panel import Panel
-from rich.progress import (
-    BarColumn,
-    Progress,
-    SpinnerColumn,
-    TaskProgressColumn,
-    TextColumn,
-)
 from rich.table import Table
 from ..call_graph import build_call_graph
 from ..llm import LLMClient, LLMOutputTruncatedError
-from ..parser import parse_file, supported_extensions
-from ..parser.api_detector import APIEndpoint, detect_endpoints
-from ..parser.base import ParsedFile
-from ..parser.routes import resolve_repo_endpoints
 from ..scanner import discover_debug_signals
 from ..source_metadata import (
     classify_source_kind,
-    endpoint_publication_decision,
     infer_publication_tier,
     source_kind_counts,
     supporting_section_for_kinds,
@@ -54,78 +40,6 @@ def _normalize_tokens(*values: str) -> set[str]:
             tokens.add(normalized)
     return tokens
 
-
-ENTRY_POINT_NAMES = {
-    "main.py",
-    "app.py",
-    "server.py",
-    "manage.py",
-    "wsgi.py",
-    "asgi.py",
-    "index.ts",
-    "index.js",
-    "server.ts",
-    "server.js",
-    "app.ts",
-    "app.js",
-    "main.go",
-    "cmd",
-    "main.ts",
-    "main.js",
-    "artisan",
-    "index.php",
-}
-
-CONFIG_FILE_PATTERNS = {
-    "Dockerfile",
-    "docker-compose.yml",
-    "docker-compose.yaml",
-    ".env.example",
-    ".env.sample",
-    "Makefile",
-    "Taskfile.yml",
-    "package.json",
-    "tsconfig.json",
-    "pyproject.toml",
-    "setup.py",
-    "setup.cfg",
-    "go.mod",
-    "composer.json",
-    ".github",
-    "Procfile",
-    "vercel.json",
-    "netlify.toml",
-    "nginx.conf",
-    "supervisord.conf",
-    "requirements.txt",
-    "requirements-dev.txt",
-}
-
-FRAMEWORK_INDICATORS = {
-    "fastapi": ["FastAPI()", "from fastapi", "APIRouter()", "@app.get", "@router.get"],
-    "express": ["express()", "require('express')", "from 'express'"],
-    "fastify": ["fastify()", "require('fastify')", "from 'fastify'"],
-    "nestjs": ["@nestjs/", "@Controller", "@Injectable"],
-    "vue": ["from 'vue'", 'from "vue"', "createApp(", "defineComponent(", "<template"],
-    "django": ["django.conf", "urlpatterns", "INSTALLED_APPS"],
-    "laravel": ["Route::", "Illuminate\\", "artisan"],
-    "gin": ["gin.Default()", "gin.New()", "gin.Engine"],
-    "echo": ["echo.New()", "echo.Echo"],
-    "fiber": ["fiber.New()", "fiber.App"],
-    "falcon": ["falcon.App", "falcon.API"],
-}
-
-DOC_CONTEXT_FILENAMES = {
-    "readme.md",
-    "readme.mdx",
-    "changelog.md",
-    "history.md",
-    "design.md",
-    "architecture.md",
-    "glossary.md",
-    "notes.md",
-    "experiments.md",
-}
 
 CLASSIFY_SYSTEM = """You are a senior software architect analyzing a repository. You are given pre-computed topology clusters derived from the call graph -- groups of files that are already structurally related. Your job is to NAME each cluster (give it a human-readable domain name and nav section) and identify cross-cutting concerns, integrations, and the repo profile. Respond with valid JSON only -- no markdown, no explanation.
 """

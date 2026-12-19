@@ -26,7 +26,7 @@ CORE_SLUG = "core"
 # section — see `unit_fits_model_budget`. Padding the measured tokens by
 # this constant keeps the pre-flight gate conservative (never a false
 # "fits") without duplicating the full prompt-rendering closures from
-# engine.py, which need classify/propose output this check runs before.
+# local_steps.py, which need classify/propose output this check runs before.
 _TEMPLATE_OVERHEAD_TOKENS = 900
 
 

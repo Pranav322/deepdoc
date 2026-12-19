@@ -1,143 +1,16 @@
+from __future__ import annotations
+
 from .common import (
     Any,
-    DOC_CONTEXT_FILENAMES,
     DocPlan,
     Path,
     RepoScan,
     Table,
     console,
     defaultdict,
-    json,
     re,
 )
 from ..llm.json_utils import parse_llm_json
-
-
-def _normalize_repo_rel_path(repo_root: Path, file_path: str) -> str:
-    if not file_path:
-        return ""
-    path = Path(file_path)
-    if not path.is_absolute():
-        return path.as_posix()
-    try:
-        return path.relative_to(repo_root).as_posix()
-    except ValueError:
-        return path.as_posix()
-
-
-def _is_doc_context_candidate(rel_path: str, file_name: str) -> bool:
-    lower_rel = rel_path.lower()
-    lower_name = file_name.lower()
-    if lower_name in DOC_CONTEXT_FILENAMES:
-        return True
-    if lower_rel.startswith("docs/") and lower_name.endswith((".md", ".mdx", ".txt")):
-        return True
-    if any(
-        token in lower_name
-        for token in (
-            "readme",
-            "changelog",
-            "glossary",
-            "design",
-            "experiment",
-            "notes",
-            "history",
-        )
-    ):
-        return lower_name.endswith((".md", ".mdx", ".txt"))
-    return lower_name.endswith(".ipynb")
-
-
-def _summarize_doc_context(
-    rel_path: str, content: str
-) -> tuple[str, dict[str, Any] | None]:
-    lines = content.splitlines()
-    headings = [
-        line.strip().lstrip("# ").strip()
-        for line in lines
-        if line.strip().startswith("#")
-    ]
-    nonempty = [
-        line.strip()
-        for line in lines
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    summary_lines: list[str] = []
-    if headings:
-        summary_lines.append(f"Headings: {', '.join(headings[:8])}")
-    if nonempty:
-        summary_lines.append(f"Summary: {' '.join(nonempty[:3])[:300]}")
-    summary = " | ".join(summary_lines)[:800]
-
-    lower_rel = rel_path.lower()
-    headings_blob = " ".join(headings).lower()
-    kind = ""
-    title = Path(rel_path).stem.replace("_", " ").replace("-", " ").title()
-    if "glossary" in lower_rel:
-        kind = "glossary"
-    elif any(
-        token in lower_rel for token in ("experiment", "ablation", "results")
-    ) or any(token in headings_blob for token in ("experiment", "ablation", "results")):
-        kind = "experiment_log"
-    elif any(
-        token in lower_rel for token in ("design", "architecture", "history")
-    ) or any(
-        token in headings_blob
-        for token in ("design", "architecture history", "history")
-    ):
-        kind = "design_history"
-    elif any(
-        token in lower_rel for token in ("note", "notes", "devlog", "development")
-    ) or any(token in headings_blob for token in ("development", "notes", "devlog")):
-        kind = "development_notes"
-    if kind:
-        return summary, {
-            "kind": kind,
-            "title": title,
-            "file_path": rel_path,
-            "summary": summary,
-            "headings": headings[:12],
-        }
-    return summary, None
-
-
-def _summarize_notebook_context(
-    rel_path: str, content: str
-) -> tuple[str, dict[str, Any] | None]:
-    try:
-        notebook = json.loads(content)
-    except Exception:
-        return "", None
-    markdown_cells: list[str] = []
-    for cell in notebook.get("cells", []):
-        if cell.get("cell_type") != "markdown":
-            continue
-        source = cell.get("source", [])
-        if isinstance(source, list):
-            markdown_cells.append("".join(source))
-        elif isinstance(source, str):
-            markdown_cells.append(source)
-    if not markdown_cells:
-        return "", None
-    combined = "\n".join(markdown_cells[:8])
-    summary, context = _summarize_doc_context(rel_path, combined)
-    if context is None:
-        lower_rel = rel_path.lower()
-        if any(
-            token in lower_rel
-            for token in ("experiment", "ablation", "analysis", "notebook")
-        ):
-            context = {
-                "kind": "experiment_log",
-                "title": Path(rel_path)
-                .stem.replace("_", " ")
-                .replace("-", " ")
-                .title(),
-                "file_path": rel_path,
-                "summary": summary,
-                "headings": [],
-            }
-    return summary, context
 
 
 def _parse_json_response(response: str) -> dict:

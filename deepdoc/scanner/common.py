@@ -4,14 +4,30 @@ from dataclasses import dataclass, field
 import json  # noqa: F401 - legacy scanner star re-export
 from pathlib import Path  # noqa: F401 - legacy scanner star re-export
 import re
+import time
 from typing import Any  # noqa: F401 - legacy scanner star re-export
 
 from rich.console import Console
+from ..telemetry import RunTelemetry
 from ..llm import LLMClient  # noqa: F401 - legacy scanner star re-export
 from ..parser.base import ParsedFile, Symbol  # noqa: F401 - legacy scanner star re-export
 from ..source_metadata import classify_integration_party  # noqa: F401 - legacy scanner star re-export
 
 console = Console()
+
+
+def _record_scan_timing(
+    timings: dict[str, float],
+    telemetry: RunTelemetry | None,
+    name: str,
+    started_at: float,
+) -> float:
+    elapsed = time.perf_counter() - started_at
+    timings[name] = timings.get(name, 0.0) + elapsed
+    if telemetry is not None:
+        telemetry.record_duration(f"scan.{name}", elapsed)
+    return elapsed
+
 
 IMPORT_FROM_RE = re.compile(r"from\s+([\w.]+)\s+import")
 

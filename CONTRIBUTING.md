@@ -77,9 +77,10 @@ deepdoc/
   config.py                  # .deepdoc.yaml loading and defaults
 
   planner/
-    engine.py                # Scan entry-point + planning orchestration
+    engine.py                # Public scan facade, planning units, retries and global shaping
+    local_steps.py           # Fit prompts and run classify, propose and assign per unit
     topology.py              # Call-graph-based domain clustering (no LLM)
-    heuristics.py            # LLM planning steps (tests mock this)
+    heuristics.py            # LLM response handling and deterministic assignment
     bucket_refinement.py     # Bucket decomposition / consolidation (canonical)
     nav_shaping.py           # Nav tree shaping (canonical)
     flow_candidates.py       # Execution path tracing
@@ -91,7 +92,13 @@ deepdoc/
     post_processors.py       # MDX repair pipeline (fence fixes, directive normalisation …)
     validation.py            # PageValidator — grounding, hallucination, route checks
 
-  scanner/                   # Runtime, integration, artifact, database extraction
+  scanner/
+    repository.py            # Scan orchestration, route publication and metrics
+    inventory.py             # Service discovery, file selection and skip rules
+    documentation.py         # Documentation roles and summaries
+    sources.py               # File workers and ordered result collection
+    indexing.py              # Optional repository model and persistent index
+    runtime.py, integrations.py, artifacts.py, database.py  # Phase 2 extraction
   parser/routes/             # Per-framework route detection
   chatbot/                   # Chatbot service, indexer, retrieval, FastAPI app
   site/builder/              # Fumadocs Next.js scaffold generators

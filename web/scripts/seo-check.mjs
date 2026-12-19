@@ -83,14 +83,6 @@ function audit(page, html) {
   return { canon, noindex, html };
 }
 
-// The hosted app is served at unprefixed paths on cloud.deepdoc.tech and only reaches the worker
-// through a catch-all include. If _routes.json stops containing "/*" (a prerendered 404 does it)
-// those routes 404 in production while every page here still builds and passes.
-if (!REMOTE && existsSync(join(DIST, "_routes.json"))) {
-  const routes = JSON.parse(readFileSync(join(DIST, "_routes.json"), "utf8"));
-  if (!routes.include?.includes("/*")) bad("_routes.json", `include is ${JSON.stringify(routes.include)}, not "/*": cloud.deepdoc.tech/generate, /api/* and /{owner}/{repo}/ would 404`);
-}
-
 const pages = new Map();
 if (REMOTE) {
   for (const path of ["/", "/docs", "/changelog"]) {
@@ -102,7 +94,7 @@ if (REMOTE) {
     console.error("dist/ not found. Run `npm run build` first.");
     process.exit(2);
   }
-  for (const f of walk(DIST).filter((p) => p.endsWith(".html") && !p.includes("_worker.js") && !p.includes(`${DIST}/cloud`))) {
+  for (const f of walk(DIST).filter((p) => p.endsWith(".html") && !p.includes("_worker.js"))) {
     const rel = "/" + relative(DIST, f).replace(/index\.html$/, "").replace(/\.html$/, "").replace(/\/$/, "");
     pages.set(rel === "/" ? "/" : rel, audit(rel, readFileSync(f, "utf8")));
   }
@@ -118,7 +110,6 @@ if (REMOTE) {
       if (!locs.has(SITE + path) && !locs.has(SITE + path + "/")) bad(path, "indexable page missing from sitemap");
     }
     if (!/<lastmod>/.test(sitemap)) soft("sitemap", "no <lastmod> entries");
-    if ([...locs].some((l) => new URL(l).pathname.startsWith("/cloud"))) bad("sitemap", "contains /cloud URLs");
   }
 
   // Internal link integrity across prerendered pages.
@@ -127,8 +118,7 @@ if (REMOTE) {
     for (const m of p.html.matchAll(/<a\s[^>]*href="(\/[^"#?]*)/g)) {
       const href = (m[1].replace(/\/$/, "") || "/");
       if (/\.[a-z0-9]+$/i.test(href)) { if (!existsSync(join(DIST, href))) bad(path, `link to missing file ${href}`); continue; }
-      // "/" is the SSR homepage and /cloud is the hosted app: neither is a prerendered page here.
-      if (href !== "/" && href !== "/cloud" && !known.has(href)) bad(path, `broken internal link ${href}`);
+      if (!known.has(href)) bad(path, `broken internal link ${href}`);
     }
   }
 }

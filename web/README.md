@@ -1,30 +1,29 @@
 # DeepDoc web
 
-One Astro 5 project, three surfaces:
+deepdoc.tech and its product docs: one static Astro 5 site.
 
 | Surface | Where | Code |
 |---|---|---|
-| Marketing | `deepdoc.tech` | `src/pages/index.astro`, `src/pages/changelog.astro` |
-| Product docs | `deepdoc.tech/docs` | `src/content/docs/**/*.mdx`, `src/pages/docs/` |
-| Hosted app | `cloud.deepdoc.tech` | `src/pages/cloud/`, `src/lib/hosted/` |
+| Marketing | `deepdoc.tech` | `src/pages/index.astro`, `src/components/home/`, `src/pages/changelog.astro`, `src/pages/examples.astro` |
+| Product docs | `deepdoc.tech/docs` | `src/content/docs/**/*.mdx`, `src/pages/docs/`, `src/lib/nav.ts` |
+| Demo video | `public/demo.mp4` | `video/` (Remotion) |
 
-`src/middleware.ts` rewrites `cloud.deepdoc.tech` requests into `src/pages/cloud/`, so the hosted app keeps clean URLs (`/generate`, `/projects`, `/owner/repo/`).
+The hosted app at cloud.deepdoc.tech is a separate private project. This site
+only links to it.
 
 ## Develop
 
 ```bash
 npm install
 npm run dev          # http://localhost:4321
-npm run build        # production build into dist/
+npm run build        # static site in dist/
 ```
-
-The hosted app branches on hostname, so browse it at `http://cloud.localhost:4321` (Chrome resolves `*.localhost` to loopback). For real D1 and R2 bindings run `npm run build && npx wrangler pages dev dist`.
 
 ## Checks
 
 ```bash
-npm run test:tokens    # one palette across all three surfaces
-npm run test:hosted    # parses the hosted app's client JS against a running server
+npm run test:tokens  # palette rules (tokens.css)
+npm run test:seo     # after a build: titles, descriptions, canonicals, sitemap, links
 ```
 
 ## Editing the docs
@@ -33,11 +32,10 @@ Add or edit an `.mdx` file under `src/content/docs/`, then list it in `docsSecti
 
 ## Deploy
 
-Cloudflare Pages, direct upload. From this directory:
+Cloudflare Pages project `deepdoc-site`, direct upload. From this directory:
 
 ```bash
-npm run build
-npx wrangler pages deploy dist --project-name=deepdoc
+npm run deploy
 ```
 
-Design rules and hosted-app constraints for agents and contributors are in [`AGENTS.md`](AGENTS.md).
+Rules for agents and contributors are in [`AGENTS.md`](AGENTS.md).

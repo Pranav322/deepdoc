@@ -148,12 +148,11 @@ disable the local index and fact cache.
 | Path | What it is |
 |---|---|
 | [`deepdoc/`](./deepdoc/) | The Python package: CLI, scanner, planner, generator, chatbot and site builder |
-| [`web/`](./web/) | deepdoc.tech, its product docs and the hosted app, one Astro project |
+| [`web/`](./web/) | deepdoc.tech and its product docs, a static Astro site |
 | [`vscode-extension/`](./vscode-extension/) | Explain selected code in Fast or Deep mode and insert comments inline |
-| [`hosted-runner/`](./hosted-runner/) | The container that generates docs for DeepDoc Cloud |
 | [`tests/`](./tests/) | The pytest suite: `python3 -m pytest -q` |
 
-DeepDoc Cloud keeps the previous site live during a rebuild and switches to the new build after all files upload successfully.
+The hosted service at [cloud.deepdoc.tech](https://cloud.deepdoc.tech) runs from a separate private repository. It keeps the previous site live during a rebuild and switches to the new build after all files upload successfully.
 
 ## Contributing
 

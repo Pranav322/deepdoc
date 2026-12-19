@@ -2,7 +2,7 @@ WEBVTT
 
 NOTE
 The demo shows a real `deepdoc generate` run and the site it produced. Its only audio is
-the background music track from deepdoc/video (public/audio/bg-music.mp3) —
+the background music track from web/video (public/audio/bg-music.mp3) —
 there is no speech, so this track identifies non-speech audio rather than
 transcribing dialogue. Regenerate the duration if the video is re-rendered.
 

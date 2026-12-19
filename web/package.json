@@ -3,22 +3,18 @@
   "version": "0.1.0",
   "type": "module",
   "private": true,
-  "description": "deepdoc.tech, its docs, and the hosted app at cloud.deepdoc.tech.",
+  "description": "deepdoc.tech and its product docs (static).",
   "scripts": {
     "dev": "astro dev",
-    "start": "astro dev",
     "build": "astro build",
-    "preview": "astro preview",
     "astro": "astro",
     "images": "node scripts/build-images.mjs",
-    "test:hosted": "node scripts/test-hosted-client.mjs",
-    "test:tokens": "node scripts/test-hosted-tokens.mjs",
+    "test:tokens": "node scripts/test-tokens.mjs",
     "test:seo": "node scripts/seo-check.mjs",
-    "test:hosted-server": "node scripts/test-hosted-server.mjs"
+    "deploy": "astro build && wrangler pages deploy dist --project-name=deepdoc-site"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.4",
-    "@astrojs/cloudflare": "12.6.13",
     "@astrojs/mdx": "^4.3.14",
     "@astrojs/sitemap": "^3.7.3",
     "astro": "^5.0.0",
@@ -26,7 +22,7 @@
     "typescript": "^5.6.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260724.1",
-    "sharp": "^0.34.0"
+    "sharp": "^0.34.0",
+    "wrangler": "^4.176.0"
   }
 }

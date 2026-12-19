@@ -1,9 +1,4 @@
 ---
-// Not prerendered, on purpose. "/" is also the hosted app's shell on
-// cloud.deepdoc.tech (src/pages/cloud/index.ts, reached through the hostname
-// rewrite in src/middleware.ts). Cloudflare Pages serves a prerendered path as
-// a static asset before any Function runs, so a static "/" would show this
-// page on both domains. Docs and changelog have no such collision.
 import Layout from "../layouts/Layout.astro";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";

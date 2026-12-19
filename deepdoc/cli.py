@@ -23,11 +23,22 @@ from rich.panel import Panel
 from rich.table import Table
 
 from . import __version__
+from .cli_workflows import (
+    cleanup_targets as _cleanup_targets,
+    confirm_clean as _confirm_clean,
+    deployment_quality_blockers as _deployment_quality_blockers,
+    deployment_quality_issues as _deployment_quality_issues,
+    deployment_quality_soft_issues as _deployment_quality_soft_issues,
+    inspect_output_state as _inspect_output_state,
+    prepare_generate_config as _prepare_generate_config,
+    quality_stats_blockers as _quality_stats_blockers,
+    resolve_update_baseline as _resolve_update_baseline,
+    wipe_deepdoc_output as _wipe_deepdoc_output,
+)
 from .config import CONFIG_FILE, DEFAULT_CONFIG, find_config, load_config, save_config
 from .llm import resolve_completion_capabilities
 from .output_safety import (
     assert_safe_for_generation,
-    clean_owned_outputs,
     inspect_output_root,
     resolve_output_paths,
 )
@@ -487,19 +498,20 @@ def generate(
       4. API Ref     Stage OpenAPI assets for the API reference page
       5. Build      Write the Next.js + Fumadocs site scaffold
     """
-    cfg = deepcopy(_load_or_exit())
+    cfg = _prepare_generate_config(
+        deepcopy(_load_or_exit()),
+        docs_path=docs_path,
+        site_path=site_path,
+        deploy=deploy,
+        include=include,
+        exclude=exclude,
+        include_api=include_api,
+        batch_size=batch_size,
+        max_parallel_workers=max_parallel_workers,
+        rate_limit_pause=rate_limit_pause,
+        strict_quality=strict_quality,
+    )
     repo_root = _find_repo_root()
-    if docs_path is not None:
-        cfg["output_dir"] = docs_path
-    if site_path is not None:
-        cfg["site_dir"] = site_path
-    if docs_path is not None or site_path is not None:
-        cfg["_deepdoc_explicit_output_paths"] = True
-    if deploy and (docs_path is not None or site_path is not None):
-        raise click.ClickException(
-            "--deploy cannot be combined with one-run --docs/--site overrides. "
-            "Persist the paths with `deepdoc config set` before deploying."
-        )
     effective_force = force or clean
 
     if clean:
@@ -517,20 +529,6 @@ def generate(
             "`deepdoc generate --force` for a full refresh, "
             "or `deepdoc generate --clean --yes` to rebuild from scratch."
         )
-
-    if include:
-        cfg["include"] = list(include)
-    if exclude:
-        cfg["exclude"] = cfg.get("exclude", []) + list(exclude)
-    if include_api is not None:
-        cfg["include_endpoint_pages"] = include_api
-    cfg["batch_size"] = batch_size
-    if max_parallel_workers is not None:
-        cfg["max_parallel_workers"] = max_parallel_workers
-    if rate_limit_pause is not None:
-        cfg["rate_limit_pause"] = rate_limit_pause
-    if strict_quality:
-        cfg.setdefault("quality", {})["strict"] = True
 
     console.print(
         Panel.fit(
@@ -653,34 +651,12 @@ def update(since, deploy, replan, strict_quality):
         cfg.setdefault("quality", {})["strict"] = True
 
     # Resolve --since: explicit override > saved baseline
-    if since is not None:
-        console.print(f"[dim]Using explicit --since: {since}[/dim]")
-    else:
-        from .persistence_v2 import load_sync_state
+    from .persistence_v2 import load_sync_state
 
-        sync_state = load_sync_state(repo_root)
-        if sync_state and sync_state.get("last_synced_commit"):
-            since = sync_state["last_synced_commit"]
-            synced_at = sync_state.get("synced_at", "unknown")[:19]
-            console.print(
-                f"[dim]Diffing from last sync: {since[:10]}... "
-                f"(synced at {synced_at})[/dim]"
-            )
-        elif sync_state and sync_state.get("last_attempted_commit"):
-            # A first generate that ended partial (an invalid page, a failed
-            # chatbot sync) records no synced baseline, and `generate` refuses to
-            # run over existing docs, so name the command that actually recovers.
-            raise click.ClickException(
-                "The last `deepdoc generate` finished with status "
-                f"'{sync_state.get('status', 'partial')}', so there is no synced "
-                "baseline to update from yet.\n"
-                "Run `deepdoc generate --force` to regenerate everything, then use "
-                "`deepdoc update` for later changes."
-            )
-        else:
-            raise click.ClickException(
-                "No sync baseline found. Run `deepdoc generate` first, or pass `--since <git-ref>`."
-            )
+    since, notice = _resolve_update_baseline(
+        repo_root, since, load_sync_state_fn=load_sync_state
+    )
+    console.print(notice)
 
     mode = cfg.get("generation_mode", "feature_buckets")
     if mode == "feature_buckets":
@@ -1680,80 +1656,6 @@ def _find_repo_root() -> Path:
     return cfg_path.parent if cfg_path else Path.cwd()
 
 
-def _inspect_output_state(repo_root: Path, output_dir: Path) -> dict[str, bool]:
-    inspection = inspect_output_root(repo_root, output_dir, kind="output")
-    return {
-        "has_files": output_dir.exists() and any(output_dir.iterdir()),
-        "deepdoc_managed": inspection.state == "deepdoc_only",
-    }
-
-
-def _cleanup_targets(repo_root: Path, include_config: bool = False) -> list[Path]:
-    targets: list[Path] = []
-    for path in (
-        repo_root / ".deepdoc",
-        repo_root / ".deepdoc_plan.json",
-        repo_root / ".deepdoc_file_map.json",
-    ):
-        if path.exists():
-            targets.append(path)
-
-    if include_config:
-        cfg_path = repo_root / CONFIG_FILE
-        if cfg_path.exists():
-            targets.append(cfg_path)
-
-    return targets
-
-
-def _confirm_clean(
-    repo_root: Path,
-    cfg: dict[str, Any],
-    yes: bool,
-    include_config: bool = False,
-) -> None:
-    if yes:
-        return
-
-    paths = resolve_output_paths(repo_root, cfg)
-    output_inspection = inspect_output_root(repo_root, paths.output_dir, kind="output")
-    site_inspection = inspect_output_root(repo_root, paths.site_dir, kind="site")
-    owned = output_inspection.owned_files | site_inspection.owned_files
-    preserved = (
-        output_inspection.unmanaged_files
-        | output_inspection.tracked_files
-        | site_inspection.unmanaged_files
-        | site_inspection.tracked_files
-    )
-    targets = [
-        str(path) for path in _cleanup_targets(repo_root, include_config=include_config)
-    ]
-    target_text = ", ".join(targets) if targets else "DeepDoc state"
-    summary = (
-        f"This will remove {len(owned)} DeepDoc-owned output file(s) and "
-        f"state in {target_text}. "
-        f"It will preserve {len(preserved)} unowned/tracked file(s)."
-    )
-    if not click.confirm(
-        summary + " Continue?",
-        default=False,
-    ):
-        raise click.Abort()
-
-
-def _wipe_deepdoc_output(
-    repo_root: Path,
-    cfg: dict[str, Any],
-    include_config: bool = False,
-) -> None:
-    clean_owned_outputs(repo_root, cfg)
-    for path in _cleanup_targets(repo_root, include_config=include_config):
-        if path.is_dir():
-            shutil.rmtree(path)
-            continue
-        path.unlink()
-
-
 def _add_gitignore_entries(repo_root: Path, entries: list[str]) -> None:
     gitignore = repo_root / ".gitignore"
     if gitignore.exists():
@@ -1766,73 +1668,6 @@ def _add_gitignore_entries(repo_root: Path, entries: list[str]) -> None:
             f.write("\n# DeepDoc\n")
             for e in new_entries:
                 f.write(f"{e}\n")
-
-
-def _deployment_quality_issues(
-    repo_root: Path, output_dir: Path
-) -> tuple[list[str], list[str]]:
-    """Return (hard, soft) deploy issues. Soft = invalid/stub pages."""
-    hard: list[str] = []
-    soft: list[str] = []
-
-    quality_path = repo_root / ".deepdoc" / "generation_quality.json"
-    if quality_path.exists():
-        try:
-            payload = json.loads(quality_path.read_text(encoding="utf-8"))
-        except Exception:
-            payload = {}
-        pages_failed = int(payload.get("pages_failed", 0) or 0)
-        pages_invalid = int(payload.get("pages_invalid", 0) or 0)
-        if pages_failed:
-            hard.append(f"generation has {pages_failed} failed page(s)")
-        if pages_invalid:
-            soft.append(f"generation has {pages_invalid} invalid page(s)")
-
-    if output_dir.exists():
-        invalid_pages: list[str] = []
-        stub_pages: list[str] = []
-        for doc_path in sorted(output_dir.rglob("*.md")):
-            try:
-                content = doc_path.read_text(encoding="utf-8")
-            except Exception:
-                continue
-            if 'deepdoc_status: "invalid"' in content:
-                invalid_pages.append(doc_path.stem)
-            if "stub: true" in content:
-                stub_pages.append(doc_path.stem)
-        if invalid_pages:
-            soft.append("invalid docs present: " + ", ".join(invalid_pages[:8]))
-        if stub_pages:
-            soft.append("stub docs present: " + ", ".join(stub_pages[:8]))
-
-    return hard, soft
-
-
-def _deployment_quality_blockers(
-    repo_root: Path, output_dir: Path, *, allow_invalid: bool = False
-) -> list[str]:
-    hard, soft = _deployment_quality_issues(repo_root, output_dir)
-    return hard if allow_invalid else hard + soft
-
-
-def _deployment_quality_soft_issues(repo_root: Path, output_dir: Path) -> list[str]:
-    return _deployment_quality_issues(repo_root, output_dir)[1]
-
-
-def _quality_stats_blockers(stats: dict[str, Any]) -> list[str]:
-    blockers: list[str] = []
-    pages_failed = int(stats.get("pages_failed", 0) or 0)
-    pages_invalid = int(stats.get("pages_invalid", 0) or 0)
-    pages_degraded = int(stats.get("pages_degraded", 0) or 0)
-    if pages_failed:
-        blockers.append(f"{pages_failed} page(s) failed")
-    if pages_invalid:
-        blockers.append(f"{pages_invalid} page(s) invalid")
-    if pages_degraded:
-        blockers.append(f"{pages_degraded} page(s) degraded")
-    if stats.get("chatbot_failed") or stats.get("chatbot_error"):
-        blockers.append("chatbot index refresh failed")
-    return blockers
 
 
 def _start_chatbot_backend(

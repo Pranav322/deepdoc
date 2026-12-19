@@ -73,8 +73,11 @@ DeepDoc is a five-phase pipeline. A high-level map of what lives where:
 ```
 deepdoc/
   cli.py                     # Click entry-points (generate, update, serve, deploy …)
+  cli_workflows.py           # Generate/update/clean/quality helpers used by cli.py
   pipeline_v2.py             # Orchestrates the five phases end-to-end
   config.py                  # .deepdoc.yaml loading and defaults
+  persistence_v2.py          # Thin state facade over persistence/
+  persistence/               # Atomic I/O, sync state, plan store, scan cache, ledger
 
   planner/
     engine.py                # Public scan facade, planning units, retries and global shaping

@@ -210,7 +210,7 @@ Chatbot is opt-in. When `chatbot.enabled` is false, no `/ask` route, chatbot com
 ### Generated-page quality
 - Generation retry has up to Step 6.5: Step 6 patches with quality feedback; Step 6.5 does a full clean regeneration with a structured failure report (`_build_failure_prefix`) prepended to the prompt.
 - Validation checks: sections, files, routes, runtime/config/integration grounding, hallucinated paths/symbols, flow grounding, low file coverage.
-- See `docs/known_issues.md` for a working list of bugs found but not fixed, each with verified cause and concrete next step.
+- Known bugs not yet fixed are tracked as GitHub issues (see "Work tracking" / `CONTRIBUTING.md`), not in a docs file.
 - Bucket size is primarily controlled by three knobs in `planner/topology.py`: `_MAX_CLUSTER_DEPTH`, `_MERGE_JACCARD`, `_FOUNDATIONAL_FRACTION`. Loosening these creates mega-clusters (90+ owned files, heavy evidence compression, cascading validator warnings). See `docs/planner_tuning.md` for current values, rationale, and the verification checklist before changing them.
 - Most validator checks are **warning-only**. Hard-fails remain only for: truncated output (`word_count < 100`), leaked placeholders (`placeholder_sections`), and hallucinated file paths (`_check_hallucinated_paths`). All other checks — missing sections, low file coverage, out-of-evidence refs, hallucinated symbols, unmatched routes, flow grounding, contract concepts, runtime entities, config keys, integration grounding — log warnings only and do not trigger Step 6 / Step 6.5 retries. See `docs/validator_demotions.md` for the per-check rationale and the future fix that would let each one return to hard-fail.
 - Provenance frontmatter (`deepdoc_generated_*`, `deepdoc_status`, `deepdoc_evidence_files`) on all generated pages; commit badge in the scaffold.
@@ -584,9 +584,9 @@ generated docs site at a vanity `/owner/repo/` URL. The app, D1 and R2 run on
 Cloudflare; generation compute (ECS Fargate) runs on AWS. The LLM is `gpt-oss-120b` on a
 small Azure AI Foundry account (Bedrock quota on the AWS account is 0). Compute
 moved off Azure in October 2026 when that subscription was disabled.
-**See `docs/PRODUCTION_INFRA.md` for the full resource inventory,
-maintenance commands, and teardown steps** — this section covers the code/dev
-side only.
+The production resource inventory, maintenance commands and teardown steps
+are kept privately by the maintainer (not in this repo) — this section covers
+the code/dev side only.
 
 - **`web/hosted/` is retired (2026-07-25) — merged into `web/`.** The hosted
   app is no longer a separate Cloudflare Worker; it's now part of the same
@@ -594,8 +594,7 @@ side only.
   **Pages** project (`deepdoc`), with `cloud.deepdoc.tech` and `deepdoc.tech`
   as two custom domains on that one project. This was a deliberate
   unification (near-zero hosted-product traffic at the time made it the
-  cheapest possible moment) — see `docs/PRODUCTION_INFRA.md` for the
-  before/after and the exact cutover steps taken. The page/route inventory is
+  cheapest possible moment). The page/route inventory is
   the "Route structure" list below plus `src/pages/cloud/`.
   - `web/astro.config.mjs` — `output: 'server'` + `@astrojs/cloudflare` adapter
     (**pinned to `12.6.13`** — the `13.x`/`14.x` lines require Astro 6/7, this
@@ -691,8 +690,8 @@ side only.
     cleanup, not done in this pass).
   - **All state lives in Cloudflare D1** (`deepdoc-hosted-db`, schema:
     `sessions`, `oauth_states`, `projects`, `rate_limit_starts`,
-    `owner_repo_jobs`) — unchanged by the migration. **Accounts & visibility**
-    (`docs/PRODUCTION_INFRA.md` has the full detail): each site has a
+    `owner_repo_jobs`) — unchanged by the migration. **Accounts & visibility**:
+    each site has a
     `visibility` (`private` default for new generations) on both `projects`
     and `owner_repo_jobs`; `owner_repo_jobs.owner_login` is the single owner
     (first generation wins, `handleGenerate` 409s a second user). Private-site
@@ -787,7 +786,7 @@ side only.
 - **Access control now enforced** (was previously absent) — sites default to
   private (owner-only, session-checked server-side including asset paths); a
   user opts into public via the dashboard toggle. See the accounts/visibility
-  note above and `docs/PRODUCTION_INFRA.md`.
+  note above.
 - **Job lifecycle (`web/src/lib/hosted/jobs.ts`).** `enqueueJob` writes an initial
   `status.json` carrying the task ARN. `recoverDeadJob` asks ECS about a build whose
   status is older than 90s (throttled) and records `failed` only when ECS reports
@@ -806,8 +805,8 @@ side only.
   image's pre-installed `/opt/deepdoc-node/node_modules` into the site when
   `package.json` is byte-identical, stamping `.deepdoc-pkg-sha` so `deepdoc deploy`
   skips `npm install`.
-- Known limitations accepted for this pass (full list in
-  `docs/PRODUCTION_INFRA.md`): no Key Vault/Secrets Manager (secrets are SSM
+- Known limitations accepted for this pass (full list in the
+  maintainer's private infra notes): no Key Vault/Secrets Manager (secrets are SSM
   SecureStrings and Pages secrets), no per-user concurrency gate, and no
   automated cleanup of expired sessions or of `jobs/` objects for builds nobody
   deleted.

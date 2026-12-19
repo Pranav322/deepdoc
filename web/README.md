@@ -40,4 +40,4 @@ npm run build
 npx wrangler pages deploy dist --project-name=deepdoc
 ```
 
-Design rules, hosted-app constraints and infrastructure notes live in the repository's [`AGENTS.md`](../AGENTS.md) and [`docs/PRODUCTION_INFRA.md`](../docs/PRODUCTION_INFRA.md).
+Design rules, hosted-app constraints and infrastructure notes live in the repository's [`AGENTS.md`](../AGENTS.md).

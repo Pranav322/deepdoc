@@ -23,7 +23,7 @@ The automated release workflow reads the section that matches the version in
 
 ### JavaScript, TypeScript and Vue
 
-- Database models and queries are found for Drizzle, Knex, TypeORM, Sequelize and Mongoose, including `.mts` and `.cts` files, only when the library is actually imported. Knex schema and query calls are kept separate from declared models.
+- Database models and queries are found for Drizzle, Knex, TypeORM, Sequelize and Mongoose, including `.mts` and `.cts` files, when the library is imported. Two conventions count without an import: the `sequelize` parameter of a Sequelize CLI model factory (`module.exports = (sequelize, DataTypes) => …`) and the `knex` parameter of `up`/`down` in a migration file. Knex schema and query calls are kept separate from declared models.
 - Vue files contribute only their executable script blocks. Template, style, external and non-executable blocks are ignored, and reported locations stay correct.
 
 ### Quality

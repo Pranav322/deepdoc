@@ -5,11 +5,34 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
-## Unreleased
+## [0.7.3] - 2026-12-19
 
-### Changed
+### License
+
+- From this release DeepDoc is licensed under the PolyForm Internal Use License 1.0.0. You can use it on your own and your company's repositories; you may not redistribute or resell it. Docs you generate are yours. Releases up to 0.7.2 remain MIT. The VS Code extension keeps its own MIT license.
+
+### Deploy
 
 - `deepdoc deploy` no longer blocks on pages marked invalid or stub by default. They are published with a warning, so a false positive from the claim validator cannot stop a new user from getting a site. Set `quality.strict: true` in `.deepdoc.yaml` to restore the blocking behaviour; `--allow-invalid` still overrides it for a single run. Pages that failed outright always block.
+
+### Python scanning
+
+- Python source facts come from the standard library AST of each whole file. Django models and `requests`/`httpx` integrations are recognised only from proven imports and bindings, so look-alike names no longer count. Scans report each file's parser outcome and why a path was skipped.
+- Repeat scans reuse cached per-file Python facts from the local index when the file, extractor and interpreter are unchanged. On a 272-file project a warm scan took 2.4 s instead of 6.5 s. `scan.persistent_index: false` turns the cache off.
+- FastAPI routes: `include_router` chains, router prefixes, aliased and re-exported routers, and qualified imports are resolved from the syntax tree instead of a regular expression. Local variables no longer leak into module scope, and reassigned names stop counting as apps.
+
+### JavaScript, TypeScript and Vue
+
+- Database models and queries are found for Drizzle, Knex, TypeORM, Sequelize and Mongoose, including `.mts` and `.cts` files, when the library is imported. Two conventions count without an import: the `sequelize` parameter of a Sequelize CLI model factory (`module.exports = (sequelize, DataTypes) => …`) and the `knex` parameter of `up`/`down` in a migration file. Knex schema and query calls are kept separate from declared models.
+- Vue files contribute only their executable script blocks. Template, style, external and non-executable blocks are ignored, and reported locations stay correct.
+
+### Quality
+
+- Call claims such as "the CLI calls `run_generate`" are checked against `run_generate`, not against a symbol named `calls`. Correct pages were being rejected, and unrelated `calls` symbols could make wrong claims look grounded.
+
+### Packaging
+
+- Removed unused vendored site assets (`highlight.min.js`, `hljs-theme.css`, `markdown-it.min.js`) and dead internal code. No public CLI or config change.
 
 ## [0.7.2] - 2026-12-13
 

@@ -227,26 +227,71 @@ def _is_executable_vue_script(attrs: dict[str, str]) -> bool:
     return (attrs.get("lang", "").lower() or "js") in _VUE_RUNTIME_LANGUAGES
 
 
+# A regex body can contain escaped slashes or slashes inside character classes.
+_REGEX_LITERAL = re.compile(
+    r"/(?:\[^\r\n]|\[(?:\[^\r\n]|[^\]\\\r\n])*\]|[^/\[\\\r\n])+/[a-z]*"
+)
+_IDENTIFIER = re.compile(r"[\w$]+")
+_OPERAND_KEYWORDS = frozenset(
+    {
+        "await",
+        "case",
+        "delete",
+        "in",
+        "instanceof",
+        "new",
+        "return",
+        "throw",
+        "typeof",
+        "void",
+        "yield",
+    }
+)
+
+
 def _interpolation_end(
     content: str, start: int, parser: js.Parser | None
 ) -> int | None:
     if parser is None:
         return _unparsed_interpolation_end(content, start)
-    # A candidate delimiter is real only when it closes a complete expression.
-    # Parsing a parenthesized expression handles regexes, strings and comments
-    # without duplicating JavaScript token rules.
-    candidate = content.find("}}", start)
-    while candidate >= 0:
-        expression = content[start:candidate]
-        if not parser.parse(f"({expression})".encode("utf-8")).root_node.has_error:
+
+    first = content.find("}}", start)
+    if first < 0:
+        return None
+
+    # Charge each overlapping parse against a linear character budget. Most
+    # expressions close at the first delimiter. A lexical pass handles longer
+    # strings, regexes, and comments before trying more ambiguous candidates.
+    remaining = 4 * (len(content) - start)
+
+    def valid(end: int) -> bool:
+        nonlocal remaining
+        remaining -= end - start + 2
+        if remaining < 0:
+            return False
+        expression = content[start:end]
+        return not parser.parse(f"({expression})".encode("utf-8")).root_node.has_error
+
+    if valid(first):
+        return first + 2
+    lexical_end = _unparsed_interpolation_end(content, start)
+    lexical = lexical_end - 2 if lexical_end is not None else -1
+    if lexical > first and valid(lexical):
+        return lexical_end
+
+    candidate = content.find("}}", first + 1)
+    while candidate >= 0 and remaining > 0:
+        if candidate != lexical and valid(candidate):
             return candidate + 2
         candidate = content.find("}}", candidate + 1)
     return None
 
 
 def _unparsed_interpolation_end(text: str, pos: int) -> int | None:
+    """Find a delimiter without native parsing, keeping lexical literals opaque."""
     quote = ""
     braces = 0
+    expects_operand = True
     while pos < len(text):
         char = text[pos]
         if quote:
@@ -255,15 +300,47 @@ def _unparsed_interpolation_end(text: str, pos: int) -> int | None:
                 continue
             if char == quote:
                 quote = ""
+                expects_operand = False
+        elif text.startswith("//", pos):
+            end = _LINE_BREAK.search(text, pos + 2)
+            if end is None:
+                return None
+            pos = end.end()
+            continue
+        elif text.startswith("/*", pos):
+            end = text.find("*/", pos + 2)
+            if end < 0:
+                return None
+            pos = end + 2
+            continue
+        elif char == "/" and expects_operand:
+            literal = _REGEX_LITERAL.match(text, pos)
+            if literal is None:
+                return None
+            pos = literal.end()
+            expects_operand = False
+            continue
         elif char in {"'", '"', "`"}:
             quote = char
         elif char == "{":
             braces += 1
+            expects_operand = True
         elif char == "}":
             if braces:
                 braces -= 1
             elif text.startswith("}}", pos):
                 return pos + 2
+            expects_operand = False
+        elif token := _IDENTIFIER.match(text, pos):
+            expects_operand = token[0] in _OPERAND_KEYWORDS
+            pos = token.end()
+            continue
+        elif char in "+-" and text.startswith(char * 2, pos):
+            # Prefix and postfix increments preserve operand expectation.
+            pos += 2
+            continue
+        elif not char.isspace():
+            expects_operand = char not in ".)]"
         pos += 1
     return None
 
@@ -295,7 +372,7 @@ def _top_level_vue_regions(content: str) -> tuple[list[_VueRegion], bool]:
         if tag_start < 0:
             break
         literal_text = bool(stack and stack[-1][1])
-        if stack and not literal_text:
+        if stack and stack[0][0] == "template" and not literal_text:
             literal = content.find("{{", position, tag_start)
             if literal >= 0:
                 if parser is None and js._TS_AVAILABLE and js.Parser is not None:

@@ -131,3 +131,48 @@ def test_vue_companion_script_survives_optional_html_end_tags(template):
     parsed = parse_file(Path("View.vue"), content)
     assert parsed is not None and parsed.parse_status.value == "full"
     assert {symbol.name: symbol.start_line for symbol in parsed.symbols}["visible"] == 2
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["/'/.test(value)", "/[}]{2}/.test(value) /* ' }} */", "value / 2 // ' }}\n"],
+)
+def test_vue_fallback_handles_regex_and_comment_tokens(monkeypatch, expression):
+    from deepdoc.parser import js_ts_parser
+
+    monkeypatch.setattr(js_ts_parser, "_TS_AVAILABLE", False)
+    source = (
+        "<template>{{ " + expression + " }}</template>\n"
+        "<script>export function visible() {}</script>"
+    )
+    assert "export function visible" in executable_script_view(source)
+
+
+def test_invalid_vue_interpolation_bounds_total_bytes_sent_to_parser():
+    from types import SimpleNamespace
+
+    from deepdoc.parser.vue_parser import _interpolation_end
+
+    class RejectingParser:
+        total_bytes = 0
+
+        def parse(self, source):
+            self.total_bytes += len(source)
+            return SimpleNamespace(root_node=SimpleNamespace(has_error=True))
+
+    source = "invalid syntax " + "}} next " * 1200
+    parser = RejectingParser()
+    assert _interpolation_end(source, 0, parser) is None
+    assert parser.total_bytes <= 4 * len(source)
+
+
+def test_vue_custom_block_keeps_literal_mustaches_and_ignores_nested_scripts():
+    content = (
+        "<docs>{{ how to use }} <script>phantom()</script></docs>\n"
+        "<template>{{ value }}</template>\n"
+        "<script>export function visible() {}</script>"
+    )
+    parsed = parse_file(Path("View.vue"), content)
+    assert parsed is not None and parsed.parse_status.value == "full"
+    assert {symbol.name: symbol.start_line for symbol in parsed.symbols}["visible"] == 3
+    assert "phantom" not in executable_script_view(content)

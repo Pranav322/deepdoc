@@ -11,6 +11,7 @@ Thanks for your interest in contributing. This guide covers everything you need:
 - [Codebase orientation](#codebase-orientation)
 - [Code style](#code-style)
 - [Testing](#testing)
+- [Working on tracked issues](#working-on-tracked-issues)
 - [Submitting a pull request](#submitting-a-pull-request)
 - [Release tracks](#release-tracks)
 - [Release flow — Python package](#python-package-release-flow)
@@ -22,7 +23,7 @@ Thanks for your interest in contributing. This guide covers everything you need:
 
 | Type | How |
 |---|---|
-| **Bug report** | Open a [GitHub issue](https://github.com/tss-pranavkumar/deepdoc/issues) with steps to reproduce, the command you ran, and the full error output. |
+| **Bug report** | Open a [GitHub issue](https://github.com/Pranav322/deepdoc/issues) with steps to reproduce, the command you ran, and the full error output. |
 | **Feature request** | Open an issue describing the use case. Include a concrete example of what the output should look like. |
 | **Code fix / feature** | Fork → branch → PR against `main`. Link the issue in your PR description. |
 | **Documentation** | Same PR flow. Keep changes in sync with `README.md` and `CHANGELOG.md` if the behaviour changes. |
@@ -184,6 +185,69 @@ Tests that exercise LLM calls should mock `LLMClient.complete` (or the target fu
 ### Test fixtures
 
 Fixtures live in `tests/fixtures/`. If your test needs a fake repo or a pre-built plan, add a minimal fixture there rather than constructing large objects inline.
+
+---
+
+## Working on tracked issues
+
+All known problems and planned work (including Phase 3 and Phase 4) are GitHub issues. These rules apply to people and coding agents.
+
+### Find work
+
+```bash
+gh issue list -l P1                       # fix-first items
+gh issue list -l area:planner -l P2       # by area and priority
+gh issue list -l phase-4                  # architecture work
+gh issue list -l in-progress              # already taken
+```
+
+Labels: priority `P1` (broken output, blocked users, trust), `P2`, `P3`; area `area:docs-output`, `area:planner`, `area:generator`, `area:quality-gate`, `area:hosted`, `area:cli`, `area:scanner`; phases `phase-3`, `phase-4`; `needs-repro` (found by code review, reproduce first); `in-progress` (someone is on it).
+
+### Pick up an issue
+
+1. Check it isn't labelled `in-progress` and no open PR links it. Read its **Depends on** and **Related** issues first.
+2. If it's labelled `needs-repro`, reproduce it on current `main` before changing code. If it doesn't reproduce, comment with the evidence and close it as not planned.
+3. Branch from current `origin/main` in your own worktree, so you don't disturb anyone else's checkout:
+
+   ```bash
+   git fetch origin
+   git worktree add -b fix/<issue>-<short-name> ../deepdoc-<issue> origin/main
+   ```
+
+4. Add the `in-progress` label and open a draft PR early. Put `Fixes #<issue>` in the PR description so the issue closes when the PR merges.
+
+### Plan, then change
+
+- Name the pipeline entry point you'll exercise (`scan_repo`, `generate`, `update`, `deploy`, the hosted runner) and say what output should change and what must stay the same.
+- **Bug fix:** write a failing regression test first and run it before changing code.
+- **Refactor (phase-4):** add characterization tests that pass on the starting revision; output must compare equal after the move. Keep the old entry point as a thin facade where callers depend on it.
+- **Accuracy change (scanner/planner):** list the specific additions and removals you expect.
+- Keep formatting-only or file-move commits separate from behaviour changes. One issue per PR.
+- Update `AGENTS.md` and `README.md` in the same PR when you change documented CLI, state, routing or generated-site behaviour.
+
+### Verify outward from the change
+
+```bash
+ruff check deepdoc tests
+ruff format --check <changed files>
+python -m compileall deepdoc
+python -m deepdoc.cli --help
+python -m coverage run -m pytest
+python -m coverage report
+```
+
+- Run the full suite from a clean, writable checkout (SQLite fixture tests write under the checkout).
+- Scanner/planner changes: compare `main` against your branch on representative repositories and explain every removed model, route, integration or nav entry. Equal counts aren't enough, because additions can hide losses. Never commit private source or generated output.
+- Generated-docs changes: rebuild at least one real site and check for dead internal links, sensible page titles, page count, duplicate topics, and that setup, main workflows and reference pages are easy to find.
+- Hosted (`web/`) changes: test the affected flow by hand where possible. Never print or commit secrets, tokens, or database/storage contents.
+
+### Finish
+
+- Describe scope, before/after results, test commands and known limits in the PR.
+- Address review comments (including automated ones) on the same branch and confirm checks pass on the final commit.
+- Found something new while working? Open a new issue with the same sections (Problem, Evidence, Fix, Done when) and labels instead of widening your PR.
+
+**Security issues:** don't open public issues for vulnerabilities in the hosted service. Report them privately to the maintainer.
 
 ---
 

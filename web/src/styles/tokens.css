@@ -1,9 +1,10 @@
 /* DeepDoc design tokens: the single source for deepdoc.tech, /docs and the
    hosted app at cloud.deepdoc.tech.
 
-   Marketing and docs pages get this through site.css. The hosted app is an
-   HTML string built in a Worker, so lib/hosted/page_html.ts inlines this same
-   file with a Vite raw import. There is no second copy to keep in sync.
+   Marketing and docs pages get this through site.css. The hosted app keeps a
+   copy (its own repo, npm run sync:tokens) and inlines it into a JavaScript
+   template literal, so this file must contain no backticks, template
+   placeholders or backslashes. npm run test:tokens checks that.
 
    Ink and paper, with one colour. Surfaces are warm charcoal (dark) or warm
    paper (light). The single accent is vermilion: links, selection, focus,

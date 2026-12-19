@@ -51,7 +51,7 @@ console.log(`public/og.jpg  ${info.width}x${info.height}  ${(info.size / 1024).t
   console.log(`public/apple-touch-icon.png  ${info.width}x${info.height}`);
 }
 
-// The demo poster is a JPEG master (rendered by deepdoc/video); the page serves a WebP of it.
+// The demo poster is a JPEG master (rendered by web/video); the page serves a WebP of it.
 {
   const info = await sharp("public/demo-poster.jpg").webp({ quality: 80, effort: 6 }).toFile("public/demo-poster.webp");
   console.log(`public/demo-poster.webp  ${(info.size / 1024).toFixed(0)} KB`);

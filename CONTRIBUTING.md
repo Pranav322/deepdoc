@@ -98,10 +98,10 @@ deepdoc/
 
 tests/                       # pytest suite
 vscode-extension/            # VS Code extension (separate release track)
-web/                         # deepdoc.tech, product docs and the hosted app (Astro)
+web/                         # deepdoc.tech and product docs (static Astro), demo video in web/video/
 ```
 
-The `CLAUDE.md` file in the root contains deeper architecture notes including the data model, key invariants, and rules about which files are canonical for specific responsibilities.
+[`AGENTS.md`](AGENTS.md) maps the pipeline and lists the invariants that have caused real bugs.
 
 ---
 
@@ -201,7 +201,7 @@ gh issue list -l phase-4                  # architecture work
 gh issue list -l in-progress              # already taken
 ```
 
-Labels: priority `P1` (broken output, blocked users, trust), `P2`, `P3`; area `area:docs-output`, `area:planner`, `area:generator`, `area:quality-gate`, `area:hosted`, `area:cli`, `area:scanner`; phases `phase-3`, `phase-4`; `needs-repro` (found by code review, reproduce first); `in-progress` (someone is on it).
+Labels: priority `P1` (broken output, blocked users, trust), `P2`, `P3`; area `area:docs-output`, `area:planner`, `area:generator`, `area:quality-gate`, `area:cli`, `area:scanner`; phases `phase-3`, `phase-4`; `needs-repro` (found by code review, reproduce first); `in-progress` (someone is on it).
 
 ### Pick up an issue
 
@@ -218,7 +218,7 @@ Labels: priority `P1` (broken output, blocked users, trust), `P2`, `P3`; area `a
 
 ### Plan, then change
 
-- Name the pipeline entry point you'll exercise (`scan_repo`, `generate`, `update`, `deploy`, the hosted runner) and say what output should change and what must stay the same.
+- Name the pipeline entry point you'll exercise (`scan_repo`, `generate`, `update`, `deploy`) and say what output should change and what must stay the same.
 - **Bug fix:** write a failing regression test first and run it before changing code.
 - **Refactor (phase-4):** add characterization tests that pass on the starting revision; output must compare equal after the move. Keep the old entry point as a thin facade where callers depend on it.
 - **Accuracy change (scanner/planner):** list the specific additions and removals you expect.
@@ -263,7 +263,7 @@ python -m coverage report
    - Any design decisions worth noting?
 6. Maintainers aim to review within a few days. If you don't hear back in a week, ping on the issue.
 
-### Important rules (from `CLAUDE.md`)
+### Important rules (from `AGENTS.md`)
 
 - Prefer extending `_v2` modules over creating new parallel flows.
 - `_decompose_buckets` is canonical in `bucket_refinement.py` only — do not re-introduce duplicates elsewhere.
@@ -308,7 +308,8 @@ Releases are fully automated. When you push to `main`, the workflow checks wheth
    `softwareVersion` is read from `pyproject.toml` automatically.
 5. Open a PR, wait for `pytest` to pass, and merge. The workflow publishes to PyPI.
 6. Then do the steps that are not automatic: deploy the website (Cloudflare Pages
-   is direct-upload) and rebuild the hosted runner image. The full checklist is
+   is direct-upload; `npm run deploy` in `web/`) and tell the hosted service
+   maintainer to move the runner to the new version. The full checklist is
    in `AGENTS.md` under "Releasing the Python package".
 
 ### One-time PyPI setup (maintainers only)

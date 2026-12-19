@@ -3,8 +3,9 @@ Guidance for coding agents working in this repository. Keep it short: rules that
 prevent real mistakes, and where things live. History, rationale and anything
 you can read straight from the code do not belong here.
 
-- **Working in `web/` or `hosted-runner/`** (deepdoc.tech, the product docs, or
-  the hosted app at cloud.deepdoc.tech)? Read [`web/AGENTS.md`](web/AGENTS.md) too.
+- **Working in `web/`** (deepdoc.tech and its product docs)? Read
+  [`web/AGENTS.md`](web/AGENTS.md) too. The hosted service at
+  cloud.deepdoc.tech is a separate private repository.
 - **Work tracking**: all known problems and planned work (including Phase 3 and 4) are GitHub issues labelled by priority (`P1`-`P3`) and area. Follow [Working on tracked issues](CONTRIBUTING.md#working-on-tracked-issues): reproduce `needs-repro` issues first, label `in-progress` when you start, and put `Fixes #<issue>` in the PR.
 - If you change CLI behaviour, config keys, persisted state, routing semantics or
   generated-site behaviour, update this file, `README.md` and `CHANGELOG.md`
@@ -19,9 +20,9 @@ you can read straight from the code do not belong here.
 - Output goes to `deepdoc-docs/` (Markdown) and `deepdoc-site/` (site; `next build`
   exports to `<site_dir>/out/`) by default. `deepdoc generate --docs PATH --site PATH`
   overrides them for one run and must never write into authored or unmanaged files.
-- Also in the repo, each on its own track: `vscode-extension/` (separate release),
-  `deepdoc/video/` (Remotion marketing video, not part of the pipeline), `web/`
-  and `hosted-runner/` (see `web/AGENTS.md`).
+- Also in the repo: `vscode-extension/` (its own release track) and `web/`
+  (deepdoc.tech, the product docs and the Remotion demo video in `web/video/`;
+  see `web/AGENTS.md`).
 
 ## Pipeline map
 `scan → plan → generate → validate → build site`, orchestrated by
@@ -198,8 +199,8 @@ Code style, PR process and release details are in [CONTRIBUTING.md](CONTRIBUTING
    `web/src/content/docs/` if CLI, config or providers changed.
 4. PR, green checks, merge with a merge commit. The push to `main` runs
    `release.yml`: tag, PyPI, GitHub release.
-5. Not automatic: deploy `web/` (see `web/AGENTS.md`) and rebuild the hosted
-   runner image (`hosted-runner/aws/deploy-image.sh`).
+5. Not automatic: deploy `web/` (`npm run deploy`) and tell the hosted
+   service maintainer to move its runner to the new version.
 
 The VS Code extension is a separate track (`vscode-extension/CHANGELOG.md`,
 `vscode-extension/package.json`, `release-vscode-extension.yml`). Don't mix them.

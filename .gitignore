@@ -12,7 +12,23 @@ __pycache__/
 /coverage.json
 /complexity.json
 pytest-cache-files-*
+
+# Secrets and credentials, anywhere in the tree
 .env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials.json
+service-account*.json
+*-service-account.json
 
 # Node (web/, web/video/, vscode-extension/)
 node_modules/

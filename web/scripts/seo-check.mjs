@@ -1,8 +1,7 @@
 // Audits the built site (dist/) for the SEO basics, so a regression fails loudly.
 // Run after `npm run build`:  npm run test:seo
-// Only prerendered pages are present in dist/ as .html. The marketing index and the
-// hosted app are server-rendered, so they are checked against a running server with
-// `node scripts/seo-check.mjs --url http://localhost:8788` (wrangler pages dev dist).
+// Every page is prerendered into dist/. To check a running copy instead, pass
+// `--url http://localhost:8788` (wrangler pages dev dist).
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 

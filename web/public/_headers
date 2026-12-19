@@ -1,4 +1,10 @@
-# Applies to static assets only; pages rendered by the worker set their own headers.
+# The whole site is static, so these apply to every page and asset.
+
+# deepdoc-site.pages.dev serves the same pages as deepdoc.tech. Keep that copy
+# out of search results; its canonical links already point at deepdoc.tech.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

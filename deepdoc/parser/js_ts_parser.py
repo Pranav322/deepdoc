@@ -877,9 +877,7 @@ class _Binder:
                     )
                 elif child.type == "namespace_import":  # import * as X from "m"
                     for name_node in child.named_children:
-                        self._record_write(
-                            name_node, _ResolvedValue(module, _MODULE_EXPORT), at=-1
-                        )
+                        self._bind_namespace_import(name_node, module)
                 elif child.type == "named_imports":
                     for spec in child.named_children:
                         if (
@@ -895,6 +893,9 @@ class _Binder:
                                 _ResolvedValue(module, _text(name_node)),
                                 at=-1,
                             )
+
+    def _bind_namespace_import(self, name_node, module: str) -> None:
+        self._record_write(name_node, _ResolvedValue(module, _MODULE_EXPORT), at=-1)
 
     def _bind_value(self, node) -> None:
         """Track one declarator/assignment write when its value is provable."""

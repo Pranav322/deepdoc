@@ -110,7 +110,9 @@ isolated to JSX children, intact calls can provide lower-confidence evidence.
 JavaScript and TypeScript database evidence follows imports for Drizzle,
 TypeORM, Sequelize, Mongoose, and Knex, including `.mts` and `.cts` files.
 Sequelize CLI model factories and directly exported local Sequelize and Knex
-clients contribute evidence. Knex schema changes retain columns and foreign
+clients contribute evidence, including TypeScript imports that use emitted
+file extensions. Namespace imports identify the client through their default
+member. Knex schema changes retain columns and foreign
 keys across callbacks for the same table. Query calls are recorded separately.
 Vue components contribute source evidence from executable inline script blocks.
 Templates, styles, external scripts, and data blocks are excluded from Vue

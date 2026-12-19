@@ -12,6 +12,13 @@ from . import js_ts_parser as js
 _TS_EXTENSIONS = {".ts", ".tsx", ".mts", ".cts"}
 _JS_SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 JS_ORM_EXTENSIONS = frozenset(_JS_SUFFIXES)
+_EMITTED_TS_SUFFIXES = {
+    ".js": (".ts", ".tsx"),
+    ".jsx": (".tsx",),
+    ".mjs": (".mts",),
+    ".cjs": (".cts",),
+}
+_LOCAL_NAMESPACE = "<local namespace>"
 _RELATIVE_SPEC = re.compile(r"""['"](\.\.?/[^'"\r\n]+)['"]""")
 _CLIENT_ROLES = {
     "knex": {"default()", "knex()"},
@@ -161,6 +168,13 @@ def _mongoose_schema_argument(call: js.JsBoundCall, node) -> bool:
 
 def _resolve_local_module(path: Path, spec: str, known: set[str]) -> str:
     base = normpath((path.parent / spec).as_posix())
+    emitted_suffix = Path(base).suffix
+    if path.suffix.lower() in _TS_EXTENSIONS and emitted_suffix in _EMITTED_TS_SUFFIXES:
+        stem = base[: -len(emitted_suffix)]
+        for suffix in _EMITTED_TS_SUFFIXES[emitted_suffix]:
+            candidate = f"{stem}{suffix}"
+            if candidate in known:
+                return candidate
     if base in known:
         return base
     candidates = [f"{base}{suffix}" for suffix in _JS_SUFFIXES]
@@ -185,6 +199,60 @@ class _OrmBinder(js._Binder):
         self._local_clients = local_clients or {}
         self._write_sites: dict[js._Declaration, list[int]] = {}
         self._binding = True
+        self._deferred_mutations: dict[js._ResolvedValue, list[tuple[int, int]]] = {}
+
+    def _tracks_mutation_at(self, node) -> bool:
+        return not js._is_in_dynamic_scope(node)
+
+    def _record_value_mutation(self, base, position: int) -> None:
+        if base is None:
+            return
+        start, end = js._execution_scope(base)
+        if (
+            start <= position < end
+            and not js._execution_scope_is_program(base)
+            and not js._is_proven_top_level_execution(base)
+        ):
+            # A deferred write can invalidate later calls in its own scope.
+            # The base binder separately applies proven invocation effects.
+            value = self._resolve(base)
+            if value is not None:
+                self._deferred_mutations.setdefault(value, []).append((end, position))
+            return
+        super()._record_value_mutation(base, position)
+
+    def _value_was_mutated(self, value: js._ResolvedValue, position: int) -> bool:
+        return super()._value_was_mutated(value, position) or any(
+            at <= position < end for end, at in self._deferred_mutations.get(value, ())
+        )
+
+    def _named_functions_by_scope(self, nodes):
+        functions = super()._named_functions_by_scope(nodes)
+        for function in nodes:
+            declaration_node = function.parent
+            if (
+                function.type not in {"arrow_function", "function_expression"}
+                or declaration_node is None
+                or declaration_node.type != "variable_declarator"
+                or declaration_node.child_by_field_name("value") != function
+            ):
+                continue
+            statement = declaration_node.parent
+            kind = (
+                statement.child_by_field_name("kind") if statement is not None else None
+            )
+            name = declaration_node.child_by_field_name("name")
+            if (
+                kind is None
+                or kind.type != "const"
+                or name is None
+                or name.type != "identifier"
+            ):
+                continue
+            declaration = self._declaration_for(name)
+            if declaration is not None:
+                functions[js._execution_scope(function)] = declaration
+        return functions
 
     def _includes_call(self, node) -> bool:
         return True
@@ -237,10 +305,20 @@ class _OrmBinder(js._Binder):
 
     def _as_local_client(self, value):
         if value is not None and value.module in self._local_clients:
+            if value.member == _LOCAL_NAMESPACE:
+                return value
             if value.member in {js._MODULE_EXPORT, "default"}:
                 return self._local_clients[value.module]
             return None
         return value
+
+    def _bind_namespace_import(self, name_node, module: str) -> None:
+        if module in self._local_clients:
+            self._record_write(
+                name_node, js._ResolvedValue(module, _LOCAL_NAMESPACE), at=-1
+            )
+        else:
+            super()._bind_namespace_import(name_node, module)
 
     def _record_write(self, name_node, value, *, at=None) -> None:
         super()._record_write(name_node, self._as_local_client(value), at=at)
@@ -305,7 +383,12 @@ class _OrmBinder(js._Binder):
             ):
                 return None
         value = self._resolve(expression)
-        if value is not None and value.member in _CLIENT_ROLES.get(value.module, ()):
+        if (
+            value is not None
+            and value.member in _CLIENT_ROLES.get(value.module, ())
+            and not self._value_mutation_positions.get(value)
+            and not self._deferred_mutations.get(value)
+        ):
             return value
         return None
 
@@ -356,11 +439,20 @@ class _OrmBinder(js._Binder):
         return None
 
     def _resolve(self, node):
+        node = js._unwrap_value(node)
         value = self._as_local_client(super()._resolve(node))
-        if value is not None or _property(node) != "schema":
+        if value is not None:
             return value
+        prop = _property(node)
+        if prop not in {"default", "schema"}:
+            return None
         base = self._resolve(_member_object(node))
-        if base is not None and base.module == "knex" and base.member in _KNEX_CLIENT:
+        if base is None:
+            return None
+        if prop == "default" and base.member == _LOCAL_NAMESPACE:
+            client = self._local_clients[base.module]
+            return None if self._value_was_mutated(client, node.start_byte) else client
+        if prop == "schema" and base.module == "knex" and base.member in _KNEX_CLIENT:
             return base._replace(member="schema")
         return None
 

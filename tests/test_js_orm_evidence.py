@@ -342,3 +342,107 @@ def test_shared_clients_follow_proven_local_commonjs_and_esm_exports():
         ("src/api/list.cjs", "orders"),
         ("src/api/list.ts", "users"),
     ]
+
+
+def test_reflective_replacement_inside_arrow_does_not_prove_a_model():
+    found = scan_models(
+        {
+            "changed.ts": """
+                import * as drizzle from 'drizzle-orm/pg-core';
+                const build = () => {
+                    Reflect.set(drizzle, 'pgTable', () => ({}));
+                    return drizzle.pgTable('phantom', {});
+                };
+                build();
+            """,
+            "unchanged.ts": """
+                import * as drizzle from 'drizzle-orm/pg-core';
+                export const build = () => drizzle.pgTable('real', {});
+            """,
+        }
+    )
+    assert [(m.file_path, m.model_names) for m in found.model_files] == [
+        ("unchanged.ts", ["real"])
+    ]
+
+
+@pytest.mark.parametrize(
+    ("emitted", "source"), [("js", "ts"), ("mjs", "mts"), ("cjs", "cts")]
+)
+def test_typescript_import_resolves_emitted_suffix_before_javascript(emitted, source):
+    found = scan_models(
+        {
+            f"db.{source}": "import make from 'knex'; export default make({client:'pg'});",
+            f"db.{emitted}": "module.exports = () => {};",
+            "query.ts": f"import db from './db.{emitted}'; db('orders').where({{ready:true}});",
+        }
+    )
+    assert [(a.file_path, a.table_name) for a in found.knex_artifacts] == [
+        ("query.ts", "orders")
+    ]
+
+
+def test_local_client_namespace_requires_default_member():
+    found = scan_models(
+        {
+            "db.ts": "import {Sequelize} from 'sequelize'; export default new Sequelize('unused');",
+            "model.ts": """
+                import * as storage from './db';
+                const alias = storage;
+                storage.define('Phantom', {});
+                alias.default.define('Order', {});
+            """,
+        }
+    )
+    assert [(m.file_path, m.model_names) for m in found.model_files] == [
+        ("model.ts", ["Order"])
+    ]
+
+
+def test_shared_clients_reject_mutated_export_objects():
+    found = scan_models(
+        {
+            "db.ts": """
+                import { Sequelize } from 'sequelize';
+                const client = new Sequelize('unused');
+                client.define('Local', {});
+                export default client;
+                const alias = client;
+                alias.define = () => ({});
+            """,
+            "knex.ts": """
+                import make from 'knex';
+                const client = make({client:'pg'});
+                export default client;
+                Reflect.set(client, 'schema', fakeSchema);
+            """,
+            "safe.ts": "import {Sequelize} from 'sequelize'; export default new Sequelize('unused');",
+            "model.ts": """
+                import db from './db';
+                import safe from './safe';
+                db.define('Phantom', {});
+                safe.define('Real', {});
+            """,
+            "query.ts": "import db from './knex'; db.schema.createTable('phantom', t => t.string('id'));",
+        }
+    )
+    assert [(m.file_path, m.model_names) for m in found.model_files] == [
+        ("db.ts", ["Local"]),
+        ("model.ts", ["Real"]),
+    ]
+    assert not found.knex_artifacts
+
+
+def test_invoked_arrow_mutation_invalidates_later_module_calls():
+    found = scan_models(
+        {
+            "models.ts": """
+                import * as drizzle from 'drizzle-orm/pg-core';
+                const replace = () => Reflect.set(drizzle, 'pgTable', () => ({}));
+                drizzle.pgTable('before', {});
+                replace();
+                drizzle.pgTable('phantom', {});
+            """
+        }
+    )
+    assert [m.model_names for m in found.model_files] == [["before"]]

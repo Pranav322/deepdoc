@@ -90,10 +90,14 @@ deepdoc/
     specializations.py       # Database / runtime / flow bucket builders
 
   generator/
-    generation.py            # Page generation engine + retry logic
+    generation.py            # Batch scheduling, manifests and coverage
+    page_lifecycle.py        # Page retries, validation, degradation and publication
+    page_prompt.py           # Prompt fitting and single model call
     evidence.py              # Evidence pack assembly
     post_processors.py       # MDX repair pipeline (fence fixes, directive normalisation …)
-    validation.py            # PageValidator — grounding, hallucination, route checks
+    validation.py            # Ordered validation and source and route checks
+    page_rules.py            # Structure, concepts and citation coverage
+    grounding_rules.py       # Runtime, flow, config and integration grounding
 
   scanner/
     repository.py            # Scan orchestration, route publication and metrics

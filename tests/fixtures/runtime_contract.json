@@ -1,0 +1,127 @@
+{
+  "tasks": [
+    {
+      "name": "sync_orders",
+      "file_path": "orders/tasks.py",
+      "runtime_kind": "celery",
+      "decorator": "shared_task",
+      "queue": "critical",
+      "retry_policy": "",
+      "schedule_sources": [],
+      "triggers": [],
+      "producer_files": [
+        "orders/views.py"
+      ],
+      "linked_endpoints": [],
+      "target_identities": []
+    },
+    {
+      "name": "Ship",
+      "file_path": "app/Jobs/Ship.php",
+      "runtime_kind": "laravel_job",
+      "decorator": "ShouldQueue",
+      "queue": "",
+      "retry_policy": "",
+      "schedule_sources": [],
+      "triggers": [],
+      "producer_files": [],
+      "linked_endpoints": [],
+      "target_identities": [
+        "App\\Jobs\\Ship"
+      ]
+    },
+    {
+      "name": "orders",
+      "file_path": "workers/orders.ts",
+      "runtime_kind": "js_worker",
+      "decorator": "Worker",
+      "queue": "orders",
+      "retry_policy": "",
+      "schedule_sources": [],
+      "triggers": [],
+      "producer_files": [
+        "ui/orders.vue"
+      ],
+      "linked_endpoints": [],
+      "target_identities": []
+    },
+    {
+      "name": "processOrders",
+      "file_path": "cmd/main.go",
+      "runtime_kind": "go_worker",
+      "decorator": "goroutine",
+      "queue": "",
+      "retry_policy": "",
+      "schedule_sources": [],
+      "triggers": [],
+      "producer_files": [],
+      "linked_endpoints": [],
+      "target_identities": []
+    }
+  ],
+  "schedulers": [
+    {
+      "name": "node-cron-1",
+      "file_path": "jobs/cron.js",
+      "scheduler_type": "node_cron",
+      "cron": "*/5 * * * *",
+      "invoked_targets": [],
+      "linked_endpoints": [],
+      "owner_key": "owner:node_cron|node-cron-1|*/5 * * * *||1"
+    }
+  ],
+  "realtime_consumers": [
+    {
+      "name": "OrdersConsumer",
+      "file_path": "events/socket.py",
+      "consumer_type": "AsyncWebsocketConsumer",
+      "routes": [],
+      "groups": [],
+      "auth_hints": []
+    }
+  ],
+  "dispatch_evidence": [
+    {
+      "file_path": "orders/views.py",
+      "language": "python",
+      "relation": "direct",
+      "target_aliases": [
+        "orders/tasks.py::sync_orders",
+        "sync_orders"
+      ]
+    },
+    {
+      "file_path": "ui/orders.vue",
+      "language": "javascript",
+      "relation": "queue",
+      "target_aliases": [
+        "orders"
+      ]
+    },
+    {
+      "file_path": "jobs/cron.js",
+      "language": "runtime",
+      "relation": "scheduler_owner",
+      "target_aliases": [
+        "owner:node_cron|node-cron-1|*/5 * * * *||1"
+      ]
+    }
+  ],
+  "scan_stats": {
+    "input_files": 10,
+    "eligible_files": 8,
+    "low_trust_files_skipped": 1,
+    "empty_files_skipped": 0,
+    "document_role_files_skipped": 1,
+    "link_evidence_count": 3,
+    "link_task_checks": 2,
+    "link_scheduler_checks": 0,
+    "link_signal_broadcast_edges": 0,
+    "link_signal_fanout_rejections": 0,
+    "link_producer_cap_rejections": 0,
+    "link_endpoint_cap_rejections": 0,
+    "link_ambiguous_task_targets": 0,
+    "link_index_probes": 2,
+    "link_candidate_files": 2
+  }
+}

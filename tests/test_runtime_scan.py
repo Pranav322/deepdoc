@@ -4564,7 +4564,9 @@ def test_python_binding_history_uses_one_indexed_probe_per_dispatch(
 ) -> None:
     """Large rebinding histories do not trigger a linear scan for each call."""
     calls: list[tuple[int, tuple[int, int]]] = []
-    original_bisect = runtime_parser.bisect_right
+    from deepdoc.scanner.runtime_detectors import python, python_bindings
+
+    original_bisect = python_bindings.bisect_right
 
     def counted_bisect(
         positions: tuple[tuple[int, int], ...], position: tuple[int, int]
@@ -4572,7 +4574,8 @@ def test_python_binding_history_uses_one_indexed_probe_per_dispatch(
         calls.append((len(positions), position))
         return original_bisect(positions, position)
 
-    monkeypatch.setattr(runtime_parser, "bisect_right", counted_bisect)
+    for module in (python, python_bindings):
+        monkeypatch.setattr(module, "bisect_right", counted_bisect)
     source_lines = ["from .tasks import actual"]
     for index in range(64):
         source_lines.extend(

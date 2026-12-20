@@ -92,6 +92,10 @@ deepdoc/
   generator/
     generation.py            # Page generation engine + retry logic
     evidence.py              # Evidence pack assembly
+    evidence_sources.py      # Source eligibility, loading and ranking
+    evidence_format.py       # Source tiers and compressed cards
+    evidence_contexts.py     # Specialized page sections
+    evidence_budget.py       # Character limits and fitting before prompt tokenization
     post_processors.py       # MDX repair pipeline (fence fixes, directive normalisation …)
     validation.py            # PageValidator — grounding, hallucination, route checks
 

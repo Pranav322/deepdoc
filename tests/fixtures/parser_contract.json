@@ -1,0 +1,311 @@
+{
+  "routes": {
+    "fastapi": [
+      {
+        "method": "GET",
+        "path": "/v1/orders/open",
+        "handler": "active",
+        "file": "orders.py",
+        "route_file": "orders.py",
+        "handler_file": "orders.py",
+        "line": 3,
+        "description": "",
+        "middleware": [],
+        "request_body": "",
+        "response_type": "",
+        "raw_path": "/open",
+        "framework": "fastapi",
+        "provenance": {
+          "router_var": "router",
+          "router_prefix": "/orders"
+        }
+      }
+    ],
+    "ambiguous": [
+      {
+        "method": "GET",
+        "path": "/items",
+        "handler": "items",
+        "file": "app.py",
+        "route_file": "app.py",
+        "handler_file": "app.py",
+        "line": 7,
+        "description": "",
+        "middleware": [],
+        "request_body": "",
+        "response_type": "",
+        "raw_path": "/items",
+        "framework": "fastapi",
+        "provenance": {
+          "router_var": "router"
+        }
+      }
+    ],
+    "django": [
+      {
+        "method": "ANY",
+        "path": "/orders",
+        "handler": "orders",
+        "file": "shop/views.py",
+        "route_file": "shop/urls.py",
+        "handler_file": "shop/views.py",
+        "line": 3,
+        "description": "",
+        "middleware": [],
+        "request_body": "",
+        "response_type": "",
+        "raw_path": "orders/",
+        "framework": "django",
+        "provenance": {
+          "mount_prefix": ""
+        }
+      },
+      {
+        "method": "ANY",
+        "path": "/shop/orders",
+        "handler": "orders",
+        "file": "shop/views.py",
+        "route_file": "shop/urls.py",
+        "handler_file": "shop/views.py",
+        "line": 3,
+        "description": "",
+        "middleware": [],
+        "request_body": "",
+        "response_type": "",
+        "raw_path": "orders/",
+        "framework": "django",
+        "provenance": {
+          "mount_prefix": "/shop"
+        }
+      }
+    ]
+  },
+  "syntax": {
+    "tasks.js": [
+      "full",
+      [
+        "import api from './api';"
+      ],
+      [
+        [
+          "send",
+          "function",
+          2,
+          4
+        ]
+      ]
+    ],
+    "orders.ts": [
+      "full",
+      [
+        "import { save } from './db';",
+        "import type { User } from './types';"
+      ],
+      [
+        [
+          "Order",
+          "interface",
+          3,
+          3
+        ],
+        [
+          "Orders",
+          "class",
+          4,
+          6
+        ],
+        [
+          "create",
+          "method",
+          5,
+          5
+        ]
+      ]
+    ],
+    "Orders.php": [
+      "full",
+      [
+        "use App\\Model;",
+        "use App\\User;"
+      ],
+      [
+        [
+          "Orders",
+          "class",
+          5,
+          7
+        ],
+        [
+          "save",
+          "method",
+          6,
+          6
+        ]
+      ]
+    ],
+    "Panel.vue": [
+      "full",
+      [
+        "import { ref } from 'vue';"
+      ],
+      [
+        [
+          "Panel",
+          "component",
+          0,
+          0
+        ],
+        [
+          "reload",
+          "function",
+          4,
+          4
+        ]
+      ]
+    ],
+    "broken.ts": [
+      "partial",
+      [],
+      [
+        [
+          "ok",
+          "function",
+          1,
+          1
+        ]
+      ]
+    ],
+    "broken.php": [
+      "partial",
+      [],
+      [
+        [
+          "ok",
+          "function",
+          2,
+          2
+        ],
+        [
+          "Bad",
+          "class",
+          3,
+          3
+        ]
+      ]
+    ]
+  },
+  "fallback": {
+    "tasks.js": [
+      "fallback",
+      [
+        "import api from './api';"
+      ],
+      [
+        [
+          "send",
+          "function",
+          2,
+          0
+        ]
+      ]
+    ],
+    "orders.ts": [
+      "fallback",
+      [
+        "import { save } from './db';",
+        "import type { User } from './types';"
+      ],
+      [
+        [
+          "Order",
+          "interface",
+          3,
+          0
+        ],
+        [
+          "Orders",
+          "class",
+          4,
+          0
+        ]
+      ]
+    ],
+    "Orders.php": [
+      "fallback",
+      [
+        "use App\\Model;",
+        "use App\\User;"
+      ],
+      [
+        [
+          "Orders",
+          "class",
+          5,
+          0
+        ],
+        [
+          "save",
+          "method",
+          6,
+          0
+        ]
+      ]
+    ],
+    "Panel.vue": [
+      "fallback",
+      [
+        "import { ref } from 'vue';"
+      ],
+      [
+        [
+          "Panel",
+          "component",
+          0,
+          0
+        ],
+        [
+          "reload",
+          "function",
+          4,
+          0
+        ]
+      ]
+    ],
+    "broken.ts": [
+      "fallback",
+      [],
+      [
+        [
+          "ok",
+          "function",
+          1,
+          0
+        ],
+        [
+          "bad",
+          "function",
+          2,
+          0
+        ]
+      ]
+    ],
+    "broken.php": [
+      "fallback",
+      [],
+      [
+        [
+          "ok",
+          "function",
+          2,
+          0
+        ],
+        [
+          "Bad",
+          "class",
+          3,
+          0
+        ]
+      ]
+    ]
+  }
+}

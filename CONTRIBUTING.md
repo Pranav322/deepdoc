@@ -104,7 +104,16 @@ deepdoc/
     runtime.py               # Source eligibility, dispatch linking and deduplication
     runtime_detectors/       # Python, JS/TS/Vue, PHP and Go extraction
     integrations.py, artifacts.py, database.py  # Other Phase 2 extraction
-  parser/routes/             # Per-framework route detection
+  parser/
+    js_ts_parser.py, php_parser.py  # Registry entry points and grammar selection
+    js_symbols.py, php_symbols.py  # Syntax traversal and symbol extraction
+    js_fallback.py, php_fallback.py  # Missing-grammar fallback
+    js_bindings.py, php_runtime.py  # Bound calls and Laravel runtime facts
+    routes/
+      repo_resolver.py       # Coordinates resolution across frameworks
+      python_index.py        # Shared Python imports and constant resolution
+      django_resolver.py     # URL configurations and includes
+      fastapi_resolver.py    # Router mounts and prefixes
   chatbot/                   # Chatbot service, indexer, retrieval, FastAPI app
   site/builder/              # Fumadocs Next.js scaffold generators
 
@@ -280,7 +289,7 @@ python -m coverage report
 - Prefer extending `_v2` modules over creating new parallel flows.
 - `_decompose_buckets` is canonical in `bucket_refinement.py` only — do not re-introduce duplicates elsewhere.
 - `_normalize_nav_section` is canonical in `nav_shaping.py` only.
-- Put repo-aware route fixes in `deepdoc/parser/routes/repo_resolver.py`, not planner code.
+- Put repo-aware route fixes in the relevant resolver under `deepdoc/parser/routes/`. Use `resolver_paths.py` for shared endpoint path normalization.
 - If a change touches persisted state, audit plan, ledger, sync state, manifest, stale detection, and `_append_changelog` call sites together.
 - `pipeline_v2._build_site()` must be called after `_record_changelog()`.
 - CLI-facing failures should raise `click.ClickException` or print a clear Rich message.

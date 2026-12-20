@@ -93,26 +93,46 @@ def _resolve_fastapi_mount_target(
 def _resolve_fastapi_constant(
     expr: str, file: str, py_index: dict[str, PythonImportIndex]
 ) -> str | None:
-    """Follow the original symbol without changing other frameworks' lookup."""
+    """Resolve module constants and attributes on statically known objects."""
     name = expr
     visited: set[tuple[str, str]] = set()
+
     while (file, name) not in visited:
         visited.add((file, name))
         index = py_index.get(file)
+
         if index is None:
             break
+
         if name in index.constants:
             return index.constants[name]
+
+        if "." in name:
+            qualifier, _, member = name.rpartition(".")
+
+            # Resolve attributes on known settings objects.
+            class_name = index.object_classes.get(qualifier)
+            if class_name:
+                attributes = index.class_constants.get(class_name, {})
+                if member in attributes:
+                    return attributes[member]
+
+            # Resolve imported objects and their attributes.
+            origin = index.import_symbols.get(qualifier)
+            if origin and member:
+                file, name = (
+                    origin[0],
+                    (f"{origin[1]}.{member}" if origin[1] else member),
+                )
+                continue
+
         origin = index.import_symbols.get(name)
         if origin and origin[1]:
             file, name = origin
             continue
-        qualifier, _, member = name.rpartition(".")
-        origin = index.import_symbols.get(qualifier)
-        if origin and member:
-            file, name = origin[0], member
-            continue
+
         break
+
     return None
 
 

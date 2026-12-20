@@ -1,5 +1,7 @@
 """Source-ordered Python bindings, shadowing and mutation tracking."""
 
+from __future__ import annotations
+
 import ast
 from bisect import bisect_right
 from dataclasses import dataclass

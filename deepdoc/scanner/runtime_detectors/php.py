@@ -1,5 +1,7 @@
 """Laravel queue, schedule and dispatch evidence."""
 
+from __future__ import annotations
+
 from pathlib import Path
 
 from ...parser.php_parser import (

@@ -1,5 +1,7 @@
 """Canonical target names and stable deduplication of runtime evidence."""
 
+from __future__ import annotations
+
 from ..common import (
     RealtimeConsumer,
     RuntimeScheduler,

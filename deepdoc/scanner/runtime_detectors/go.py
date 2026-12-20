@@ -1,5 +1,7 @@
 """Translate proven Go runtime facts into tasks and schedules."""
 
+from __future__ import annotations
+
 from ...parser.go_parser import go_runtime_facts
 from ..common import (
     RuntimeScheduler,

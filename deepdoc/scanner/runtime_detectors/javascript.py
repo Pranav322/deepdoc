@@ -1,5 +1,7 @@
 """Bound JS, TS and Vue runtime calls and the inactive NestJS detector."""
 
+from __future__ import annotations
+
 import re
 from pathlib import Path
 

@@ -1,5 +1,7 @@
 """Coordinate runtime discovery, cross-file linking and publication."""
 
+from __future__ import annotations
+
 from bisect import bisect_left
 from pathlib import Path
 from typing import Any

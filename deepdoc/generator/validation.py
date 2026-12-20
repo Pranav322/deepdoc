@@ -1,14 +1,4 @@
-"""V2 Generation Engine — evidence-assembled, single-pass, validated page generation.
-
-Phase 3 of the bucket-based doc pipeline:
-
-  3.1 Evidence assembly: per-bucket, section-aware context gathering from scan data
-  3.2 Single-pass generation: one LLM call per bucket with full evidence + mandatory outline
-  3.3 Validation: check required sections, evidence citations, no hallucinated paths
-  3.4 Graph-lite diagrams: static import/endpoint edges → Mermaid seed context
-  3.5 Parallel generation: concurrent LLM calls for independent buckets
-  3.6 Graceful degradation: fallbacks for sparse evidence, malformed output, LLM failures
-"""
+"""Coordinate page checks in publication order and validate source and route references."""
 
 from __future__ import annotations
 
@@ -16,22 +6,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rich.console import Console
-
 from ..planner import DocBucket, RepoScan
-
-console = Console()
-
-# ═════════════════════════════════════════════════════════════════════════════
-# 3.1  Evidence Assembly
-# ═════════════════════════════════════════════════════════════════════════════
-
-
+from . import grounding_rules, page_rules
 from .evidence import AssembledEvidence
-# ═════════════════════════════════════════════════════════════════════════════
-# 3.3  Validation
-# ═════════════════════════════════════════════════════════════════════════════
-
 
 # Scripts that do not separate words with whitespace: hiragana, katakana, and
 # CJK ideographs (incl. extension A). Korean is excluded — Hangul is spaced.
@@ -97,7 +74,7 @@ class PageValidator:
         result.word_count = _count_words(content)
 
         # 1. Check required sections appear as headings
-        self._check_sections(content, bucket, result)
+        page_rules.check_sections(content, bucket, result)
 
         # 2. Check that owned files are referenced
         self._check_file_refs(content, bucket, result, evidence)
@@ -118,13 +95,19 @@ class PageValidator:
         result.mermaid_block_count = len(re.findall(r"```mermaid", content))
 
         # 7a. Check specialized evidence grounding
-        self._check_runtime_grounding(content, bucket, evidence, result)
-        self._check_config_grounding(content, bucket, evidence, result)
-        self._check_integration_grounding(content, bucket, evidence, result)
-        self._check_flow_grounding(content, bucket, evidence, result)
+        grounding_rules.check_runtime_grounding(
+            self.scan, content, bucket, evidence, result
+        )
+        grounding_rules.check_config_grounding(
+            self.scan, content, bucket, evidence, result
+        )
+        grounding_rules.check_integration_grounding(
+            self.scan, content, bucket, evidence, result
+        )
+        grounding_rules.check_flow_grounding(content, bucket, evidence, result)
 
         # 7b. Refuse unresolved placeholder sections in publishable docs
-        self._check_placeholder_sections(content, result)
+        page_rules.check_placeholder_sections(content, result)
 
         # 8. Minimum content check
         if result.word_count < 100:
@@ -138,127 +121,15 @@ class PageValidator:
             )
 
         # 10. Check page contract
-        self._check_page_contract(content, bucket, result)
+        page_rules.check_page_contract(content, bucket, result)
 
         # 11. Check overview grounding depth
-        self._check_overview_grounding(content, bucket, result)
+        page_rules.check_overview_grounding(content, bucket, result)
 
         # 12. Warn on low citation coverage
-        self._check_citation_coverage(content, bucket, result)
+        page_rules.check_citation_coverage(content, bucket, result)
 
         return result
-
-    def _check_placeholder_sections(
-        self,
-        content: str,
-        result: ValidationResult,
-    ) -> None:
-        placeholders = sorted(
-            set(
-                re.findall(
-                    r"\*TODO: This section \(([^)]+)\) needs to be filled in",
-                    content,
-                )
-            )
-        )
-        if not placeholders:
-            return
-
-        result.placeholder_sections = placeholders
-        result.warnings.append(
-            "Unresolved placeholder sections: " + ", ".join(placeholders[:8])
-        )
-        result.is_valid = False
-
-    def _check_sections(
-        self, content: str, bucket: DocBucket, result: ValidationResult
-    ):
-        """Check that required sections appear as markdown headings."""
-        if not bucket.required_sections:
-            return
-
-        # Extract all headings from the content
-        headings = set()
-        for match in re.finditer(r"^#{1,4}\s+(.+)$", content, re.MULTILINE):
-            headings.add(match.group(1).strip().lower())
-
-        for section in bucket.required_sections:
-            found = any(
-                self._section_matches_heading(section, heading) for heading in headings
-            )
-            if not found:
-                result.missing_sections.append(section)
-
-        if result.missing_sections:
-            result.warnings.append(
-                f"Missing sections: {', '.join(result.missing_sections)}"
-            )
-            # Warning-only: heading-synonym mismatches are extremely common
-            # (e.g. required "entry_points" vs LLM "Entry Points & Triggers").
-            # See docs/validator_demotions.md.
-
-    @staticmethod
-    def _section_matches_heading(section: str, heading: str) -> bool:
-        section_norm = re.sub(r"[_-]+", " ", section.strip().lower())
-        heading_norm = re.sub(r"\s+", " ", heading.strip().lower())
-        if section_norm in heading_norm or heading_norm in section_norm:
-            return True
-
-        section_tokens = PageValidator._meaningful_tokens(section_norm)
-        heading_tokens = PageValidator._meaningful_tokens(heading_norm)
-        if not section_tokens or not heading_tokens:
-            return False
-
-        matched = 0
-        for section_token in section_tokens:
-            if any(
-                heading_token.startswith(section_token)
-                or section_token.startswith(heading_token)
-                for heading_token in heading_tokens
-            ):
-                matched += 1
-
-        required_matches = max(1, (len(section_tokens) + 1) // 2)
-        return matched >= required_matches
-
-    @staticmethod
-    def _meaningful_tokens(text: str) -> list[str]:
-        number_words = {
-            "0": "zero",
-            "1": "one",
-            "2": "two",
-            "3": "three",
-            "4": "four",
-            "5": "five",
-            "6": "six",
-            "7": "seven",
-            "8": "eight",
-            "9": "nine",
-            "10": "ten",
-        }
-        stopwords = {
-            "a",
-            "an",
-            "and",
-            "at",
-            "by",
-            "for",
-            "from",
-            "how",
-            "in",
-            "it",
-            "of",
-            "on",
-            "the",
-            "this",
-            "to",
-            "with",
-        }
-        return [
-            number_words.get(token, token)
-            for token in re.findall(r"[a-z0-9]+", text)
-            if token and number_words.get(token, token) not in stopwords
-        ]
 
     def _check_file_refs(
         self,
@@ -604,44 +475,6 @@ class PageValidator:
             # but foreign to the page topic. Fixing the planner is the
             # right cure, not a retry. See docs/validator_demotions.md.
 
-    def _check_flow_grounding(
-        self,
-        content: str,
-        bucket: DocBucket,
-        evidence: AssembledEvidence | None,
-        result: ValidationResult,
-    ) -> None:
-        if not evidence or not evidence.flow_context:
-            return
-        if not (bucket.generation_hints or {}).get("flow_id"):
-            return
-
-        content_lower = content.lower()
-        _flow_terms = (
-            "call flow",
-            "execution flow",
-            "request flow",
-            "flow diagram",
-            "sequence diagram",
-        )
-        _effect_terms = (
-            "side effect",
-            "downstream effect",
-            "triggers",
-            "emits",
-            "dispatches",
-            "publishes",
-        )
-        if not any(t in content_lower for t in _flow_terms):
-            result.missing_flow_edges.append("call_flow")
-        if not any(t in content_lower for t in _effect_terms):
-            result.missing_flow_entrypoints.append("side_effects")
-
-        if result.missing_flow_edges or result.missing_flow_entrypoints:
-            result.warnings.append("Missing flow sections grounded by flow context")
-            # Warning-only: keyword-based flow detection misses paraphrases
-            # like "kicks off" / "fans out to". See docs/validator_demotions.md.
-
     @staticmethod
     def _normalize_route_path(path: str) -> str:
         path = path.strip()
@@ -678,369 +511,3 @@ class PageValidator:
         if first.startswith("<") and ">" not in first and ":" not in first:
             return True
         return False
-
-    def _check_page_contract(
-        self, content: str, bucket: DocBucket, result: ValidationResult
-    ) -> None:
-        contract = (bucket.generation_hints or {}).get("page_contract", {})
-        if not contract:
-            return
-
-        content_lower = content.lower()
-        for concept in contract.get("must_cover_concepts", []):
-            concept_lower = concept.lower()
-            concept_tokens = [
-                token
-                for token in re.findall(r"[a-z0-9]+", concept_lower)
-                if len(token) > 2
-            ]
-            if not concept_tokens:
-                continue
-            if not all(token in content_lower for token in concept_tokens[:2]):
-                result.missing_contract_concepts.append(concept)
-
-        for sibling_slug in contract.get("required_sibling_links", []):
-            if f"/{sibling_slug}" not in content and sibling_slug not in content:
-                result.missing_sibling_links.append(sibling_slug)
-
-        generic_headings = {
-            "details",
-            "diagrams",
-            "implementation",
-            "summary",
-        }
-        headings = {
-            match.group(1).strip().lower()
-            for match in re.finditer(r"^#{1,4}\s+(.+)$", content, re.MULTILINE)
-        }
-        if len(headings & generic_headings) >= 2:
-            result.warnings.append("Too many generic section headings")
-
-        if result.missing_contract_concepts:
-            result.warnings.append(
-                f"Missing contract concepts: {', '.join(result.missing_contract_concepts)}"
-            )
-            # Warning-only: contract-concept matching is keyword-based and
-            # synonym-blind. See docs/validator_demotions.md.
-        if result.missing_sibling_links:
-            result.warnings.append(
-                f"Missing sibling links: {', '.join(result.missing_sibling_links[:4])}"
-            )
-
-    def _check_overview_grounding(
-        self, content: str, bucket: DocBucket, result: ValidationResult
-    ) -> None:
-        """Warn if overview/landing pages lack key structural elements."""
-        hints = bucket.generation_hints or {}
-        if not hints.get("is_introduction_page"):
-            return
-
-        content_lower = content.lower()
-        headings = {
-            match.group(1).strip().lower()
-            for match in re.finditer(r"^#{1,4}\s+(.+)$", content, re.MULTILINE)
-        }
-
-        # Check for key structural elements
-        has_flow = any(
-            token in content_lower
-            for token in ("runtime flow", "request lifecycle", "end-to-end", "sequence")
-        )
-        has_subsystem = any(
-            token in content_lower
-            for token in (
-                "subsystem",
-                "major component",
-                "key component",
-                "architecture",
-            )
-        )
-        has_key_files = any("key file" in h or "files to know" in h for h in headings)
-        has_mermaid = "```mermaid" in content
-
-        if not has_flow:
-            result.warnings.append("Overview page lacks runtime flow explanation")
-        if not has_subsystem:
-            result.warnings.append("Overview page lacks subsystem or component map")
-        if not has_key_files:
-            result.warnings.append("Overview page missing Key Files section")
-        if not has_mermaid:
-            result.warnings.append("Overview page has no Mermaid diagrams")
-
-    def _check_runtime_grounding(
-        self,
-        content: str,
-        bucket: DocBucket,
-        evidence: AssembledEvidence | None,
-        result: ValidationResult,
-    ) -> None:
-        hints = bucket.generation_hints or {}
-        if (
-            evidence is None
-            or not evidence.runtime_context
-            or not hints.get("include_runtime_context")
-        ):
-            return
-
-        owned_files = set(bucket.owned_files)
-        runtime_scan = getattr(self.scan, "runtime_scan", None)
-        if runtime_scan is None:
-            return
-
-        group_kind = hints.get("runtime_group_kind", "")
-        expected: list[str] = []
-        for task in getattr(runtime_scan, "tasks", []) or []:
-            if hints.get("is_runtime_overview"):
-                expected.append(task.name)
-            elif (
-                group_kind == "celery"
-                and getattr(task, "runtime_kind", "") == "celery"
-                and task.file_path in owned_files
-            ):
-                expected.append(task.name)
-            elif (
-                group_kind == "django"
-                and getattr(task, "runtime_kind", "")
-                in {"django_command", "django_signal"}
-                and task.file_path in owned_files
-            ):
-                expected.append(task.name)
-            elif (
-                group_kind == "laravel"
-                and getattr(task, "runtime_kind", "").startswith("laravel_")
-                and task.file_path in owned_files
-            ):
-                expected.append(task.name)
-            elif (
-                group_kind == "schedulers"
-                and task.file_path in owned_files
-                and getattr(task, "schedule_sources", [])
-            ):
-                expected.append(task.name)
-            elif (
-                group_kind == "workers"
-                and task.file_path in owned_files
-                and getattr(task, "runtime_kind", "")
-                not in {"celery", "django_command", "django_signal"}
-                and not getattr(task, "runtime_kind", "").startswith("laravel_")
-            ):
-                expected.append(task.name)
-
-        for scheduler in getattr(runtime_scan, "schedulers", []) or []:
-            if hints.get("is_runtime_overview"):
-                expected.append(scheduler.name)
-            elif (
-                group_kind == "laravel"
-                and getattr(scheduler, "scheduler_type", "") == "laravel_schedule"
-                and scheduler.file_path in owned_files
-            ):
-                expected.append(scheduler.name)
-            elif group_kind == "schedulers" and scheduler.file_path in owned_files:
-                expected.append(scheduler.name)
-            elif group_kind == "celery" and scheduler.file_path in owned_files:
-                expected.append(scheduler.name)
-            elif group_kind == "workers" and scheduler.file_path in owned_files:
-                expected.append(scheduler.name)
-
-        for consumer in getattr(runtime_scan, "realtime_consumers", []) or []:
-            if hints.get("is_runtime_overview") or (
-                group_kind == "realtime" and consumer.file_path in owned_files
-            ):
-                expected.append(consumer.name)
-
-        expected = [item for item in dict.fromkeys(expected) if item]
-        if not expected:
-            return
-
-        content_lower = content.lower()
-        missing = [name for name in expected if name.lower() not in content_lower]
-        if not missing:
-            return
-
-        result.missing_runtime_entities = missing[:8]
-        result.warnings.append(
-            f"Runtime context missing named entities: {', '.join(result.missing_runtime_entities[:4])}"
-        )
-        # Warning-only: runtime-entity expectations are inferred from
-        # owned files, so bucket over-merge inflates this set with
-        # unrelated entities. See docs/validator_demotions.md.
-        _ = (missing, expected)
-
-    def _check_config_grounding(
-        self,
-        content: str,
-        bucket: DocBucket,
-        evidence: AssembledEvidence | None,
-        result: ValidationResult,
-    ) -> None:
-        expected: list[str] = []
-        if evidence and evidence.config_env_context:
-            expected.extend(
-                re.findall(r"`([A-Z][A-Z0-9_]+)`", evidence.config_env_context)
-            )
-
-        tracked_files = set(bucket.owned_files) | set(bucket.artifact_refs)
-        hints = bucket.generation_hints or {}
-        for impact in getattr(self.scan, "config_impacts", []) or []:
-            if isinstance(impact, dict):
-                related_files = set(impact.get("related_files", []))
-                file_path = impact.get("file_path", "")
-                key = impact.get("key", "")
-            else:
-                related_files = set(getattr(impact, "related_files", []) or [])
-                file_path = getattr(impact, "file_path", "")
-                key = getattr(impact, "key", "")
-            if not key:
-                continue
-            if (
-                hints.get("is_introduction_page")
-                or file_path in tracked_files
-                or related_files & tracked_files
-            ):
-                expected.append(key)
-
-        expected = [item for item in dict.fromkeys(expected) if item]
-        if not expected:
-            return
-
-        content_lower = content.lower()
-        mentioned = [key for key in expected if key.lower() in content_lower]
-        if mentioned:
-            return
-
-        result.missing_config_keys = expected[:8]
-        result.warnings.append(
-            f"Config grounding missing key references: {', '.join(result.missing_config_keys[:4])}"
-        )
-        # Warning-only: config-key grounding is too coarse — Getting Started
-        # pages legitimately summarise rather than enumerate every env var.
-        # See docs/validator_demotions.md.
-        _ = bucket
-
-    def _check_integration_grounding(
-        self,
-        content: str,
-        bucket: DocBucket,
-        evidence: AssembledEvidence | None,
-        result: ValidationResult,
-    ) -> None:
-        if evidence is None or not evidence.integration_context:
-            return
-
-        hints = bucket.generation_hints or {}
-        owned_files = set(bucket.owned_files)
-        bucket_text = " ".join([bucket.title, bucket.slug, bucket.description]).lower()
-
-        expected: list[str] = []
-        all_identities: list[str] = []
-        for identity in getattr(self.scan, "integration_identities", []) or []:
-            display_name = getattr(identity, "display_name", "")
-            name = getattr(identity, "name", "")
-            files = set(getattr(identity, "files", []) or [])
-            label = display_name or name
-            if not label:
-                continue
-            all_identities.append(label)
-
-            tokens = self._integration_name_tokens(label)
-            bucket_mentions_identity = bool(tokens) and any(
-                token in bucket_text for token in tokens
-            )
-
-            if files & owned_files:
-                expected.append(label)
-                continue
-
-            if not hints.get("include_integration_detail"):
-                continue
-
-            if bucket.bucket_type == "integration":
-                if bucket_mentions_identity:
-                    expected.append(label)
-            elif not hints.get("is_introduction_page") and bucket_mentions_identity:
-                expected.append(label)
-
-        if (
-            not expected
-            and bucket.bucket_type == "integration"
-            and hints.get("include_integration_detail")
-        ):
-            if len(all_identities) == 1:
-                expected = all_identities[:]
-            else:
-                expected = [
-                    label
-                    for label in all_identities
-                    if any(
-                        token in bucket_text
-                        for token in self._integration_name_tokens(label)
-                    )
-                ]
-
-        expected = [item for item in dict.fromkeys(expected) if item]
-        if not expected:
-            return
-
-        content_lower = content.lower()
-
-        # Use token-based partial matching: an integration name is "covered" if any
-        # of its meaningful tokens appear in the content. This handles paraphrasing
-        # like "Amazon Web Services" vs "AWS" or "Gupshup WhatsApp" vs "WhatsApp".
-        def _is_covered(name: str) -> bool:
-            if name.lower() in content_lower:
-                return True
-            tokens = self._integration_name_tokens(name)
-            return bool(tokens) and any(token in content_lower for token in tokens)
-
-        missing = [name for name in expected if not _is_covered(name)]
-        if not missing:
-            return
-
-        result.missing_integrations = missing[:8]
-        result.warnings.append(
-            f"Integration context missing named references: {', '.join(result.missing_integrations[:4])}"
-        )
-        # Warning-only: "expected integrations" are inferred from token
-        # overlap between integration names and bucket text, so unrelated
-        # pages get phantom requirements (e.g. a DB page expected to
-        # mention Haptik Chatbot). See docs/validator_demotions.md.
-        _ = (hints, expected, missing)
-
-    @staticmethod
-    def _integration_name_tokens(value: str) -> list[str]:
-        return [
-            token
-            for token in re.findall(r"[a-z0-9]+", value.lower())
-            if len(token) >= 3
-        ]
-
-    def _check_citation_coverage(
-        self,
-        content: str,
-        bucket: DocBucket,
-        result: ValidationResult,
-    ) -> None:
-        """Warn when many code-entity mentions lack file:line citations."""
-        symbol_mentions = [
-            m
-            for m in re.findall(r"`([A-Za-z_][A-Za-z0-9_]{3,}(?:\(\))?)`", content)
-            if "/" not in m and "." not in m
-        ]
-        if not symbol_mentions:
-            return
-        uncited = [
-            s
-            for s in symbol_mentions
-            if not re.search(
-                re.escape(s) + r".{0,300}[a-zA-Z][a-zA-Z0-9_./-]+\.[a-zA-Z]{1,8}:\d+",
-                content,
-                re.DOTALL,
-            )
-        ]
-        pct = len(uncited) / len(symbol_mentions)
-        if pct > 0.6 and len(uncited) > 5:
-            result.warnings.append(
-                f"Low citation coverage: {len(uncited)}/{len(symbol_mentions)} "
-                f"code-entity mentions have no file:line citation nearby — "
-                f"add `filepath:line` after each function/class mention"
-            )

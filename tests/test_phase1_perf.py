@@ -103,7 +103,15 @@ def test_evidence_reads_from_file_contents_cache(tmp_path: Path) -> None:
             "app.py": ParsedFile(
                 path=Path("app.py"),
                 language="python",
-                symbols=[Symbol(name="run", kind="function", signature="def run():", start_line=1, end_line=2)],
+                symbols=[
+                    Symbol(
+                        name="run",
+                        kind="function",
+                        signature="def run():",
+                        start_line=1,
+                        end_line=2,
+                    )
+                ],
                 imports=[],
             )
         },
@@ -201,13 +209,19 @@ def test_resolve_repo_endpoints_skips_js_index_when_no_js_framework() -> None:
 
     # file_contents includes .ts/.go files but no JS/Go framework is present,
     # so those indexes must not be built even though matching files exist.
-    with patch.object(
-        repo_resolver, "_build_js_index", wraps=repo_resolver._build_js_index
-    ) as js_spy, patch.object(
-        repo_resolver, "_build_go_index", wraps=repo_resolver._build_go_index
-    ) as go_spy, patch.object(
-        repo_resolver, "_build_python_index", wraps=repo_resolver._build_python_index
-    ) as py_spy:
+    with (
+        patch.object(
+            repo_resolver, "_build_js_index", wraps=repo_resolver._build_js_index
+        ) as js_spy,
+        patch.object(
+            repo_resolver, "_build_go_index", wraps=repo_resolver._build_go_index
+        ) as go_spy,
+        patch.object(
+            repo_resolver,
+            "_build_python_index",
+            wraps=repo_resolver._build_python_index,
+        ) as py_spy,
+    ):
         result = resolve_repo_endpoints(
             Path("."),
             [endpoint],
@@ -242,13 +256,13 @@ def test_resolve_repo_endpoints_only_builds_js_index_for_express_fastify() -> No
         framework="express",
     )
 
-    with patch.object(
-        repo_resolver, "_build_js_index", wraps=repo_resolver._build_js_index
-    ) as js_spy, patch.object(
-        repo_resolver, "_build_go_index"
-    ) as go_spy, patch.object(
-        repo_resolver, "_build_python_index"
-    ) as py_spy:
+    with (
+        patch.object(
+            repo_resolver, "_build_js_index", wraps=repo_resolver._build_js_index
+        ) as js_spy,
+        patch.object(repo_resolver, "_build_go_index") as go_spy,
+        patch.object(repo_resolver, "_build_python_index") as py_spy,
+    ):
         result = resolve_repo_endpoints(
             Path("."),
             [endpoint],
@@ -344,12 +358,14 @@ def test_generation_backoff_is_capped() -> None:
     """
     from unittest.mock import MagicMock, patch
 
-    from deepdoc.generator import generation as generation_mod
+    from deepdoc.generator import page_lifecycle
     from deepdoc.generator.generation import BucketGenerationEngine
 
     engine = object.__new__(BucketGenerationEngine)
     engine.generator = MagicMock()
-    engine.generator.generate.side_effect = RuntimeError("simulated 500 internal server error")
+    engine.generator.generate.side_effect = RuntimeError(
+        "simulated 500 internal server error"
+    )
 
     fake_bucket = MagicMock()
     fake_bucket.title = "Fake Bucket"
@@ -357,8 +373,9 @@ def test_generation_backoff_is_capped() -> None:
     fake_evidence.bucket = fake_bucket
 
     sleeps: list[float] = []
-    with patch.object(generation_mod, "MAX_RETRIES", 8), patch(
-        "time.sleep", side_effect=sleeps.append
+    with (
+        patch.object(page_lifecycle, "MAX_RETRIES", 8),
+        patch("time.sleep", side_effect=sleeps.append),
     ):
         with pytest.raises(RuntimeError):
             engine._call_with_retry(fake_evidence, "", "", "")

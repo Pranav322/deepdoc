@@ -98,7 +98,7 @@ Extend the `_v2` modules rather than adding parallel flows.
 - Detectors **fail closed**: emit a route, runtime task or ORM fact only with
   proof (an import, a proven receiver, executable code). Unresolved stays
   unresolved. Never guess.
-- Repo-aware route fixes go in `parser/routes/repo_resolver.py`, not the planner.
+- In `parser/routes/`, `repo_resolver.py` coordinates resolution. Django and FastAPI own their logic in `django_resolver.py` and `fastapi_resolver.py`. Keep shared Python imports and constants in `python_index.py`.
 - Skipped before reading: minified, `dist/`/`build/`/`vendor/`/`node_modules/`,
   over `scan.max_source_bytes`, binary. Don't share a tree-sitter `Parser`
   across scan workers.

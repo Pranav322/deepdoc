@@ -1,0 +1,114 @@
+{
+  "90": {
+    "source_context": "",
+    "endpoints_detail": "- POST /send \u2192 deliver (`jobs.py:2`)",
+    "integration_context": "",
+    "cluster_context": "",
+    "artifact_context": "",
+    "graph_context": "",
+    "cross_ref_context": "",
+    "database_context": "",
+    "runtime_context": "**Runtime Surfac\n... [trimmed to model context budget]",
+    "plan_summary_context": "",
+    "repo_docs_context": "",
+    "total_evidence_chars": 90,
+    "compressed_cards_context": "",
+    "files_included_raw": 0,
+    "files_compressed": 2,
+    "compressed_file_paths": [
+      "helper.py",
+      "jobs.py"
+    ],
+    "coverage_files_total": 2,
+    "helper_context": "",
+    "flow_context": "",
+    "evidence_file_paths": [
+      "generated.py",
+      "helper.py",
+      "jobs.py"
+    ],
+    "config_env_context": "",
+    "evidence_budget_chars": 90,
+    "evidence_chars_used": 90,
+    "trimmed_contexts": [
+      "runtime_context",
+      "graph_context",
+      "compressed_cards_context"
+    ],
+    "prompt_input_tokens": 0,
+    "prompt_tokens_estimated": false,
+    "prompt_omitted_contexts": []
+  },
+  "360": {
+    "source_context": "\n### File: `jobs.py` (7 lines)\n**Symbols:**\n- function `deliver` (line 2) \u2b50\n- function `unused` (line 4)\n- function `unrelated` (line 6)\n\n**Imports**: import os\n\n```python\nimport os\n\n# [Owned symbols only \u2014 1 of 3 in file]\n\ndef deliver():\n    return 'owned body'\n```\n",
+    "endpoints_detail": "- POST /send \u2192 deliver (`jobs.py:2`)",
+    "integration_context": "",
+    "cluster_context": "",
+    "artifact_context": "",
+    "graph_context": "",
+    "cross_ref_context": "",
+    "database_context": "",
+    "runtime_context": "**Runtime Surface I\n... [trimmed to model context budget]",
+    "plan_summary_context": "",
+    "repo_docs_context": "",
+    "total_evidence_chars": 360,
+    "compressed_cards_context": "",
+    "files_included_raw": 1,
+    "files_compressed": 1,
+    "compressed_file_paths": [
+      "helper.py"
+    ],
+    "coverage_files_total": 2,
+    "helper_context": "",
+    "flow_context": "",
+    "evidence_file_paths": [
+      "generated.py",
+      "helper.py",
+      "jobs.py"
+    ],
+    "config_env_context": "",
+    "evidence_budget_chars": 360,
+    "evidence_chars_used": 360,
+    "trimmed_contexts": [
+      "runtime_context",
+      "graph_context",
+      "compressed_cards_context"
+    ],
+    "prompt_input_tokens": 0,
+    "prompt_tokens_estimated": false,
+    "prompt_omitted_contexts": []
+  },
+  "8000": {
+    "source_context": "\n### File: `jobs.py` (7 lines)\n**Symbols:**\n- function `deliver` (line 2) \u2b50\n- function `unused` (line 4)\n- function `unrelated` (line 6)\n\n**Imports**: import os\n\n```python\nimport os\n\n# [Owned symbols only \u2014 1 of 3 in file]\n\ndef deliver():\n    return 'owned body'\n```\n\n\n### File: `helper.py` (2 lines)\n**Symbols:**\n- function `helper` (line 1)\n\n```python\ndef helper():\n    return 1\n```\n",
+    "endpoints_detail": "- POST /send \u2192 deliver (`jobs.py:2`)",
+    "integration_context": "",
+    "cluster_context": "",
+    "artifact_context": "",
+    "graph_context": "**Static dependency edges** (use these to seed your Mermaid diagrams):\n- `jobs.py` \u2192 imports \u2192 `import os`",
+    "cross_ref_context": "",
+    "database_context": "",
+    "runtime_context": "**Runtime Surface Information**\n\n\n### Tasks\n\n- `deliver` (`jobs.py`)",
+    "plan_summary_context": "",
+    "repo_docs_context": "",
+    "total_evidence_chars": 595,
+    "compressed_cards_context": "",
+    "files_included_raw": 2,
+    "files_compressed": 0,
+    "compressed_file_paths": [],
+    "coverage_files_total": 2,
+    "helper_context": "",
+    "flow_context": "",
+    "evidence_file_paths": [
+      "generated.py",
+      "helper.py",
+      "jobs.py"
+    ],
+    "config_env_context": "",
+    "evidence_budget_chars": 8000,
+    "evidence_chars_used": 595,
+    "trimmed_contexts": [],
+    "prompt_input_tokens": 0,
+    "prompt_tokens_estimated": false,
+    "prompt_omitted_contexts": []
+  }
+}

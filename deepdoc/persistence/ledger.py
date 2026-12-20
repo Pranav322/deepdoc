@@ -1,0 +1,290 @@
+"""Generation ledger, stale-bucket detection, and safe stale-file cleanup."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import re as _re
+from typing import Any
+
+from ..plan_contract import bucket_output_path
+from ..v2_models import DocPlan, tracked_bucket_files
+from .io import LEDGER_FILE, _now_iso, _state_dir, atomic_write_json
+
+
+def save_generation_ledger(
+    results: list[Any],
+    repo_root: Path,
+    output_dir: Path,
+    file_content_hashes: dict[str, str] | None = None,
+) -> None:
+    """Save a per-page generation record to .deepdoc/ledger.json."""
+    ledger: dict[str, Any] = {}
+    existing = load_generation_ledger(repo_root)
+    ledger.update(existing)
+
+    for result in results:
+        bucket = result.bucket
+        is_success = result.content is not None and not result.error
+
+        # Preserve last known good record on transient failure.
+        if not is_success:
+            existing_record = ledger.get(bucket.slug)
+            if existing_record and existing_record.get("success"):
+                existing_record["last_failed_at"] = _now_iso()
+                existing_record["last_error"] = result.error
+                existing_record["last_failed_retries"] = getattr(result, "retries", 0)
+                ledger[bucket.slug] = existing_record
+                continue
+
+        record: dict[str, Any] = {
+            "slug": bucket.slug,
+            "title": bucket.title,
+            "bucket_type": bucket.bucket_type,
+            "section": bucket.section,
+            "publication_tier": getattr(bucket, "publication_tier", "core"),
+            "source_kind_summary": getattr(bucket, "source_kind_summary", {}),
+            "generation_hints": getattr(bucket, "generation_hints", {}),
+            "doc_path": bucket_output_path(bucket),
+            "success": is_success,
+            "error": result.error,
+            "generated_at": _now_iso(),
+            "elapsed_seconds": round(result.elapsed_seconds, 2),
+            "retries": getattr(result, "retries", 0),
+        }
+
+        if result.content:
+            record["word_count"] = len(result.content.split())
+            record["mermaid_block_count"] = len(
+                _re.findall(r"```mermaid", result.content)
+            )
+        else:
+            record["word_count"] = 0
+            record["mermaid_block_count"] = 0
+
+        if result.validation:
+            record["validation"] = {
+                "is_valid": result.validation.is_valid,
+                "warnings": result.validation.warnings,
+                "missing_sections": result.validation.missing_sections,
+            }
+
+        file_hashes: dict[str, str] = {}
+        cached_hashes = file_content_hashes or {}
+        for src_file in tracked_bucket_files(bucket):
+            if cached_hashes.get(src_file):
+                file_hashes[src_file] = cached_hashes[src_file]
+                continue
+            src_path = repo_root / src_file
+            if src_path.exists():
+                try:
+                    content = src_path.read_text(encoding="utf-8", errors="replace")
+                    file_hashes[src_file] = hashlib.sha256(
+                        content.encode("utf-8")
+                    ).hexdigest()[:16]
+                except Exception:
+                    pass
+        record["file_hashes"] = file_hashes
+
+        record.pop("last_failed_at", None)
+        record.pop("last_error", None)
+        record.pop("last_failed_retries", None)
+
+        ledger[bucket.slug] = record
+
+    atomic_write_json(_state_dir(repo_root) / LEDGER_FILE, ledger)
+
+
+def load_generation_ledger(repo_root: Path) -> dict[str, Any]:
+    """Load the generation ledger. Returns {slug: record} dict."""
+    path = _state_dir(repo_root) / LEDGER_FILE
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def prune_generation_ledger(repo_root: Path, keep_slugs: set[str]) -> None:
+    """Remove stale bucket records from the generation ledger."""
+    ledger = load_generation_ledger(repo_root)
+    if not ledger:
+        return
+
+    pruned = {slug: record for slug, record in ledger.items() if slug in keep_slugs}
+    atomic_write_json(_state_dir(repo_root) / LEDGER_FILE, pruned)
+
+
+def cleanup_stale_generated_files(
+    repo_root: Path,
+    output_dir: Path,
+    keep_slugs: set[str],
+    previous_ledger: dict[str, Any] | None = None,
+) -> list[str]:
+    """Delete previously generated Markdown pages that no longer belong to the plan.
+
+    Only files tracked in the generation ledger are eligible for deletion.
+    """
+    ledger = (
+        previous_ledger
+        if previous_ledger is not None
+        else load_generation_ledger(repo_root)
+    )
+    deleted: list[str] = []
+
+    for slug, record in ledger.items():
+        if slug in keep_slugs:
+            continue
+
+        doc_rel = record.get("doc_path") or _fallback_doc_path(record)
+        if not doc_rel:
+            continue
+
+        doc_path = output_dir / doc_rel
+        try:
+            resolved = doc_path.resolve()
+            output_root = output_dir.resolve()
+            if output_root not in resolved.parents and resolved != output_root:
+                continue
+        except Exception:
+            continue
+
+        if doc_path.exists() and doc_path.is_file():
+            doc_path.unlink()
+            deleted.append(doc_rel)
+            _prune_empty_parents(doc_path, output_dir)
+
+    return deleted
+
+
+def find_stale_buckets(
+    plan: DocPlan,
+    repo_root: Path,
+    output_dir: Path | None = None,
+) -> list[str]:
+    """Compare current file hashes to ledger records. Returns stale bucket slugs."""
+    ledger = load_generation_ledger(repo_root)
+    stale: list[str] = []
+
+    for bucket in plan.buckets:
+        slug = bucket.slug
+        record = ledger.get(slug)
+
+        if not record:
+            stale.append(slug)
+            continue
+
+        if not record.get("success", False):
+            stale.append(slug)
+            continue
+
+        if output_dir is not None:
+            doc_rel = record.get("doc_path") or _fallback_doc_path(record)
+            if doc_rel:
+                doc_path = output_dir / doc_rel
+                if not doc_path.exists():
+                    stale.append(slug)
+                    continue
+                if _doc_quality_requires_regeneration(doc_path, record):
+                    stale.append(slug)
+                    continue
+
+        recorded_hashes = record.get("file_hashes", {})
+        changed = False
+        for src_file in tracked_bucket_files(bucket):
+            src_path = repo_root / src_file
+            if not src_path.exists():
+                if src_file in recorded_hashes:
+                    changed = True
+                    break
+                continue
+            try:
+                content = src_path.read_text(encoding="utf-8", errors="replace")
+                current_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+                if (
+                    src_file not in recorded_hashes
+                    or recorded_hashes[src_file] != current_hash
+                ):
+                    changed = True
+                    break
+            except Exception:
+                changed = True
+                break
+
+        if changed:
+            stale.append(slug)
+
+    return stale
+
+
+def _doc_quality_requires_regeneration(doc_path: Path, record: dict[str, Any]) -> bool:
+    """Return True when an existing generated page is known low-trust."""
+    validation = record.get("validation") or {}
+    if validation and validation.get("is_valid") is False:
+        return True
+    try:
+        content = doc_path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return True
+    invalid_markers = (
+        'deepdoc_status: "invalid"',
+        "deepdoc_status: invalid",
+        "stub: true",
+        "deepdoc_stub: true",
+    )
+    return any(marker in content for marker in invalid_markers)
+
+
+def ledger_summary(repo_root: Path) -> dict[str, Any]:
+    """Return a high-level summary of the generation ledger."""
+    ledger = load_generation_ledger(repo_root)
+    if not ledger:
+        return {"total": 0}
+
+    total = len(ledger)
+    successful = sum(1 for r in ledger.values() if r.get("success"))
+    failed = total - successful
+    total_words = sum(r.get("word_count", 0) for r in ledger.values())
+    total_diagrams = sum(r.get("mermaid_block_count", 0) for r in ledger.values())
+    by_type: dict[str, int] = {}
+    for r in ledger.values():
+        bt = r.get("bucket_type", "unknown")
+        by_type[bt] = by_type.get(bt, 0) + 1
+
+    return {
+        "total": total,
+        "successful": successful,
+        "failed": failed,
+        "total_words": total_words,
+        "total_diagrams": total_diagrams,
+        "by_bucket_type": by_type,
+    }
+
+
+def _fallback_doc_path(record: dict[str, Any]) -> str | None:
+    slug = record.get("slug")
+    if not slug:
+        return None
+    hints = record.get("generation_hints", {})
+    if hints.get("is_introduction_page"):
+        return "index.md"
+    return f"{slug}.md"
+
+
+def _prune_empty_parents(path: Path, stop_at: Path) -> None:
+    current = path.parent
+    stop = stop_at.resolve()
+    while True:
+        try:
+            if current.resolve() == stop:
+                break
+        except Exception:
+            break
+
+        try:
+            current.rmdir()
+        except OSError:
+            break
+        current = current.parent

@@ -101,7 +101,9 @@ deepdoc/
     documentation.py         # Documentation roles and summaries
     sources.py               # File workers and ordered result collection
     indexing.py              # Optional repository model and persistent index
-    runtime.py, integrations.py, artifacts.py, database.py  # Phase 2 extraction
+    runtime.py               # Source eligibility, dispatch linking and deduplication
+    runtime_detectors/       # Python, JS/TS/Vue, PHP and Go extraction
+    integrations.py, artifacts.py, database.py  # Other Phase 2 extraction
   parser/routes/             # Per-framework route detection
   chatbot/                   # Chatbot service, indexer, retrieval, FastAPI app
   site/builder/              # Fumadocs Next.js scaffold generators

@@ -15,6 +15,8 @@ from ..source_metadata import (
 from ..v2_models import DocPlan, RepoScan
 from .chunk_context import (
     EMPTY_LINK_INFO,
+    _backend_framework_lines as _backend_framework_lines,
+    _vue_framework_lines as _vue_framework_lines,
     _bucket_map,
     _bucket_tier_map,
     _endpoint_index,
@@ -24,6 +26,7 @@ from .chunk_context import (
     _trust_score,
 )
 from .linking import LinkInfo, build_plan_link_maps
+from .relationship_chunks import _graph_node_label as _graph_node_label
 from .relationship_chunks import build_call_graph_chunks as build_call_graph_chunks
 from .relationship_chunks import (
     build_graph_relation_chunks as build_graph_relation_chunks,

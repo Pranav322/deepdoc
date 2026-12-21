@@ -43,11 +43,14 @@ def evidence_priority(record: Any, profile: dict[str, Any]) -> float:
 
 
 def sort_hits(
-    hits: list[RetrievedChunk], profile: dict[str, Any]
+    hits: list[RetrievedChunk],
+    profile: dict[str, Any],
+    *,
+    priority: Callable[[Any, dict[str, Any]], float],
 ) -> list[RetrievedChunk]:
     return sorted(
         hits,
-        key=lambda hit: (evidence_priority(hit.record, profile), hit.score),
+        key=lambda hit: (priority(hit.record, profile), hit.score),
         reverse=True,
     )
 
@@ -151,6 +154,9 @@ def rerank(
     retrieval_cfg: dict[str, Any],
     *,
     chat_client: Any,
+    sort_group: Callable[[list[RetrievedChunk], dict[str, Any]], list[RetrievedChunk]],
+    balance: Callable[..., list[RetrievedChunk]],
+    priority: Callable[[Any, dict[str, Any]], float],
     question_support_profile: Callable[[str], dict[str, Any]],
 ) -> tuple[
     list[RetrievedChunk],
@@ -163,10 +169,10 @@ def rerank(
     def fallback():
         profile = question_support_profile(question)
         return (
-            sort_hits(code_hits, profile),
-            sort_hits(artifact_hits, profile),
-            sort_hits(doc_hits, profile),
-            sort_hits(relationship_hits, profile),
+            sort_group(code_hits, profile),
+            sort_group(artifact_hits, profile),
+            sort_group(doc_hits, profile),
+            sort_group(relationship_hits, profile),
         )
 
     if not retrieval_cfg.get("rerank", False):
@@ -182,7 +188,7 @@ def rerank(
     if not all_hits:
         return code_hits, artifact_hits, doc_hits, relationship_hits
 
-    candidates = balanced_rerank_candidates(
+    candidates = balance(
         candidate_limit,
         per_kind_limit,
         code_hits,
@@ -211,7 +217,7 @@ def rerank(
         scored_hits = sorted(
             zip(scores, candidates, strict=False),
             key=lambda item: (
-                item[0] + evidence_priority(item[1].record, profile),
+                item[0] + priority(item[1].record, profile),
                 item[1].score,
             ),
             reverse=True,

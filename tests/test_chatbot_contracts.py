@@ -120,3 +120,36 @@ def test_relationship_index_prompt_and_citations(tmp_path):
         ),
     }
     assert actual == json.loads(BASELINE.read_text(encoding="utf-8"))
+
+
+def test_original_chunker_helper_paths():
+    from deepdoc.chatbot import chunker, chunk_context, relationship_chunks
+
+    assert chunker._backend_framework_lines is chunk_context._backend_framework_lines
+    assert chunker._vue_framework_lines is chunk_context._vue_framework_lines
+    assert chunker._graph_node_label is relationship_chunks._graph_node_label
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_ranking_dispatches_through_service_hooks(tmp_path, enabled):
+    service = _load(tmp_path)
+    hits = [_hit("first"), _hit("preferred")]
+    with (
+        patch.object(service, "_sort_hits", wraps=service._sort_hits) as sort,
+        patch.object(
+            service,
+            "_balanced_rerank_candidates",
+            wraps=service._balanced_rerank_candidates,
+        ) as balance,
+        patch.object(
+            service,
+            "_evidence_priority",
+            side_effect=lambda record, profile: (
+                20 if record.chunk_id == "preferred" else 0
+            ),
+        ),
+    ):
+        ranked, *_ = service._rerank("login", hits, [], [], [], {"rerank": enabled})
+        assert ranked == hits[::-1]
+        assert balance.call_count == int(enabled)
+        assert sort.call_count == (0 if enabled else 4)

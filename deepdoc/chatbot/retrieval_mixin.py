@@ -460,7 +460,7 @@ class RetrievalMixin:
     def _sort_hits(
         self, hits: list[RetrievedChunk], profile: dict[str, Any]
     ) -> list[RetrievedChunk]:
-        return ranking.sort_hits(hits, profile)
+        return ranking.sort_hits(hits, profile, priority=self._evidence_priority)
 
     def _merge_hits(
         self,
@@ -844,6 +844,9 @@ class RetrievalMixin:
             retrieval_cfg,
             chat_client=self.chat_client,
             question_support_profile=self._question_support_profile,
+            sort_group=self._sort_hits,
+            balance=self._balanced_rerank_candidates,
+            priority=self._evidence_priority,
         )
 
     def _balanced_rerank_candidates(

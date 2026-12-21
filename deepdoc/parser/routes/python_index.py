@@ -17,6 +17,8 @@ class PythonImportIndex:
     imports: dict[str, str] = field(default_factory=dict)
     constants: dict[str, str] = field(default_factory=dict)
     import_symbols: dict[str, tuple[str, str]] = field(default_factory=dict)
+    class_constants: dict[str, dict[str, str]] = field(default_factory=dict)
+    object_classes: dict[str, str] = field(default_factory=dict)
 
 
 _CONST_NAME_RE = re.compile(r"""^[A-Z][A-Z0-9_]*$""")
@@ -28,12 +30,13 @@ def _index_python_module(
     imports: dict[str, str] = {}
     constants: dict[str, str] = {}
     import_symbols: dict[str, tuple[str, str]] = {}
+    class_constants: dict[str, dict[str, str]] = {}
+    object_classes: dict[str, str] = {}
+
     try:
         module = ast.parse(content)
     except SyntaxError:
-        return PythonImportIndex(
-            imports=imports, constants=constants, import_symbols=import_symbols
-        )
+        return PythonImportIndex()
 
     for node in module.body:
         if isinstance(node, ast.Import):
@@ -49,6 +52,7 @@ def _index_python_module(
                     import_symbols[symbol_key] = (resolved, "")
                     if "." not in symbol_key:
                         import_symbols[alias] = (resolved, "")
+
         elif isinstance(node, ast.ImportFrom):
             module_spec = f"{'.' * node.level}{node.module or ''}"
             for alias_node in node.names:
@@ -62,6 +66,7 @@ def _index_python_module(
                 if resolved:
                     imports[alias] = resolved
                     import_symbols[alias] = (resolved, clean_name)
+
         elif isinstance(node, ast.Assign):
             if isinstance(node.value, ast.Constant) and isinstance(
                 node.value.value, str
@@ -69,17 +74,53 @@ def _index_python_module(
                 for target in node.targets:
                     if isinstance(target, ast.Name) and _CONST_NAME_RE.match(target.id):
                         constants[target.id] = node.value.value
-        elif (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and isinstance(node.value, ast.Constant)
-            and isinstance(node.value.value, str)
-            and _CONST_NAME_RE.match(node.target.id)
-        ):
-            constants[node.target.id] = node.value.value
+
+            elif isinstance(node.value, ast.Call) and isinstance(
+                node.value.func, ast.Name
+            ):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        object_classes[target.id] = node.value.func.id
+
+        elif isinstance(node, ast.AnnAssign):
+            if (
+                isinstance(node.target, ast.Name)
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+                and _CONST_NAME_RE.match(node.target.id)
+            ):
+                constants[node.target.id] = node.value.value
+
+        elif isinstance(node, ast.ClassDef):
+            attributes: dict[str, str] = {}
+
+            for class_node in node.body:
+                if isinstance(class_node, (ast.Assign, ast.AnnAssign)):
+                    value = class_node.value
+                    if not isinstance(value, ast.Constant) or not isinstance(
+                        value.value, str
+                    ):
+                        continue
+
+                    targets = (
+                        class_node.targets
+                        if isinstance(class_node, ast.Assign)
+                        else [class_node.target]
+                    )
+
+                    for target in targets:
+                        if isinstance(target, ast.Name):
+                            attributes[target.id] = value.value
+
+            if attributes:
+                class_constants[node.name] = attributes
 
     return PythonImportIndex(
-        imports=imports, constants=constants, import_symbols=import_symbols
+        imports=imports,
+        constants=constants,
+        import_symbols=import_symbols,
+        class_constants=class_constants,
+        object_classes=object_classes,
     )
 
 

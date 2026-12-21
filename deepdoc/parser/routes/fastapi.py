@@ -186,19 +186,47 @@ def _resolve_static_str(
 ) -> str | None:
     if expr is None:
         return None
+
     if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
         return expr.value if len(expr.value) <= _MAX_ROUTE_TEXT else None
+
     if isinstance(expr, ast.Name):
         return str_bindings.get(expr.id)
+
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
         left = _resolve_static_str(expr.left, str_bindings)
         right = _resolve_static_str(expr.right, str_bindings)
+
         if (
             left is not None
             and right is not None
             and len(left) + len(right) <= _MAX_ROUTE_TEXT
         ):
             return left + right
+
+    if isinstance(expr, ast.JoinedStr):
+        parts = []
+
+        for value in expr.values:
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                parts.append(value.value)
+
+            elif isinstance(value, ast.FormattedValue):
+                if value.conversion != -1 or value.format_spec is not None:
+                    return None
+
+                part = _resolve_static_str(value.value, str_bindings)
+                if part is None:
+                    return None
+
+                parts.append(part)
+
+            else:
+                return None
+
+        result = "".join(parts)
+        return result if len(result) <= _MAX_ROUTE_TEXT else None
+
     return None
 
 

@@ -735,3 +735,50 @@ def test_fastapi_does_not_combine_mutually_exclusive_mounts(tmp_path):
             "else:\n    app.include_router(parent, prefix='/parent')\n"
         ),
     ) == {"/leaf/items"}
+
+
+def test_fastapi_resolves_prefix_from_settings_object(tmp_path: Path):
+    _write(
+        tmp_path,
+        "main.py",
+        (
+            "from fastapi import FastAPI, APIRouter\n"
+            "from config import settings\n"
+            "app = FastAPI()\n"
+            "api_router = APIRouter()\n"
+            "@api_router.get('/users/me')\n"
+            "def get_user(): pass\n"
+            "app.include_router(api_router, prefix=settings.API_V1_STR)\n"
+        ),
+    )
+
+    _write(
+        tmp_path,
+        "config.py",
+        (
+            "from pydantic_settings import BaseSettings\n"
+            "class Settings(BaseSettings):\n"
+            "    API_V1_STR: str = '/api/v1'\n"
+            "settings = Settings()\n"
+        ),
+    )
+
+    routes = {route[1] for route in _published_routes(tmp_path)}
+    assert "/api/v1/users/me" in routes
+
+
+def test_fastapi_resolves_f_string_prefix(tmp_path: Path):
+    source = (
+        "from fastapi import FastAPI, APIRouter\n"
+        "API_VERSION = 'v1'\n"
+        "prefix = f'/api/{API_VERSION}'\n"
+        "app = FastAPI()\n"
+        "router = APIRouter()\n"
+        "@router.get('/users/me')\n"
+        "def get_user(): pass\n"
+        "app.include_router(router, prefix=prefix)\n"
+    )
+
+    routes = _route_paths(tmp_path, source)
+
+    assert "/api/v1/users/me" in routes

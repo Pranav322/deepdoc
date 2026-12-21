@@ -33,8 +33,12 @@ def _observe(monkeypatch, owner, names, events):
         )
 
 
-@pytest.mark.parametrize("reuse", [False, True])
-def test_generation_order_and_warning(workflows, tmp_repo, monkeypatch, capsys, reuse):
+@pytest.mark.parametrize(
+    "reuse,chatbot_failure", [(False, False), (True, False), (False, True)]
+)
+def test_generation_order_and_warning(
+    workflows, tmp_repo, monkeypatch, capsys, reuse, chatbot_failure
+):
     pipeline, _ = workflows
     events = []
     plan = make_plan([make_bucket("Auth", "auth", ["auth.py"])])
@@ -81,6 +85,12 @@ def test_generation_order_and_warning(workflows, tmp_repo, monkeypatch, capsys, 
         original(*args, **kwargs)
 
     monkeypatch.setattr(generation, "save_sync_state", persist)
+    if chatbot_failure:
+        monkeypatch.setattr(generation, "chatbot_enabled", lambda cfg: True)
+        monkeypatch.setattr(
+            "deepdoc.chatbot.indexer.ChatbotIndexer.sync_full",
+            Mock(side_effect=RuntimeError("index offline")),
+        )
     stats = pipeline.run()
     assert events == [
         "generate",
@@ -97,7 +107,14 @@ def test_generation_order_and_warning(workflows, tmp_repo, monkeypatch, capsys, 
     ]
     assert generation.bucket_plan_docs.call_count == int(not reuse)
     assert ("plan" in stats["timings"]) is not reuse
-    assert stats["status"] == load_sync_state(tmp_repo)["status"] == "success"
+    expected = "partial" if chatbot_failure else "success"
+    assert stats["status"] == load_sync_state(tmp_repo)["status"] == expected
+    receipt = generation.save_sync_receipt.call_args.args[1]
+    assert receipt["chatbot_failed"] is chatbot_failure
+    assert receipt["status"] == expected
+    if chatbot_failure:
+        assert stats["chatbot_error"] == "index offline"
+        assert not load_sync_state(tmp_repo).get("last_synced_commit")
     assert "Glossary auto-link skipped: broken glossary" in capsys.readouterr().out
     assert (tmp_repo / ".deepdoc").resolve() not in io._LOCKED_REPOS
 

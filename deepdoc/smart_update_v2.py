@@ -1,20 +1,7 @@
-"""V2 Smart Update — decides whether to replan or just regenerate stale buckets.
+"""Incremental updates for bucket plans.
 
-Phase 5 of the bucket-based doc pipeline.
-
-Decision logic:
-  1. Load the saved plan + ledger from persistence_v2
-  2. Detect changed files (via git diff or manifest staleness)
-  3. Classify the change set:
-     - TRIVIAL: only content changed within existing files → regenerate stale buckets only
-     - STRUCTURAL: new files added, files deleted, or >REPLAN_THRESHOLD% of files changed
-       → trigger a full replan + regeneration
-     - NEW_INTEGRATION: new integration signals detected in changed files
-       → trigger a targeted replan (keep existing buckets, add new ones)
-  4. Execute the appropriate strategy
-  5. Update ledger and manifest
-
-The replan threshold is configurable (default 20% of total files).
+ChangeSet chooses no-op, incremental regeneration or a targeted replan.
+Only an explicit request or an engine fingerprint mismatch forces a full replan.
 """
 
 from __future__ import annotations
@@ -208,9 +195,6 @@ class SmartUpdater:
         self, since: str = "HEAD~1", force_replan: bool = False
     ) -> dict[str, Any]:
         """Run smart update. Returns stats dict."""
-        stats: dict[str, Any] = {}
-
-        # ── Step 1: Load saved state ───────────────────────────────────
         plan = load_plan(self.repo_root)
         if plan is None or not hasattr(plan, "buckets"):
             console.print(
@@ -218,6 +202,19 @@ class SmartUpdater:
             )
             return {"status": "no_plan"}
 
+        sync_plan = self._prepare_update(plan, since=since, force_replan=force_replan)
+        stats = self._describe_sync_plan(sync_plan)
+        if sync_plan.strategy == "noop":
+            return self._finish_noop(plan, sync_plan, stats)
+        run_result = self._execute_strategy(plan, sync_plan)
+        self._record_update_stats(stats, run_result)
+        self._publish_update(plan, sync_plan, run_result)
+        self._print_update_summary(stats)
+        return stats
+
+    def _prepare_update(
+        self, plan: DocPlan, *, since: str, force_replan: bool
+    ) -> UpdateSyncPlan:
         prev_summary = ledger_summary(self.repo_root)
         sync_state = load_sync_state(self.repo_root) or {}
         console.print(
@@ -231,7 +228,6 @@ class SmartUpdater:
             )
         )
 
-        # ── Step 2: Build sync plan ────────────────────────────────────
         with self.telemetry.span("update.build_sync_plan"):
             sync_plan = self._build_sync_plan(
                 plan,
@@ -239,6 +235,10 @@ class SmartUpdater:
                 sync_state=sync_state,
                 force_replan=force_replan,
             )
+        return sync_plan
+
+    def _describe_sync_plan(self, sync_plan: UpdateSyncPlan) -> dict[str, Any]:
+        stats: dict[str, Any] = {}
         change_set = sync_plan.change_set
         self._print_change_set(change_set)
         stats["changes"] = change_set.total_changes
@@ -260,28 +260,34 @@ class SmartUpdater:
             f"[dim]Sync baseline: {sync_plan.baseline_commit[:10]}... -> {sync_plan.target_commit[:10]}...[/dim]"
         )
 
-        # ── Step 3: Execute strategy ───────────────────────────────────
+        return stats
+
+    def _finish_noop(
+        self, plan: DocPlan, sync_plan: UpdateSyncPlan, stats: dict[str, Any]
+    ) -> dict[str, Any]:
         run_result = UpdateRunResult(strategy=sync_plan.strategy)
+        console.print("[green]✓ All documentation is up-to-date.[/green]")
+        stats["strategy"] = "noop"
+        stats["pages_updated"] = 0
+        stats["pages_failed"] = 0
+        stats["pages_skipped"] = 0
+        stats["replanned"] = False
+        stats["status"] = "success"
+        self._save_update_sync_state(
+            target_commit=sync_plan.target_commit,
+            strategy="noop",
+            pages_updated=0,
+            pages_failed=0,
+            plan=plan,
+        )
+        self._save_update_sync_receipt(sync_plan, run_result)
+        return stats
 
-        if sync_plan.strategy == "noop":
-            console.print("[green]✓ All documentation is up-to-date.[/green]")
-            stats["strategy"] = "noop"
-            stats["pages_updated"] = 0
-            stats["pages_failed"] = 0
-            stats["pages_skipped"] = 0
-            stats["replanned"] = False
-            stats["status"] = "success"
-            self._save_update_sync_state(
-                target_commit=sync_plan.target_commit,
-                strategy="noop",
-                pages_updated=0,
-                pages_failed=0,
-                plan=plan,
-            )
-            self._save_update_sync_receipt(sync_plan, run_result)
-            return stats
-
-        elif sync_plan.strategy == "full_replan":
+    def _execute_strategy(
+        self, plan: DocPlan, sync_plan: UpdateSyncPlan
+    ) -> UpdateRunResult:
+        change_set = sync_plan.change_set
+        if sync_plan.strategy == "full_replan":
             # Only reachable via engine_mismatch or explicit force_replan override
             # in _build_sync_plan — never auto-triggered by ChangeSet.strategy.
             console.print(
@@ -292,48 +298,54 @@ class SmartUpdater:
                 )
             )
             with self.telemetry.span("update.full_replan"):
-                run_result = self._full_replan_and_generate()
+                return self._full_replan_and_generate()
 
         elif sync_plan.strategy == "targeted_replan":
-            reasons: list[str] = []
-            if change_set.new_files:
-                reasons.append(f"{len(change_set.new_files)} new file(s)")
-            if change_set.new_integration_signals:
-                reasons.append(
-                    f"{len(change_set.new_integration_signals)} new integration signal(s): "
-                    f"{', '.join(change_set.new_integration_signals[:5])}"
-                )
-            if change_set.deleted_files:
-                reasons.append(f"{len(change_set.deleted_files)} deleted file(s)")
-            if change_set.orphaned_bucket_slugs:
-                reasons.append(
-                    f"{len(change_set.orphaned_bucket_slugs)} orphaned bucket(s)"
-                )
-            if change_set.endpoint_structure_changed:
-                reasons.append("endpoint structure changed")
-            console.print(
-                Panel(
-                    "[bold cyan]Strategy: Targeted Replan[/bold cyan]\n"
-                    f"Reason: {'; '.join(reasons) or 'structural change detected'}",
-                    border_style="cyan",
-                )
-            )
+            self._print_targeted_replan_reasons(change_set)
             with self.telemetry.span("update.targeted_replan"):
-                run_result = self._targeted_replan(plan, change_set)
+                return self._targeted_replan(plan, change_set)
 
-        else:  # incremental
-            console.print(
-                Panel(
-                    f"[bold green]Strategy: Incremental Update[/bold green]\n"
-                    f"{len(change_set.stale_bucket_slugs)} stale bucket(s) to regenerate",
-                    border_style="green",
-                )
+        console.print(
+            Panel(
+                f"[bold green]Strategy: Incremental Update[/bold green]\n"
+                f"{len(change_set.stale_bucket_slugs)} stale bucket(s) to regenerate",
+                border_style="green",
             )
-            with self.telemetry.span("update.incremental"):
-                run_result = self._incremental_update(plan, change_set)
+        )
+        with self.telemetry.span("update.incremental"):
+            return self._incremental_update(plan, change_set)
 
-        executed_strategy = run_result.strategy
-        stats["strategy"] = executed_strategy
+    @staticmethod
+    def _print_targeted_replan_reasons(change_set: ChangeSet) -> None:
+        reasons: list[str] = []
+        if change_set.new_files:
+            reasons.append(f"{len(change_set.new_files)} new file(s)")
+        if change_set.new_integration_signals:
+            reasons.append(
+                f"{len(change_set.new_integration_signals)} new integration signal(s): "
+                f"{', '.join(change_set.new_integration_signals[:5])}"
+            )
+        if change_set.deleted_files:
+            reasons.append(f"{len(change_set.deleted_files)} deleted file(s)")
+        if change_set.orphaned_bucket_slugs:
+            reasons.append(
+                f"{len(change_set.orphaned_bucket_slugs)} orphaned bucket(s)"
+            )
+        if change_set.endpoint_structure_changed:
+            reasons.append("endpoint structure changed")
+        console.print(
+            Panel(
+                "[bold cyan]Strategy: Targeted Replan[/bold cyan]\n"
+                f"Reason: {'; '.join(reasons) or 'structural change detected'}",
+                border_style="cyan",
+            )
+        )
+
+    @staticmethod
+    def _record_update_stats(
+        stats: dict[str, Any], run_result: UpdateRunResult
+    ) -> None:
+        stats["strategy"] = run_result.strategy
         stats["pages_updated"] = run_result.pages_updated
         stats["pages_failed"] = run_result.pages_failed
         stats["pages_skipped"] = run_result.pages_skipped
@@ -344,17 +356,19 @@ class SmartUpdater:
         stats["chatbot_corpora"] = list(run_result.refreshed_corpora)
         stats["chatbot_failed"] = run_result.chatbot_failed
 
-        # ── Step 4: Changelog — must run before nav rebuild so whats-changed
-        #            is in plan.nav_structure when the site nav is written ────
+    def _publish_update(
+        self, plan: DocPlan, sync_plan: UpdateSyncPlan, run_result: UpdateRunResult
+    ) -> None:
+        # Use the executed strategy if the planned strategy changed during the run.
+        executed_strategy = run_result.strategy
+        # Add whats-changed before rebuilding navigation so it appears on the first update.
         if executed_strategy not in {"noop", "full_replan"}:
             self._append_changelog(sync_plan, run_result)
 
-        # ── Step 5: Rebuild site nav ───────────────────────────────────
         if executed_strategy != "noop":
             updated_plan = load_plan(self.repo_root) or plan
             self._rebuild_nav(updated_plan)
 
-        # ── Step 6: Persist sync baseline ──────────────────────────────
         # When full_replan fires (engine_mismatch / force_replan), pipeline_v2
         # already saves state internally — skip double-save only for that case.
         if executed_strategy != "full_replan":
@@ -367,17 +381,18 @@ class SmartUpdater:
             )
         self._save_update_sync_receipt(sync_plan, run_result)
 
+    @staticmethod
+    def _print_update_summary(stats: dict[str, Any]) -> None:
         console.print(
             Panel.fit(
                 f"[bold green]Smart Update Complete[/bold green]\n\n"
-                f"  Strategy:      [cyan]{executed_strategy}[/cyan]\n"
+                f"  Strategy:      [cyan]{stats['strategy']}[/cyan]\n"
                 f"  Pages updated: [cyan]{stats.get('pages_updated', 0)}[/cyan]\n"
                 f"  Pages failed:  [cyan]{stats.get('pages_failed', 0)}[/cyan]\n"
                 f"  Replanned:     [cyan]{'yes' if stats.get('replanned') else 'no'}[/cyan]",
                 border_style="green",
             )
         )
-        return stats
 
     def _build_sync_plan(
         self,

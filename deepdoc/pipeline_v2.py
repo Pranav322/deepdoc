@@ -2,7 +2,7 @@
 
 Flow:
     1. SCAN  — collect file tree, symbols, endpoints, OpenAPI specs (no LLM)
-    2. PLAN  — multi-step bucket planner (3 LLM calls) OR legacy single-call planner
+    2. PLAN  — multi-step bucket planner (3 LLM calls)
     3. GENERATE — execute plan page-by-page, batched (N LLM calls)
     4. API REF — stage OpenAPI assets for the generated API reference page
     5. BUILD — write the Next.js + Fumadocs site scaffold (configured site_dir + deepdoc.config.json)
@@ -20,6 +20,7 @@ import time
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .generator import GenerationResult, GenerationSummary
     from .persistence_v2 import DocPage
     from .v2_models import DocPlan, RepoScan
 
@@ -315,9 +316,42 @@ class PipelineV2:
         stats: dict[str, Any] = {}
         phase_timings: dict[str, float] = {}
         previous_ledger = load_generation_ledger(self.repo_root) if reconcile else {}
-        chatbot_sync_ok = True
 
-        # ── Phase 1: Scan ──────────────────────────────────────────────
+        scan = self._scan_repository(phase_timings)
+        stats["files_scanned"] = scan.total_files
+        plan = self._reuse_or_create_plan(scan, phase_timings, force=force)
+        stats["pages_planned"] = len(plan.pages)
+        self._print_coverage(scan, plan)
+
+        gen_results = self._generate_pages(scan, plan, phase_timings, force=force)
+        generation_summary = summarize_generation_results(gen_results)
+        self._record_generation_stats(stats, generation_summary)
+        self._link_glossary_if_available()
+        openapi_ready = self._stage_api_reference(scan, plan, phase_timings)
+        stats["playground"] = int(bool(openapi_ready))
+
+        self._persist_generation(plan, scan, gen_results, stats, phase_timings)
+        # Changelog entries reference persisted pages and must precede site navigation.
+        self._record_generation_changelog(plan)
+        self._scaffold_site(plan, openapi_ready, phase_timings)
+        stats["site"] = 1
+        chatbot_sync_ok = self._sync_chatbot(scan, plan, openapi_ready, stats)
+        self._save_generation_baseline(
+            plan, gen_results, generation_summary, chatbot_sync_ok, stats
+        )
+        if reconcile:
+            self._reconcile_stale_pages(plan, previous_ledger, stats)
+
+        if not chatbot_sync_ok:
+            stats["status"] = (
+                "partial" if generation_summary.succeeded > 0 else "failed"
+            )
+
+        self._report_timings(stats, phase_timings)
+        self._print_summary(stats)
+        return stats
+
+    def _scan_repository(self, phase_timings: dict[str, float]) -> RepoScan:
         console.print(
             Panel("[bold]Phase 1/5: Scanning repository[/bold]", border_style="blue")
         )
@@ -331,13 +365,13 @@ class PipelineV2:
         phase_timings["scan"] = time.perf_counter() - phase_start
         self._print_scan(scan)
         self._guard_supported_source_files(scan)
-        stats["files_scanned"] = scan.total_files
+        return scan
 
-        # ── Phase 2: Plan ──────────────────────────────────────────────
-        # When force=False and a saved plan exists with the same file count,
-        # reuse it so an interrupted generate can resume without re-planning.
+    def _reuse_or_create_plan(
+        self, scan: RepoScan, phase_timings: dict[str, float], *, force: bool
+    ) -> DocPlan:
+        # A compatible saved plan lets interrupted generation resume without another planner call.
         cached_plan = None if force else load_plan(self.repo_root)
-        _plan_reused = False
         if cached_plan is not None and hasattr(cached_plan, "buckets"):
             cached_files = {
                 f for b in cached_plan.buckets for f in (b.owned_files or [])
@@ -347,7 +381,6 @@ class PipelineV2:
             overlap = len(cached_files & scan_files)
             if not cached_files or overlap / len(cached_files) >= 0.90:
                 plan = cached_plan
-                _plan_reused = True
                 console.print(
                     Panel(
                         f"[bold]Phase 2/5: Reusing saved plan[/bold] "
@@ -355,28 +388,33 @@ class PipelineV2:
                         border_style="dim",
                     )
                 )
+                return plan
 
-        if not _plan_reused:
-            console.print(
-                Panel(
-                    "[bold]Phase 2/5: Multi-step bucket planner (3 LLM calls)[/bold]",
-                    border_style="blue",
-                )
+        console.print(
+            Panel(
+                "[bold]Phase 2/5: Multi-step bucket planner (3 LLM calls)[/bold]",
+                border_style="blue",
             )
-            phase_start = time.perf_counter()
-            with self.telemetry.span("pipeline.plan"):
-                plan = bucket_plan_docs(
-                    scan,
-                    self.cfg,
-                    self.llm,
-                    repo_root=self.repo_root,
-                )
-            phase_timings["plan"] = time.perf_counter() - phase_start
+        )
+        phase_start = time.perf_counter()
+        with self.telemetry.span("pipeline.plan"):
+            plan = bucket_plan_docs(
+                scan,
+                self.cfg,
+                self.llm,
+                repo_root=self.repo_root,
+            )
+        phase_timings["plan"] = time.perf_counter() - phase_start
+        return plan
 
-        stats["pages_planned"] = len(plan.pages)
-        self._print_coverage(scan, plan)
-
-        # ── Phase 3: Generate ──────────────────────────────────────────
+    def _generate_pages(
+        self,
+        scan: RepoScan,
+        plan: DocPlan,
+        phase_timings: dict[str, float],
+        *,
+        force: bool,
+    ) -> list[GenerationResult]:
         console.print(
             Panel(
                 f"[bold]Phase 3/5: Generating {len(plan.pages)} doc pages[/bold]",
@@ -407,8 +445,12 @@ class PipelineV2:
             console.print(
                 f"[dim]  ↳ consistency pass: {injected} cross-link(s) injected[/dim]"
             )
+        return gen_results
 
-        generation_summary = summarize_generation_results(gen_results)
+    @staticmethod
+    def _record_generation_stats(
+        stats: dict[str, Any], generation_summary: GenerationSummary
+    ) -> None:
         stats["pages_generated"] = generation_summary.succeeded
         stats["pages_failed"] = generation_summary.failed
         stats["pages_skipped"] = generation_summary.skipped
@@ -421,14 +463,16 @@ class PipelineV2:
         }
         stats["status"] = generation_summary.status
 
-        # ── Glossary auto-link pass ───────────────────────────────────
+    def _link_glossary_if_available(self) -> None:
         try:
             with self.telemetry.span("pipeline.glossary"):
                 self._apply_glossary_links()
         except Exception as exc:
             console.print(f"[dim]Glossary auto-link skipped: {exc}[/dim]")
 
-        # ── Phase 4: API Playground ────────────────────────────────────
+    def _stage_api_reference(
+        self, scan: RepoScan, plan: DocPlan, phase_timings: dict[str, float]
+    ) -> bool:
         openapi_ready = False
         if scan.has_openapi:
             console.print(
@@ -441,7 +485,6 @@ class PipelineV2:
             with self.telemetry.span("pipeline.openapi"):
                 openapi_ready = self._setup_playground(scan, plan)
             phase_timings["openapi"] = time.perf_counter() - phase_start
-            stats["playground"] = 1 if openapi_ready else 0
         else:
             console.print(
                 Panel(
@@ -449,10 +492,17 @@ class PipelineV2:
                     border_style="dim",
                 )
             )
-            stats["playground"] = 0
             phase_timings["openapi"] = 0.0
+        return openapi_ready
 
-        # ── Persist state ──────────────────────────────────────────────
+    def _persist_generation(
+        self,
+        plan: DocPlan,
+        scan: RepoScan,
+        gen_results: list[GenerationResult],
+        stats: dict[str, Any],
+        phase_timings: dict[str, float],
+    ) -> None:
         phase_start = time.perf_counter()
         with self.telemetry.span("pipeline.persist_state"):
             save_all(plan, scan, gen_results, self.repo_root, self.output_dir)
@@ -460,7 +510,7 @@ class PipelineV2:
         self._save_quality_report(stats)
         phase_timings["persist"] = time.perf_counter() - phase_start
 
-        # ── Record changelog after save_all so entries reference persisted pages ──
+    def _record_generation_changelog(self, plan: DocPlan) -> None:
         try:
             import git as _git
 
@@ -482,7 +532,9 @@ class PipelineV2:
         except Exception:
             pass  # Not a git repo or detached HEAD — skip silently
 
-        # ── Phase 5: Build site ────────────────────────────────────────
+    def _scaffold_site(
+        self, plan: DocPlan, openapi_ready: bool, phase_timings: dict[str, float]
+    ) -> None:
         console.print(
             Panel("[bold]Phase 5/5: Building site[/bold]", border_style="blue")
         )
@@ -495,50 +547,61 @@ class PipelineV2:
         with self.telemetry.span("pipeline.site_scaffold"):
             self._build_site(plan, has_openapi=openapi_ready)
         phase_timings["build_site"] = time.perf_counter() - phase_start
-        stats["site"] = 1
 
-        if chatbot_enabled(self.cfg):
-            try:
-                from .chatbot.indexer import ChatbotIndexer
+    def _sync_chatbot(
+        self, scan: RepoScan, plan: DocPlan, openapi_ready: bool, stats: dict[str, Any]
+    ) -> bool:
+        if not chatbot_enabled(self.cfg):
+            return True
+        try:
+            from .chatbot.indexer import ChatbotIndexer
 
-                console.print("[dim]Starting chatbot index sync...[/dim]")
-                with self.telemetry.span("pipeline.chatbot_sync"):
-                    chatbot_stats = ChatbotIndexer(
-                        self.repo_root,
-                        self.cfg,
-                        telemetry=self.telemetry,
-                    ).sync_full(
-                        plan=plan,
-                        scan=scan,
-                        output_dir=self.output_dir,
-                        has_openapi=openapi_ready,
-                    )
-                stats["chatbot"] = chatbot_stats
-                total = sum(
-                    chatbot_stats.get(k, 0)
-                    for k in (
-                        "code_chunks",
-                        "artifact_chunks",
-                        "doc_chunks",
-                        "doc_full_chunks",
-                        "repo_doc_chunks",
-                    )
+            console.print("[dim]Starting chatbot index sync...[/dim]")
+            with self.telemetry.span("pipeline.chatbot_sync"):
+                chatbot_stats = ChatbotIndexer(
+                    self.repo_root,
+                    self.cfg,
+                    telemetry=self.telemetry,
+                ).sync_full(
+                    plan=plan,
+                    scan=scan,
+                    output_dir=self.output_dir,
+                    has_openapi=openapi_ready,
                 )
-                console.print(
-                    f"[green]✓[/green] Chatbot index: {total} chunks "
-                    f"({chatbot_stats.get('code_chunks', 0)} code, "
-                    f"{chatbot_stats.get('artifact_chunks', 0)} artifact, "
-                    f"{chatbot_stats.get('doc_chunks', 0)} doc summary, "
-                    f"{chatbot_stats.get('doc_full_chunks', 0)} doc full, "
-                    f"{chatbot_stats.get('repo_doc_chunks', 0)} repo doc)"
+            stats["chatbot"] = chatbot_stats
+            total = sum(
+                chatbot_stats.get(k, 0)
+                for k in (
+                    "code_chunks",
+                    "artifact_chunks",
+                    "doc_chunks",
+                    "doc_full_chunks",
+                    "repo_doc_chunks",
                 )
-                console.print("[green]✓[/green] Backend scaffold: chatbot_backend/")
-            except Exception as e:
-                chatbot_sync_ok = False
-                stats["chatbot_error"] = str(e)
-                console.print(f"[yellow]⚠ Chatbot sync failed: {e}[/yellow]")
+            )
+            console.print(
+                f"[green]✓[/green] Chatbot index: {total} chunks "
+                f"({chatbot_stats.get('code_chunks', 0)} code, "
+                f"{chatbot_stats.get('artifact_chunks', 0)} artifact, "
+                f"{chatbot_stats.get('doc_chunks', 0)} doc summary, "
+                f"{chatbot_stats.get('doc_full_chunks', 0)} doc full, "
+                f"{chatbot_stats.get('repo_doc_chunks', 0)} repo doc)"
+            )
+            console.print("[green]✓[/green] Backend scaffold: chatbot_backend/")
+        except Exception as e:
+            stats["chatbot_error"] = str(e)
+            console.print(f"[yellow]⚠ Chatbot sync failed: {e}[/yellow]")
+            return False
+        return True
 
-        # ── Persist commit baseline for future updates ────────────────
+    def _save_generation_baseline(
+        self,
+        plan: DocPlan,
+        gen_results: list[GenerationResult],
+        generation_summary: GenerationSummary,
+        chatbot_sync_ok: bool,
+        stats: dict[str, Any],
+    ) -> None:
         final_sync_start = time.perf_counter()
         try:
             import git as _git
@@ -606,27 +669,26 @@ class PipelineV2:
                 time.perf_counter() - final_sync_start,
             )
 
-        if reconcile:
-            with self.telemetry.span("pipeline.stale_cleanup"):
-                keep_slugs = {bucket.slug for bucket in plan.buckets}
-                deleted = cleanup_stale_generated_files(
-                    self.repo_root,
-                    self.output_dir,
-                    keep_slugs,
-                    previous_ledger=previous_ledger,
-                )
-                prune_generation_ledger(self.repo_root, keep_slugs)
-            stats["stale_pages_removed"] = len(deleted)
-            if deleted:
-                console.print(
-                    f"[dim]Removed {len(deleted)} stale DeepDoc page(s) no longer in the plan.[/dim]"
-                )
-
-        if not chatbot_sync_ok:
-            stats["status"] = (
-                "partial" if generation_summary.succeeded > 0 else "failed"
+    def _reconcile_stale_pages(
+        self, plan: DocPlan, previous_ledger: dict[str, Any], stats: dict[str, Any]
+    ) -> None:
+        with self.telemetry.span("pipeline.stale_cleanup"):
+            keep_slugs = {bucket.slug for bucket in plan.buckets}
+            deleted = cleanup_stale_generated_files(
+                self.repo_root,
+                self.output_dir,
+                keep_slugs,
+                previous_ledger=previous_ledger,
+            )
+            prune_generation_ledger(self.repo_root, keep_slugs)
+        stats["stale_pages_removed"] = len(deleted)
+        if deleted:
+            console.print(
+                f"[dim]Removed {len(deleted)} stale DeepDoc page(s) no longer in the plan.[/dim]"
             )
 
+    @staticmethod
+    def _report_timings(stats: dict[str, Any], phase_timings: dict[str, float]) -> None:
         stats["timings"] = {
             name: round(duration, 2) for name, duration in phase_timings.items()
         }
@@ -637,9 +699,6 @@ class PipelineV2:
         )
         if timing_summary:
             console.print(f"[dim]Pipeline timings: {timing_summary}[/dim]")
-
-        self._print_summary(stats)
-        return stats
 
     # ──────────────────────────────────────────────────────────────────────
     # Phase 1 helpers

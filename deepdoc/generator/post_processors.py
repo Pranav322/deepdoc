@@ -256,11 +256,6 @@ def _normalize_internal_doc_url(target: str) -> str:
     return normalized or "/"
 
 
-def _to_mkdocs_relative(url: str) -> str:
-    """Identity function — kept for compatibility. Next.js uses root-absolute /slug paths natively."""
-    return url
-
-
 def _normalize_doc_title_key(value: str) -> str:
     cleaned = html.unescape(value or "")
     cleaned = re.sub(r"<[^>]+>", " ", cleaned)
@@ -359,10 +354,9 @@ def repair_internal_doc_links(
         resolved = resolve_target(target, label=label)
         if resolved is None:
             return label
-        relative = _to_mkdocs_relative(resolved)
-        if relative == target:
+        if resolved == target:
             return match.group(0)
-        return f"[{label}]({relative})"
+        return f"[{label}]({resolved})"
 
     def replace_tag(match: re.Match[str]) -> str:
         tag = match.group("tag")
@@ -378,13 +372,12 @@ def repair_internal_doc_links(
         )
         if resolved is None:
             resolved = "/" if "/" in valid_urls else target
-        relative = _to_mkdocs_relative(resolved)
-        if relative == target:
+        if resolved == target:
             return match.group(0)
 
         replaced_attrs = (
             attrs[: href_match.start("target")]
-            + relative
+            + resolved
             + attrs[href_match.end("target") :]
         )
         return f"<{tag}{replaced_attrs}>"

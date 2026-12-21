@@ -111,3 +111,9 @@ def test_root_links_survive_alias_repair_in_both_renderers():
         repair_internal_doc_links(text, {"/", "/api"}, {}, {"/old": "/api"})
         == '[API](/api) <Card href="/api"/> [Home](/) Missing'
     )
+
+
+def test_obsolete_mkdocs_adapter_is_retired():
+    from deepdoc.generator import post_processors
+
+    assert not hasattr(post_processors, "_to_mkdocs_relative")

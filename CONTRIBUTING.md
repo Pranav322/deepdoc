@@ -23,7 +23,7 @@ Thanks for your interest in contributing. This guide covers everything you need:
 
 | Type | How |
 |---|---|
-| **Bug report** | Open a [GitHub issue](https://github.com/Pranav322/deepdoc/issues) with steps to reproduce, the command you ran, and the full error output. |
+| **Bug report** | Open a [GitHub issue](https://github.com/Pranav322/deepdoc/issues) with steps to reproduce, the command you ran, and relevant error output with secrets and private paths removed. |
 | **Feature request** | Open an issue describing the use case. Include a concrete example of what the output should look like. |
 | **Code fix / feature** | Fork → branch → PR against `main`. Link the issue in your PR description. |
 | **Documentation** | Same PR flow. Keep changes in sync with `README.md` and `CHANGELOG.md` if the behaviour changes. |
@@ -42,24 +42,23 @@ Before starting work on a large feature, open an issue first so we can discuss t
 git clone https://github.com/<you>/deepdoc.git
 cd deepdoc
 
-# 2. Create a virtual environment (use uv if available, or plain venv)
-uv venv .venv && source .venv/bin/activate
-# or: python3 -m venv .venv && source .venv/bin/activate
+# 2. Set up a Python environment and the test tools used by CI
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e . pytest coverage==7.10.7 ruff==0.17.7
 
-# 3. Install the package in editable mode with all extras
-pip install -e ".[chatbot]"
-
-# 4. Verify the install
-python3 -m compileall deepdoc
-python3 -m deepdoc.cli --help
+# 3. Run a local smoke test without a provider key
+python -m deepdoc.cli --help
+python -m pytest -q tests/test_cli_persistence_characterization.py
 ```
 
-To run generation against a real repo you need an LLM provider. The simplest approach is OpenAI:
+For optional chatbot dependencies, run `python -m pip install -e ".[chatbot]"`. See [the CI workflow](.github/workflows/tests.yml) for the current tool versions.
+
+**Optional real generation** uses a provider and may incur charges. For example, with `OPENAI_API_KEY` set in your environment, run these commands in a repository you want to document.
 
 ```bash
-export OPENAI_API_KEY=sk-...
-deepdoc init          # creates .deepdoc.yaml in the current repo
-deepdoc generate      # run full generation
+deepdoc init --provider openai
+deepdoc generate
 ```
 
 Supported providers (via LiteLLM): OpenAI, Anthropic, Azure OpenAI, Gemini, any Ollama model. See `deepdoc config show` after `init`.
@@ -223,27 +222,37 @@ All known problems and planned work (including Phase 3 and Phase 4) are GitHub i
 
 ### Find work
 
-```bash
-gh issue list -l P1                       # fix-first items
-gh issue list -l area:planner -l P2       # by area and priority
-gh issue list -l phase-4                  # architecture work
-gh issue list -l in-progress              # already taken
-```
+Start with [good first issues](https://github.com/Pranav322/deepdoc/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22+-label%3Ain-progress) for a small, focused task. [Help wanted](https://github.com/Pranav322/deepdoc/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22+-label%3Ain-progress) includes larger contributions. Check comments and linked PRs even when a task appears available.
 
-Labels: priority `P1` (broken output, blocked users, trust), `P2`, `P3`; area `area:docs-output`, `area:planner`, `area:generator`, `area:quality-gate`, `area:cli`, `area:scanner`; phases `phase-3`, `phase-4`; `needs-repro` (found by code review, reproduce first); `in-progress` (someone is on it).
+| Label | How to use it |
+|---|---|
+| `no-api-key-required` | Reproduce the issue and run its focused tests locally without a provider key. |
+| `python`, `target:typescript` | The first identifies the implementation language. The second identifies input the scanner analyzes. A Python fix can need a TypeScript fixture. |
+| `difficulty:beginner`, `difficulty:intermediate`, `difficulty:advanced` | Expect a local change, a change across several functions, or a change requiring framework or architecture expertise. |
+| `needs-repro` | Try the report on current main. A small public fixture and actual output are useful contributions on their own. |
+| `needs-discussion`, `maintainer-led` | Discuss the desired behavior or coordinate with maintainers before implementing. |
+| `in-progress` | Someone has started. Coordinate with them before opening another PR. |
+| `P1` through `P3`, `area:*`, `phase-3`, `phase-4` | Priority, subsystem and roadmap. P1 is the highest priority. |
+
+```bash
+gh issue list -R Pranav322/deepdoc -l "help wanted" -l python -l no-api-key-required --search "-label:in-progress"
+```
 
 ### Pick up an issue
 
-1. Check it isn't labelled `in-progress` and no open PR links it. Read its **Depends on** and **Related** issues first.
-2. If it's labelled `needs-repro`, reproduce it on current `main` before changing code. If it doesn't reproduce, comment with the evidence and close it as not planned.
-3. Branch from current `origin/main` in your own worktree, so you don't disturb anyone else's checkout:
+1. Read related issues and check for active work. Comment with the approach you plan to take and how you will test it. A maintainer can apply `in-progress` for you. Let them know if you stop so they can make the task available again.
+2. For `needs-repro`, report the revision, minimal steps and actual result before editing code. If it no longer reproduces, share the evidence so a maintainer can decide whether to close it.
+3. Branch from the latest upstream main. After cloning a fork, add the original repository as a remote once.
 
    ```bash
-   git fetch origin
-   git worktree add -b fix/<issue>-<short-name> ../deepdoc-<issue> origin/main
+   git remote add upstream https://github.com/Pranav322/deepdoc.git
+   git fetch upstream main
+   git switch -c fix/123-short-description upstream/main
    ```
 
-4. Add the `in-progress` label and open a draft PR early. Put `Fixes #<issue>` in the PR description so the issue closes when the PR merges.
+   Replace the example branch name with your issue number and a short description. If you cloned the original repository directly, use `origin` instead of `upstream` and skip adding the remote.
+
+4. Push your branch to your fork and open a draft PR against `Pranav322/deepdoc` on `main`. Include `Fixes #<issue>` with the actual issue number in the PR description. For a task split from a larger issue, link the parent with `Related to #<parent>` so only your task closes on merge.
 
 ### Plan, then change
 
@@ -252,7 +261,7 @@ Labels: priority `P1` (broken output, blocked users, trust), `P2`, `P3`; area `a
 - **Refactor (phase-4):** add characterization tests that pass on the starting revision; output must compare equal after the move. Keep the old entry point as a thin facade where callers depend on it.
 - **Accuracy change (scanner/planner):** list the specific additions and removals you expect.
 - Keep formatting-only or file-move commits separate from behaviour changes. One issue per PR.
-- Update `AGENTS.md` and `README.md` in the same PR when you change documented CLI, state, routing or generated-site behaviour.
+- Update `AGENTS.md`, `README.md` and the Unreleased section of `CHANGELOG.md` when changing CLI behavior, config keys, persistence, routing or generated-site behavior.
 
 ### Verify outward from the change
 
@@ -268,7 +277,7 @@ python -m coverage report
 - Run the full suite from a clean, writable checkout (SQLite fixture tests write under the checkout).
 - Scanner/planner changes: compare `main` against your branch on representative repositories and explain every removed model, route, integration or nav entry. Equal counts aren't enough, because additions can hide losses. Never commit private source or generated output.
 - Generated-docs changes: rebuild at least one real site and check for dead internal links, sensible page titles, page count, duplicate topics, and that setup, main workflows and reference pages are easy to find.
-- Hosted (`web/`) changes: test the affected flow by hand where possible. Never print or commit secrets, tokens, or database/storage contents.
+- Product website (`web/`) changes: test the affected flow by hand where possible. Never print or commit secrets, tokens, or database/storage contents.
 
 ### Finish
 

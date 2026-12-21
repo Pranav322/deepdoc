@@ -156,7 +156,9 @@ The hosted service at [cloud.deepdoc.tech](https://cloud.deepdoc.tech) runs from
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, code style, testing and the release flow. Agents working in this repository should read [AGENTS.md](./AGENTS.md).
+New to DeepDoc? Start with a [good first issue](https://github.com/Pranav322/deepdoc/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22+-label%3Ain-progress) or browse [all tasks seeking contributors](https://github.com/Pranav322/deepdoc/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22+-label%3Ain-progress). You can [work on Python issues without an API key](https://github.com/Pranav322/deepdoc/issues?q=is%3Aissue+is%3Aopen+label%3Apython+label%3Ano-api-key-required+label%3A%22help+wanted%22+-label%3Ain-progress).
+
+Check for a linked PR and comment with your approach before you start. The [contribution guide](./CONTRIBUTING.md#working-on-tracked-issues) covers choosing a task, testing it locally and opening a PR. Coding agents should also read [AGENTS.md](./AGENTS.md).
 
 ## License
 

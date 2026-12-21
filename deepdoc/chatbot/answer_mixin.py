@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any, Callable
 
 from ..parser.registry import language_for_extension
 from ..source_metadata import classify_source_kind
+from . import answer_prompts
 from .constants import (
     CODE_WORKSPACE_CONFIG_NAMES,
     CODE_WORKSPACE_CONFIG_SUFFIXES,
@@ -65,11 +66,15 @@ class AnswerMixin:
                 "Do not repeat earlier sections. Complete any unfinished bullets, "
                 "headings, or sentences, and end with `## Summary`."
             )
-            fit_continuation = getattr(self.chat_client, "fit_continuation_prompt", None)
+            fit_continuation = getattr(
+                self.chat_client, "fit_continuation_prompt", None
+            )
             continuation_prompt = (
                 fit_continuation(system, instruction, current, context_chars)
                 if callable(fit_continuation)
-                else instruction + "\n\nPrevious answer tail:\n" + current[-context_chars:]
+                else instruction
+                + "\n\nPrevious answer tail:\n"
+                + current[-context_chars:]
             )
             continuation = self.chat_client.complete(system, continuation_prompt)
             if not continuation or not continuation.strip():
@@ -180,23 +185,12 @@ class AnswerMixin:
         retrieval_settings = retrieval_cfg or self.chat_cfg["retrieval"]
         max_chars = retrieval_settings.get("max_prompt_chars", 120000)
         profile = self._question_support_profile(question)
-
-        history_lines = []
-        for item in history[-4:]:
-            role = item.get("role", "user")
-            content = item.get("content", "")
-            if content:
-                history_lines.append(f"{role.title()}: {content}")
-
-        required_sections = [f"Question: {question}"]
-        if history_lines:
-            required_sections.append("Conversation:\n" + "\n".join(history_lines))
-
-        used = sum(len(section) for section in required_sections)
         evidence, _ = self._evidence_from_workspace_rows(
             self._code_workspace_citations(
                 {
-                    "code_citations": [self._citation_payload(hit) for hit in code_hits],
+                    "code_citations": [
+                        self._citation_payload(hit) for hit in code_hits
+                    ],
                     "artifact_citations": [
                         self._citation_payload(hit) for hit in artifact_hits
                     ],
@@ -210,136 +204,23 @@ class AnswerMixin:
             ),
             mode="fast",
         )
-        if evidence:
-            evidence_blocks = [
-                "\n".join(
-                    [
-                        f"[{item.id}] {item.file_path}:{item.start_line}-{item.end_line}",
-                        f"kind={item.kind} role={item.role}",
-                        item.snippet,
-                    ]
-                )
-                for item in evidence[:12]
-            ]
-            evidence_text = (
-                "Source/config evidence blocks. Use these IDs for implementation claims; "
-                "do not cite docs as source proof:\n"
-                + "\n\n".join(evidence_blocks)
-            )
-            required_sections.append(evidence_text)
-            used += len(evidence_text)
 
-        sections_by_mode = {
-            "identifier": [
-                ("Code context", code_hits),
-                ("Artifact context", artifact_hits),
-                ("File relationships (imports & symbols)", relationship_hits or []),
-                ("Docs context", doc_hits),
-            ],
-            "config": [
-                ("Artifact context", artifact_hits),
-                ("Code context", code_hits),
-                ("Docs context", doc_hits),
-                ("File relationships (imports & symbols)", relationship_hits or []),
-            ],
-            "architecture": [
-                ("Docs context", doc_hits),
-                ("File relationships (imports & symbols)", relationship_hits or []),
-                ("Code context", code_hits),
-                ("Artifact context", artifact_hits),
-            ],
-            "runtime": [
-                ("Code context", code_hits),
-                ("File relationships (imports & symbols)", relationship_hits or []),
-                ("Artifact context", artifact_hits),
-                ("Docs context", doc_hits),
-            ],
-        }
-        optional_sections: list[tuple[str, str]] = []
-        for label, hits in sections_by_mode.get(
-            profile.get("query_mode", "general"),
-            [
-                ("File relationships (imports & symbols)", relationship_hits or []),
-                ("Code context", code_hits),
-                ("Artifact context", artifact_hits),
-                ("Docs context", doc_hits),
-            ],
-        ):
-            if not hits:
-                continue
-            parts = [f"{label}:"]
-            for hit in hits:
-                chunk_text = hit.record.text
-                if used + len(chunk_text) + 10 > max_chars:
-                    break
-                parts.append(chunk_text)
-                used += len(chunk_text) + 2  # account for join separator
-            if len(parts) > 1:
-                optional_sections.append((label, "\n\n".join(parts)))
-
-        required_text = "\n\n".join(required_sections)
-        fit_prompt = getattr(self.chat_client, "fit_prompt_sections", None)
-        if not callable(fit_prompt):
-            return "\n\n".join(
-                [required_text, *(text for _, text in optional_sections)]
-            )
-
-        def _render(sections: dict[str, str]) -> str:
-            return "\n\n".join(
-                [
-                    sections["required"],
-                    *(
-                        sections.get(f"optional_{index}", "")
-                        for index, _ in enumerate(optional_sections)
-                    ),
-                ]
-            ).strip()
-
-        fitted = fit_prompt(
-            system=self._system_prompt(),
-            render_prompt=_render,
-            required_sections={"required": required_text},
-            optional_sections=[
-                (f"optional_{index}", [text])
-                for index, (_, text) in enumerate(optional_sections)
-            ],
-            step_name="chatbot answer",
+        return answer_prompts.build_prompt(
+            question,
+            history,
+            code_hits,
+            artifact_hits,
+            doc_hits,
+            relationship_hits,
+            evidence=evidence,
+            profile=profile,
+            max_chars=max_chars,
+            fit_prompt=getattr(self.chat_client, "fit_prompt_sections", None),
+            system_prompt=self._system_prompt,
         )
-        return fitted.prompt
 
     def _system_prompt(self) -> str:
-        return (
-            f"You are a codebase assistant for the **{self.project_name}** project. "
-            "You answer developer questions using ONLY the retrieved context provided in each query. "
-            "Never fabricate file paths, function names, class names, or code that does not appear in the context. "
-            "Never generate illustrative example code, stubs, or pseudocode unless that exact code appears in the retrieved context.\n\n"
-            "## Tone and length\n"
-            "Match your response length to the question:\n"
-            "- **Greetings, small-talk, or vague messages** (e.g. 'hey', 'hello', 'what can you do') → reply in 1-3 sentences max. "
-            "Introduce yourself briefly and invite a real question. Do NOT dump code or run through evidence blocks.\n"
-            "- **Specific technical questions** → be thorough: show actual code from the evidence, walk through logic, cite evidence IDs.\n"
-            "- **Broad 'explain X' questions** → give a focused overview with the most important methods/flows, not every single line.\n\n"
-            "## For technical questions\n"
-            "- Show the actual code from evidence blocks — prefer full implementations over paraphrasing.\n"
-            "- Walk through logic step-by-step for non-obvious decisions.\n"
-            "- Cite evidence IDs inline: `path/to/file.py:10-20 [E1]`.\n"
-            "- Use headers (##) and bullets to organise complex answers.\n\n"
-            "## Evidence hierarchy\n"
-            "1. Source/config evidence blocks with IDs like [E1] are the only implementation proof. Cite these for code claims.\n"
-            "2. Relationship chunks show import graphs — use to explain connections, but ground claims in source IDs.\n"
-            "3. Generated docs and repo docs are reference context only — never cite as proof of code behaviour.\n"
-            "4. If no source evidence supports a claim, say so rather than guessing.\n\n"
-            "## Grounding rules\n"
-            "- Never write `line unknown` or invent a file path or evidence ID.\n"
-            "- If context is insufficient, say what's missing and suggest a more specific question.\n"
-            "- Mention related doc pages naturally when they exist (e.g. 'See the Auth docs for the full flow').\n\n"
-            "## Answer structure (technical questions only)\n"
-            "1. One-paragraph overview of the component.\n"
-            "2. Implementation details with code and evidence IDs.\n"
-            "3. Key dependencies and connections.\n"
-            "4. Brief summary (1-3 sentences).\n"
-            "For non-technical messages skip this structure entirely — just reply naturally."
-        )
+        return answer_prompts.build_system_prompt(self.project_name)
 
     def _finalize_answer_response(
         self,
@@ -394,9 +275,8 @@ class AnswerMixin:
         else:
             diagnostics = dict(response.get("diagnostics", {}) or {})
             remaining_errors = list(diagnostics.get("validation_errors", []) or [])
-            if (
-                remaining_errors
-                and not self._answer_is_abstention(str(response.get("answer", "") or ""))
+            if remaining_errors and not self._answer_is_abstention(
+                str(response.get("answer", "") or "")
             ):
                 diagnostics["validation_failed_closed"] = True
                 response["answer"] = self._conservative_grounded_answer(
@@ -485,7 +365,9 @@ class AnswerMixin:
                     "has_text": bool(row.get("text")),
                 },
             )
-            item["score"] = max(float(item["score"]), float(row.get("score", 0.0) or 0.0))
+            item["score"] = max(
+                float(item["score"]), float(row.get("score", 0.0) or 0.0)
+            )
             item["reasons"].add(str(row.get("reason", "") or "evidence"))
             for symbol in row.get("symbol_names", []) or []:
                 item["symbol_names"].add(str(symbol))
@@ -498,7 +380,9 @@ class AnswerMixin:
                     "symbol_names": sorted(item["symbol_names"])[:8],
                 }
             )
-        files.sort(key=lambda item: (float(item["score"]), item["file_path"]), reverse=True)
+        files.sort(
+            key=lambda item: (float(item["score"]), item["file_path"]), reverse=True
+        )
         payload["primary_files"] = files[:4]
         payload["supporting_files"] = files[4:10]
         payload["tabs"] = [
@@ -522,16 +406,32 @@ class AnswerMixin:
     ) -> list[dict[str, Any]]:
         rows = []
         for kind, count, label in (
-            ("code", len(response.get("code_citations", [])), "Retrieved code evidence"),
-            ("artifact", len(response.get("artifact_citations", [])), "Matched config evidence"),
+            (
+                "code",
+                len(response.get("code_citations", [])),
+                "Retrieved code evidence",
+            ),
+            (
+                "artifact",
+                len(response.get("artifact_citations", [])),
+                "Matched config evidence",
+            ),
             ("docs", len(response.get("doc_links", [])), "Linked related docs"),
-            ("relationship", len(response.get("relationship_citations", [])), "Expanded relationships"),
+            (
+                "relationship",
+                len(response.get("relationship_citations", [])),
+                "Expanded relationships",
+            ),
         ):
             if count:
                 rows.append({"kind": kind, "label": label, "count": count})
-        return rows or [{"kind": mode, "label": "Prepared a grounded answer workspace", "count": 0}]
+        return rows or [
+            {"kind": mode, "label": "Prepared a grounded answer workspace", "count": 0}
+        ]
 
-    def _code_workspace_citations(self, response: dict[str, Any]) -> list[dict[str, Any]]:
+    def _code_workspace_citations(
+        self, response: dict[str, Any]
+    ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         seen: set[tuple[str, int, int, str]] = set()
 
@@ -565,7 +465,8 @@ class AnswerMixin:
                     "language": citation.get("language", ""),
                     "symbol_names": list(citation.get("symbol_names", []) or []),
                     "reason": reason,
-                    "source_kind": citation.get("source_kind", "") or classify_source_kind(path),
+                    "source_kind": citation.get("source_kind", "")
+                    or classify_source_kind(path),
                     "metadata": citation.get("metadata", {}) or {},
                     "score": float(citation.get("score", 0.0) or 0.0),
                     "artifact_type": citation.get("artifact_type", ""),
@@ -580,7 +481,9 @@ class AnswerMixin:
             for citation in response.get(key, []) or []:
                 add(citation, reason=reason)
 
-        for reference in self._mentioned_workspace_references(str(response.get("answer", "") or "")):
+        for reference in self._mentioned_workspace_references(
+            str(response.get("answer", "") or "")
+        ):
             add(
                 {
                     "kind": "code",
@@ -637,7 +540,9 @@ class AnswerMixin:
         evidence: list[EvidenceItem] = []
         seen: set[tuple[str, int, int]] = set()
         source_catalog = list(getattr(self, "source_catalog", []) or [])
-        source_catalog_by_path = dict(getattr(self, "_source_catalog_by_path", {}) or {})
+        source_catalog_by_path = dict(
+            getattr(self, "_source_catalog_by_path", {}) or {}
+        )
         source_archive = dict(getattr(self, "source_archive", {}) or {})
         for row in rows:
             path = str(row.get("file_path", "") or "").strip()
@@ -677,12 +582,16 @@ class AnswerMixin:
             if key in seen:
                 continue
             seen.add(key)
-            source_kind = str(row.get("source_kind", "") or "") or classify_source_kind(path)
+            source_kind = str(row.get("source_kind", "") or "") or classify_source_kind(
+                path
+            )
             role = self._evidence_role(row, source_kind=source_kind, mode=mode)
             evidence.append(
                 EvidenceItem(
                     id=f"E{len(evidence) + 1}",
-                    kind="config" if role == "config" or source_kind == "config" else "source",
+                    kind="config"
+                    if role == "config" or source_kind == "config"
+                    else "source",
                     file_path=path,
                     start_line=start,
                     end_line=end,
@@ -690,17 +599,23 @@ class AnswerMixin:
                     role=role,
                     confidence=round(float(row.get("score", 0.0) or 0.0), 3),
                     title=str(row.get("title", "") or Path(path).name or path),
-                    language=str(row.get("language", "") or self._language_for_path(path)),
+                    language=str(
+                        row.get("language", "") or self._language_for_path(path)
+                    ),
                     symbol_names=list(row.get("symbol_names", []) or []),
                     source_kind=source_kind,
                     reason=str(row.get("reason", "") or ""),
                 )
             )
         if mode == "deep" and not evidence:
-            diagnostics.warnings.append("No source/config evidence was available for deep mode.")
+            diagnostics.warnings.append(
+                "No source/config evidence was available for deep mode."
+            )
         return evidence, diagnostics
 
-    def _evidence_role(self, row: dict[str, Any], *, source_kind: str, mode: str) -> str:
+    def _evidence_role(
+        self, row: dict[str, Any], *, source_kind: str, mode: str
+    ) -> str:
         reason = str(row.get("reason", "") or "")
         if source_kind == "config" or row.get("artifact_type"):
             return "config"
@@ -735,7 +650,11 @@ class AnswerMixin:
             normalized = str(path or "").strip()
             if not normalized:
                 return
-            reference_kind = "generated_doc" if kind == "generated_doc" or normalized.startswith("docs/") else "repo_doc"
+            reference_kind = (
+                "generated_doc"
+                if kind == "generated_doc" or normalized.startswith("docs/")
+                else "repo_doc"
+            )
             key = (reference_kind, normalized)
             if key in seen:
                 return
@@ -750,11 +669,30 @@ class AnswerMixin:
             )
 
         for link in response.get("doc_links", []) or []:
-            add("generated_doc", str(link.get("doc_path", "") or ""), str(link.get("title", "") or ""), str(link.get("url", "") or ""))
+            add(
+                "generated_doc",
+                str(link.get("doc_path", "") or ""),
+                str(link.get("title", "") or ""),
+                str(link.get("url", "") or ""),
+            )
         for citation in response.get("doc_citations", []) or []:
-            add("generated_doc", str(citation.get("doc_path", "") or citation.get("file_path", "") or ""), str(citation.get("title", "") or ""), str(citation.get("doc_url", "") or citation.get("url", "") or ""))
+            add(
+                "generated_doc",
+                str(
+                    citation.get("doc_path", "") or citation.get("file_path", "") or ""
+                ),
+                str(citation.get("title", "") or ""),
+                str(citation.get("doc_url", "") or citation.get("url", "") or ""),
+            )
         for citation in response.get("repo_doc_citations", []) or []:
-            add("repo_doc", str(citation.get("doc_path", "") or citation.get("file_path", "") or ""), str(citation.get("title", "") or ""), str(citation.get("doc_url", "") or citation.get("url", "") or ""))
+            add(
+                "repo_doc",
+                str(
+                    citation.get("doc_path", "") or citation.get("file_path", "") or ""
+                ),
+                str(citation.get("title", "") or ""),
+                str(citation.get("doc_url", "") or citation.get("url", "") or ""),
+            )
         return references
 
     def _snippet_for_workspace_path(
@@ -791,7 +729,8 @@ class AnswerMixin:
         references: list[dict[str, Any]] = []
         seen: set[tuple[str, int, int]] = set()
         pattern = re.compile(
-            REFERENCE_PATH_PATTERN + r"(?:(?:[:#L](\d+)(?:[-:](\d+))?)|(?![:#L]\d))(?![\w/-])",
+            REFERENCE_PATH_PATTERN
+            + r"(?:(?:[:#L](\d+)(?:[-:](\d+))?)|(?![:#L]\d))(?![\w/-])",
             re.IGNORECASE,
         )
         for text in texts:
@@ -808,7 +747,9 @@ class AnswerMixin:
                 if key in seen:
                     continue
                 seen.add(key)
-                references.append({"file_path": path, "start_line": start, "end_line": end})
+                references.append(
+                    {"file_path": path, "start_line": start, "end_line": end}
+                )
         return references
 
     @staticmethod
@@ -823,7 +764,9 @@ class AnswerMixin:
         )
 
     @staticmethod
-    def _is_code_workspace_path(path: str, *, kind: str = "", allow_config: bool = False) -> bool:
+    def _is_code_workspace_path(
+        path: str, *, kind: str = "", allow_config: bool = False
+    ) -> bool:
         normalized = str(path or "").replace("\\", "/").strip()
         if not normalized:
             return False
@@ -839,7 +782,10 @@ class AnswerMixin:
         if not allow_config:
             return False
         name = Path(normalized).name.lower()
-        return name in CODE_WORKSPACE_CONFIG_NAMES or suffix in CODE_WORKSPACE_CONFIG_SUFFIXES
+        return (
+            name in CODE_WORKSPACE_CONFIG_NAMES
+            or suffix in CODE_WORKSPACE_CONFIG_SUFFIXES
+        )
 
     def _citation_is_code_workspace(self, citation: dict[str, Any]) -> bool:
         path = str(citation.get("file_path", "") or "").strip()
@@ -848,17 +794,23 @@ class AnswerMixin:
         kind = str(citation.get("kind", "") or "")
         if kind in {"doc_summary", "doc_full", "repo_doc", "relationship"}:
             return False
-        source_kind = str(citation.get("source_kind", "") or "") or classify_source_kind(path)
+        source_kind = str(
+            citation.get("source_kind", "") or ""
+        ) or classify_source_kind(path)
         return self._is_code_workspace_path(
             path,
             kind=kind,
-            allow_config=kind in {"artifact", "code", "code_workspace"} or bool(citation.get("artifact_type")) or source_kind == "config",
+            allow_config=kind in {"artifact", "code", "code_workspace"}
+            or bool(citation.get("artifact_type"))
+            or source_kind == "config",
         )
 
     @staticmethod
     def _language_for_path(path: str) -> str:
         suffix = Path(path).suffix.lower()
-        return language_for_extension(suffix) or {".rb": "ruby", ".yml": "yaml"}.get(suffix, suffix.lstrip("."))
+        return language_for_extension(suffix) or {".rb": "ruby", ".yml": "yaml"}.get(
+            suffix, suffix.lstrip(".")
+        )
 
     def _merge_validation_diagnostics(
         self,
@@ -869,16 +821,28 @@ class AnswerMixin:
     ) -> None:
         diagnostics = dict(response.get("diagnostics", {}) or {})
         diagnostics["validation_errors"] = errors
-        diagnostics["warnings"] = sorted(set(list(diagnostics.get("warnings", []) or []) + warnings))
+        diagnostics["warnings"] = sorted(
+            set(list(diagnostics.get("warnings", []) or []) + warnings)
+        )
         response["diagnostics"] = diagnostics
 
-    def _validate_answer_grounding(self, response: dict[str, Any]) -> tuple[list[str], list[str]]:
+    def _validate_answer_grounding(
+        self, response: dict[str, Any]
+    ) -> tuple[list[str], list[str]]:
         answer = str(response.get("answer", "") or "")
         evidence = list(response.get("evidence", []) or [])
         references = list(response.get("references", []) or [])
         evidence_ids = {str(item.get("id", "")) for item in evidence if item.get("id")}
-        evidence_paths = {str(item.get("file_path", "") or "").replace("\\", "/") for item in evidence if item.get("file_path")}
-        reference_paths = {str(item.get("path", "") or "").replace("\\", "/") for item in references if item.get("path")}
+        evidence_paths = {
+            str(item.get("file_path", "") or "").replace("\\", "/")
+            for item in evidence
+            if item.get("file_path")
+        }
+        reference_paths = {
+            str(item.get("path", "") or "").replace("\\", "/")
+            for item in references
+            if item.get("path")
+        }
         errors: list[str] = []
         warnings: list[str] = []
         if re.search(r"\bline\s+unknown\b", answer, re.IGNORECASE):
@@ -899,16 +863,25 @@ class AnswerMixin:
             path
             for path in source_refs
             if path not in evidence_paths
-            and not any(item.endswith(f"/{path}") or path.endswith(f"/{item}") for item in evidence_paths)
+            and not any(
+                item.endswith(f"/{path}") or path.endswith(f"/{item}")
+                for item in evidence_paths
+            )
         )
         if missing_paths:
-            errors.append("answer_mentions_unbacked_source_path:" + ",".join(missing_paths[:8]))
+            errors.append(
+                "answer_mentions_unbacked_source_path:" + ",".join(missing_paths[:8])
+            )
         docs_as_proof = sorted(
             path
             for path in doc_refs
-            if cited_ids and not (
+            if cited_ids
+            and not (
                 path in reference_paths
-                or any(item.endswith(f"/{path}") or path.endswith(f"/{item}") for item in reference_paths)
+                or any(
+                    item.endswith(f"/{path}") or path.endswith(f"/{item}")
+                    for item in reference_paths
+                )
             )
         )
         if docs_as_proof:
@@ -920,7 +893,9 @@ class AnswerMixin:
     @staticmethod
     def _answer_evidence_ids(answer: str) -> set[str]:
         ids: set[str] = set()
-        for bracketed, bare in re.findall(r"\[(E\d+)\]|\b(E\d+)\b", answer, re.IGNORECASE):
+        for bracketed, bare in re.findall(
+            r"\[(E\d+)\]|\b(E\d+)\b", answer, re.IGNORECASE
+        ):
             value = bracketed or bare
             if value:
                 ids.add(value.upper())
@@ -943,61 +918,16 @@ class AnswerMixin:
         *,
         system_prompt: str = "",
     ) -> str:
-        evidence_blocks = []
-        for item in response.get("evidence", []) or []:
-            evidence_blocks.append(
-                "\n".join(
-                    [
-                        f"[{item.get('id')}] {item.get('file_path')}:{item.get('start_line')}-{item.get('end_line')}",
-                        f"kind={item.get('kind')} role={item.get('role')}",
-                        str(item.get("snippet", "") or ""),
-                    ]
-                )
-            )
-        references = [
-            f"- {item.get('kind')}: {item.get('path')} ({item.get('title') or item.get('url') or ''})"
-            for item in response.get("references", []) or []
-        ]
-        required_prompt = (
-            "Your previous answer failed evidence validation.\n\n"
-            f"Question: {question}\n\n"
-            "Validation errors:\n"
-            + "\n".join(f"- {error}" for error in errors)
-            + "\n\nRules:\n"
-            "- Use only evidence blocks for source/config claims.\n"
-            "- Cite implementation claims with IDs like [E1].\n"
-            "- Do not mention source files missing from evidence.\n"
-            "- Docs are references only, never proof.\n"
-            "- Never write line unknown.\n\n"
-            "Evidence blocks:\n"
-            + ("\n\n".join(evidence_blocks) if evidence_blocks else "(none)")
-            + "\n\nReference-only docs:\n"
-            + ("\n".join(references) if references else "(none)")
+
+        return answer_prompts.build_evidence_correction_prompt(
+            question,
+            original_prompt,
+            response,
+            errors,
+            system_prompt=system_prompt,
+            fit_prompt=getattr(self.chat_client, "fit_prompt_sections", None),
+            default_system=self._system_prompt,
         )
-        fit_prompt = getattr(self.chat_client, "fit_prompt_sections", None)
-        if not callable(fit_prompt):
-            return (
-                required_prompt
-                + "\n\nOriginal retrieval prompt:\n"
-                + original_prompt
-                + "\n\nReturn only the corrected answer."
-            )
-
-        def _render(sections: dict[str, str]) -> str:
-            return (
-                sections["required"]
-                + "\n\nOriginal retrieval prompt:\n"
-                + sections.get("original", "")
-                + "\n\nReturn only the corrected answer."
-            )
-
-        return fit_prompt(
-            system=system_prompt or self._system_prompt(),
-            render_prompt=_render,
-            required_sections={"required": required_prompt},
-            optional_sections=[("original", [original_prompt])],
-            step_name="chatbot evidence correction",
-        ).prompt
 
     def _conservative_grounded_answer(
         self,
@@ -1017,8 +947,16 @@ class AnswerMixin:
             "Validated source evidence available:",
         ]
         for item in evidence[:8]:
-            lines.append(f"- [{item.get('id')}] `{item.get('file_path')}:{item.get('start_line')}-{item.get('end_line')}`")
-        lines.extend(["", "Validation gaps:", *[f"- {error.split(':', 1)[0]}" for error in errors]])
+            lines.append(
+                f"- [{item.get('id')}] `{item.get('file_path')}:{item.get('start_line')}-{item.get('end_line')}`"
+            )
+        lines.extend(
+            [
+                "",
+                "Validation gaps:",
+                *[f"- {error.split(':', 1)[0]}" for error in errors],
+            ]
+        )
         return "\n".join(lines)
 
     def _doc_links(

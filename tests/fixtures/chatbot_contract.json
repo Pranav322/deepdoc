@@ -1,0 +1,103 @@
+{
+  "relationships": [
+    {
+      "chunk_id": "auth.py:imports:1d45f4e4",
+      "kind": "relationship",
+      "source_key": "auth.py",
+      "text": "File: auth.py\nLanguage: python\nType: import_graph\n\nauth.py imports:\n  - from tokens import token",
+      "chunk_hash": "1d45f4e4c053c779",
+      "title": "auth.py :: imports",
+      "file_path": "auth.py",
+      "doc_path": "",
+      "doc_url": "",
+      "language": "python",
+      "framework": "",
+      "artifact_type": "",
+      "section_name": "",
+      "source_kind": "product",
+      "publication_tier": "core",
+      "trust_score": 1.0,
+      "start_line": 0,
+      "end_line": 0,
+      "symbol_names": [],
+      "imports_summary": [
+        "from tokens import token"
+      ],
+      "related_bucket_slugs": [
+        "auth"
+      ],
+      "owned_files": [],
+      "linked_file_paths": [],
+      "related_doc_paths": [
+        "auth.md"
+      ],
+      "related_doc_urls": [
+        "/auth"
+      ],
+      "related_doc_titles": [
+        "Auth"
+      ],
+      "metadata": {}
+    },
+    {
+      "chunk_id": "auth.py:symbols:1f865e13",
+      "kind": "relationship",
+      "source_key": "auth.py",
+      "text": "File: auth.py\nLanguage: python\nType: symbol_index\n\nauth.py defines 1 symbols:\n  - function: login \u2014 def login(): return token() (lines 2-2)",
+      "chunk_hash": "1f865e13fe689421",
+      "title": "auth.py :: symbol index",
+      "file_path": "auth.py",
+      "doc_path": "",
+      "doc_url": "",
+      "language": "python",
+      "framework": "",
+      "artifact_type": "",
+      "section_name": "",
+      "source_kind": "product",
+      "publication_tier": "core",
+      "trust_score": 1.0,
+      "start_line": 0,
+      "end_line": 0,
+      "symbol_names": [
+        "login"
+      ],
+      "imports_summary": [],
+      "related_bucket_slugs": [
+        "auth"
+      ],
+      "owned_files": [],
+      "linked_file_paths": [],
+      "related_doc_paths": [
+        "auth.md"
+      ],
+      "related_doc_urls": [
+        "/auth"
+      ],
+      "related_doc_titles": [
+        "Auth"
+      ],
+      "metadata": {}
+    }
+  ],
+  "citation": {
+    "kind": "code",
+    "file_path": "auth.py",
+    "doc_path": "",
+    "doc_url": "",
+    "title": "",
+    "section_name": "",
+    "start_line": 2,
+    "end_line": 2,
+    "symbol_names": [],
+    "artifact_type": "",
+    "text": "def login(): return token()",
+    "language": "python",
+    "source_kind": "product",
+    "publication_tier": "",
+    "framework": "",
+    "metadata": {},
+    "score": 0.5
+  },
+  "prompt": "Question: Where is login?\n\nConversation:\nUser: Explain auth\n\nSource/config evidence blocks. Use these IDs for implementation claims; do not cite docs as source proof:\n[E1] auth.py:2-2\nkind=source role=entrypoint\ndef login(): return token()\n\nFile relationships (imports & symbols):\n\nFile: auth.py\nLanguage: python\nType: import_graph\n\nauth.py imports:\n  - from tokens import token\n\nFile: auth.py\nLanguage: python\nType: symbol_index\n\nauth.py defines 1 symbols:\n  - function: login \u2014 def login(): return token() (lines 2-2)\n\nCode context:\n\ndef login(): return token()",
+  "tight_prompt": "Question: Where is login?\n\nConversation:\nUser: Explain auth\n\nSource/config evidence blocks. Use these IDs for implementation claims; do not cite docs as source proof:\n[E1] auth.py:2-2\nkind=source role=entrypoint\ndef login(): return token()"
+}

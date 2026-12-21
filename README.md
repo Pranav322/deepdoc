@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./web/public/favicon.svg" alt="DeepDoc" width="96" height="96" />
   <h1>DeepDoc</h1>
-  <p><b>Documentation that keeps pace with your codebase.</b></p>
+  <p><b>Write code. Your docs will keep up.</b></p>
   <p>DeepDoc reads your repository and writes a docs site with a chatbot that cites real files, then regenerates only the pages your commits touch.</p>
 
   [![PyPI version](https://img.shields.io/pypi/v/deepdoc)](https://pypi.org/project/deepdoc/)

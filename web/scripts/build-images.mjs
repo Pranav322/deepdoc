@@ -24,16 +24,17 @@ for (let y = 0; y < rows; y++) {
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <rect width="${W}" height="${H}" fill="${SURFACE}"/>
-  <defs><linearGradient id="fade" x1="0" y1="0" x2="1" y2="0.6"><stop offset="0.45" stop-color="${SURFACE}"/><stop offset="0.85" stop-color="${SURFACE}" stop-opacity="0"/></linearGradient></defs>
+  <defs><linearGradient id="fade" x1="0" y1="0" x2="1" y2="0.6"><stop offset="0.63" stop-color="${SURFACE}"/><stop offset="0.89" stop-color="${SURFACE}" stop-opacity="0"/></linearGradient></defs>
   ${rects}
   <rect width="${W}" height="${H}" fill="url(#fade)"/>
   <g transform="translate(72 70)">
     <path d="M14 9 H24 A15 15 0 0 1 24 39 H14 Z M20 15 H24 A9 9 0 0 1 24 33 H20 Z" fill="${ACCENT}" fill-rule="evenodd" transform="scale(1.25)"/>
-    <text x="64" y="40" font-family="Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="${INK}" letter-spacing="-0.5">eepDoc</text>
+    <text x="51" y="40" font-family="Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="${INK}" letter-spacing="-0.5">eepDoc</text>
   </g>
-  <text x="72" y="228" font-family="Helvetica, Arial, sans-serif" font-size="66" font-weight="700" fill="${INK}" letter-spacing="-2.4">Documentation that</text>
-  <text x="72" y="302" font-family="Helvetica, Arial, sans-serif" font-size="66" font-weight="700" fill="${INK}" letter-spacing="-2.4">keeps pace with your</text>
-  <text x="72" y="376" font-family="Georgia, serif" font-style="italic" font-size="70" fill="${ACCENT}" letter-spacing="-1.5">codebase.</text>
+  <g font-family="Helvetica, Arial, sans-serif" font-size="76" font-weight="700" fill="${INK}" letter-spacing="-2.4">
+    <text x="72" y="272">Write <tspan font-family="Georgia, serif" font-style="italic" font-weight="400" font-size="82" fill="${ACCENT}">code.</tspan></text>
+    <text x="72" y="366">Your docs will keep up.</text>
+  </g>
   <text x="72" y="${H - 52}" font-family="Menlo, Courier, monospace" font-size="22" fill="${INK}" opacity="0.55">deepdoc.tech</text>
 </svg>`;
 

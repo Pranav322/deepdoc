@@ -14,7 +14,7 @@ import Faq from "../components/home/Faq.astro";
 import { CLOUD } from "../lib/nav";
 import { homeGraph } from "../lib/seo";
 
-const headline = "Documentation that keeps pace with your".split(" ");
+const headline = "Your docs will keep up.".split(" ");
 ---
 
 <Layout schema={[homeGraph()]}>
@@ -30,7 +30,9 @@ const headline = "Documentation that keeps pace with your".split(" ");
             Not backed by YC
           </p>
           <h1 class="display hero-title">
-            {headline.map((w, i) => <><span class="w" style={`--i:${i}`}>{w}</span>{" "}</>)}<span class="w em-serif hero-code" style={`--i:${headline.length}`}><span>codebase</span>.</span>
+            <span class="w" style="--i:0">Write</span>
+            <span class="w em-serif hero-code" style="--i:1"><span>code</span>.</span><br />
+            {headline.map((word, i) => <><span class="w" style={`--i:${i + 2}`}>{word}</span>{i < headline.length - 1 && " "}</>)}
           </h1>
           <p class="rise lede hero-lede" style="--d:2">
             DeepDoc turns your repository into a searchable documentation site. Run one command to update the pages affected by each change.
@@ -40,11 +42,7 @@ const headline = "Documentation that keeps pace with your".split(" ");
               Generate docs
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </a>
-            <button class="btn secondary mono copy" type="button" data-copy="pip install deepdoc" aria-label="Copy install command">
-              <span class="copy-text">pip install deepdoc</span>
-              <svg class="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-              <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
-            </button>
+            <a class="btn secondary" href="/examples/">Explore examples</a>
           </div>
           <a class="rise hero-meta" style="--d:4" href="#demo">
             <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8.5" stroke="currentColor"/><path d="M8 6.5v7l6-3.5z" fill="currentColor"/></svg>
@@ -150,12 +148,11 @@ const headline = "Documentation that keeps pace with your".split(" ");
   @media (max-width: 520px) {
     .hero-cta { width: 100%; max-width: 340px; flex-direction: column; }
     .hero-lede { font-size: 16px; }
-    .hero-title { font-size: clamp(2rem, 10vw, 2.625rem); }
+    .hero-title { font-size: clamp(1.75rem, 9vw, 2.625rem); }
   }
-  .copy { gap: 10px; }
-  .copy .check-icon { display: none; }
-  .copy.is-copied .copy-icon { display: none; }
-  .copy.is-copied .check-icon { display: block; }
+  @media (max-width: 360px) {
+    .hero-title { font-size: clamp(1.5rem, 8.2vw, 1.875rem); }
+  }
 
   /* Section frame, shared by the components in components/home/. */
   main { --section-gap: clamp(28px, 4vw, 48px); --ink-faint: var(--ink-muted); }
@@ -183,17 +180,6 @@ const headline = "Documentation that keeps pace with your".split(" ");
 <script>
   import { animate, inView } from "motion";
   import { ease, motionOn, revealWords, spotlight } from "../scripts/motion";
-
-  // Copy-to-clipboard for the install command.
-  document.querySelectorAll<HTMLButtonElement>("button.copy").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.copy ?? "");
-        btn.classList.add("is-copied");
-        setTimeout(() => btn.classList.remove("is-copied"), 1600);
-      } catch {}
-    });
-  });
 
   spotlight();
 

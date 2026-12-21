@@ -17,7 +17,7 @@ export const DEFAULT_DESCRIPTION =
   "Generate a docs site from your repository, with a chatbot that cites real files. DeepDoc then regenerates only the pages your commits touch.";
 export const DEFAULT_IMAGE = "/og.jpg";
 export const DEFAULT_IMAGE_ALT =
-  "DeepDoc: documentation that keeps pace with your codebase, over a field of orange pixels.";
+  "DeepDoc: Write code. Your docs will keep up. Orange pixels on a dark background.";
 
 export const VIDEO = {
   src: "/demo.mp4",

@@ -167,7 +167,7 @@ Extend the `_v2` modules rather than adding parallel flows.
 python3 -m pip install -e ".[chatbot]"     # dev install
 python3 -m compileall deepdoc               # CI smoke check
 python3 -m pytest -q                        # full suite (CI)
-python3 -m pytest tests/test_smart_update.py -q
+python3 -m pytest tests/update/ -q
 ruff check deepdoc tests                    # CI lint; version pinned in .github/workflows/tests.yml
 ruff format --check <changed .py files>     # CI checks formatting of changed files only
 ```
@@ -179,9 +179,9 @@ Code style, PR process and release details are in [CONTRIBUTING.md](CONTRIBUTING
   not `build_topology_map()` alone.
 - New scan metadata must change planning or evidence in a test, not just the raw scan.
 - Freshness and updates: the stale and smart-update tests.
-- Site template: `tests/test_next_builder.py`, plus a real
+- Site template: `tests/site/test_next_builder.py`, plus a real
   `npm install && next build` in a generated site.
-- Output safety, authored docs, nav and claims: `tests/test_fastapi_product_gate.py`.
+- Output safety, authored docs, nav and claims: `tests/integration/test_fastapi_product_gate.py`.
   No-LLM real-repo smoke test:
   `python scripts/verify_fastapi_product_gate.py --clone /tmp/fastapi-smoke`.
 - If you couldn't run something, say so and name the command.

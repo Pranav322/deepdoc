@@ -47,7 +47,9 @@ def test_chat_client_clamps_output_and_rejects_oversized_prompt(monkeypatch) -> 
     )
 
     assert client.max_tokens == 1024
-    with pytest.raises(ModelCapabilityError, match="resolved answer-model context window"):
+    with pytest.raises(
+        ModelCapabilityError, match="resolved answer-model context window"
+    ):
         client.complete("system", "word " * 4000)
 
     assert completion_calls == []
@@ -66,9 +68,18 @@ def test_embedding_client_splits_batches_on_context_window_error(monkeypatch) ->
                 )
             return SimpleNamespace(data=[{"embedding": [float(len(batch[0]))]}])
 
-    monkeypatch.setattr("deepdoc.chatbot.providers.prepare_litellm", lambda: _FakeLiteLLM())
+    monkeypatch.setattr(
+        "deepdoc.chatbot.providers.prepare_litellm", lambda: _FakeLiteLLM()
+    )
 
-    client = LiteLLMEmbeddingClient({"provider": "azure", "model": "azure/text-embedding-3-small", "batch_size": 24, "max_input_tokens": 8191})
+    client = LiteLLMEmbeddingClient(
+        {
+            "provider": "azure",
+            "model": "azure/text-embedding-3-small",
+            "batch_size": 24,
+            "max_input_tokens": 8191,
+        }
+    )
     vectors = client.embed(["alpha", "beta", "gamma"])
 
     assert vectors == [[5.0], [4.0], [5.0]]
@@ -89,9 +100,18 @@ def test_embedding_client_rejects_fitted_singleton_context_error(monkeypatch) ->
                 )
             return SimpleNamespace(data=[{"embedding": [1.0, 2.0]}])
 
-    monkeypatch.setattr("deepdoc.chatbot.providers.prepare_litellm", lambda: _FakeLiteLLM())
+    monkeypatch.setattr(
+        "deepdoc.chatbot.providers.prepare_litellm", lambda: _FakeLiteLLM()
+    )
 
-    client = LiteLLMEmbeddingClient({"provider": "azure", "model": "azure/text-embedding-3-small", "batch_size": 1, "max_input_tokens": 8191})
+    client = LiteLLMEmbeddingClient(
+        {
+            "provider": "azure",
+            "model": "azure/text-embedding-3-small",
+            "batch_size": 1,
+            "max_input_tokens": 8191,
+        }
+    )
     with pytest.raises(EmbeddingCapabilityError, match="token-fitted"):
         client.embed(["x" * 5000])
 
@@ -108,15 +128,22 @@ def test_embedding_client_handles_azure_maximum_input_length_error(monkeypatch) 
             if len(batch) > 1:
                 raise _FakeContextWindowError(
                     "AzureException BadRequestError - {"
-                    "\"error\": {\"message\": \"Invalid 'input[11]': "
-                    "maximum input length is 8192 tokens.\"}}"
+                    '"error": {"message": "Invalid \'input[11]\': '
+                    'maximum input length is 8192 tokens."}}'
                 )
             return SimpleNamespace(data=[{"embedding": [float(len(batch[0]))]}])
 
-    monkeypatch.setattr("deepdoc.chatbot.providers.prepare_litellm", lambda: _FakeLiteLLM())
+    monkeypatch.setattr(
+        "deepdoc.chatbot.providers.prepare_litellm", lambda: _FakeLiteLLM()
+    )
 
     client = LiteLLMEmbeddingClient(
-        {"provider": "azure", "model": "azure/text-embedding-3-small", "batch_size": 24, "max_input_tokens": 8191}
+        {
+            "provider": "azure",
+            "model": "azure/text-embedding-3-small",
+            "batch_size": 24,
+            "max_input_tokens": 8191,
+        }
     )
     vectors = client.embed(["alpha", "beta", "gamma"])
 
@@ -126,7 +153,9 @@ def test_embedding_client_handles_azure_maximum_input_length_error(monkeypatch) 
 
 
 def test_embedding_client_defaults_to_single_item_batches_for_azure() -> None:
-    client = LiteLLMEmbeddingClient({"provider": "azure", "model": "azure/text-embedding-3-small"})
+    client = LiteLLMEmbeddingClient(
+        {"provider": "azure", "model": "azure/text-embedding-3-small"}
+    )
 
     assert client.batch_size == 1
 
@@ -137,7 +166,15 @@ def test_embedding_client_defaults_to_single_item_batches_for_azure_model() -> N
     assert client.batch_size == 1
 
 
-def test_embedding_client_defaults_to_single_item_batches_for_azure_with_profile() -> None:
-    client = LiteLLMEmbeddingClient({"provider": "azure", "model": "azure/text-embedding-3-small", "max_input_tokens": 8191})
+def test_embedding_client_defaults_to_single_item_batches_for_azure_with_profile() -> (
+    None
+):
+    client = LiteLLMEmbeddingClient(
+        {
+            "provider": "azure",
+            "model": "azure/text-embedding-3-small",
+            "max_input_tokens": 8191,
+        }
+    )
 
     assert client.batch_size == 1

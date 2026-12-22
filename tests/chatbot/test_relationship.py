@@ -6,7 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from deepdoc.call_graph import build_call_graph
-from deepdoc.chatbot.chunker import build_graph_relation_chunks, build_relationship_chunks
+from deepdoc.chatbot.chunker import (
+    build_graph_relation_chunks,
+    build_relationship_chunks,
+)
 from deepdoc.chatbot.persistence import save_corpus
 from deepdoc.chatbot.service import ChatbotQueryService
 from deepdoc.chatbot.types import ChunkRecord
@@ -73,10 +76,34 @@ def test_relationship_chunks_contain_symbol_index() -> None:
         language="python",
         imports=[],
         symbols=[
-            Symbol(name="OrderController", kind="class", start_line=10, end_line=100, signature="class OrderController"),
-            Symbol(name="on_get", kind="method", start_line=15, end_line=30, signature="def on_get(self, req, resp)"),
-            Symbol(name="on_post", kind="method", start_line=32, end_line=60, signature="def on_post(self, req, resp)"),
-            Symbol(name="_validate", kind="method", start_line=62, end_line=80, signature="def _validate(self, data)"),
+            Symbol(
+                name="OrderController",
+                kind="class",
+                start_line=10,
+                end_line=100,
+                signature="class OrderController",
+            ),
+            Symbol(
+                name="on_get",
+                kind="method",
+                start_line=15,
+                end_line=30,
+                signature="def on_get(self, req, resp)",
+            ),
+            Symbol(
+                name="on_post",
+                kind="method",
+                start_line=32,
+                end_line=60,
+                signature="def on_post(self, req, resp)",
+            ),
+            Symbol(
+                name="_validate",
+                kind="method",
+                start_line=62,
+                end_line=80,
+                signature="def _validate(self, data)",
+            ),
         ],
     )
     scan = _make_scan_with_parsed_files({"src/controller.py": parsed})
@@ -103,7 +130,15 @@ def test_relationship_chunks_for_file_with_both_imports_and_symbols() -> None:
         path=Path("src/service.py"),
         language="python",
         imports=["from models import Order"],
-        symbols=[Symbol(name="create_order", kind="function", start_line=5, end_line=20, signature="def create_order(data)")],
+        symbols=[
+            Symbol(
+                name="create_order",
+                kind="function",
+                start_line=5,
+                end_line=20,
+                signature="def create_order(data)",
+            )
+        ],
     )
     scan = _make_scan_with_parsed_files({"src/service.py": parsed})
     plan = make_plan([make_bucket("Orders", "orders", ["src/service.py"])])
@@ -121,16 +156,38 @@ def test_graph_relation_chunks_surface_routes_and_component_signals() -> None:
             path=Path("src/routes/users.js"),
             language="javascript",
             imports=["const express = require('express')"],
-            symbols=[Symbol(name="listUsers", kind="function", signature="function listUsers(req, res)", start_line=1, end_line=3)],
+            symbols=[
+                Symbol(
+                    name="listUsers",
+                    kind="function",
+                    signature="function listUsers(req, res)",
+                    start_line=1,
+                    end_line=3,
+                )
+            ],
         ),
         "src/components/UserList.vue": ParsedFile(
             path=Path("src/components/UserList.vue"),
             language="vue",
             imports=["from 'vue-router'", "from 'pinia'"],
             symbols=[
-                Symbol(name="UserList", kind="component", signature="defineOptions({ name: 'UserList' })"),
-                Symbol(name="props", kind="constant", signature="defineProps()", props=["teamId"]),
-                Symbol(name="emit", kind="constant", signature="defineEmits()", fields=["select"]),
+                Symbol(
+                    name="UserList",
+                    kind="component",
+                    signature="defineOptions({ name: 'UserList' })",
+                ),
+                Symbol(
+                    name="props",
+                    kind="constant",
+                    signature="defineProps()",
+                    props=["teamId"],
+                ),
+                Symbol(
+                    name="emit",
+                    kind="constant",
+                    signature="defineEmits()",
+                    fields=["select"],
+                ),
                 Symbol(name="pinia", kind="constant", signature="storeToRefs()"),
             ],
         ),
@@ -158,14 +215,22 @@ def test_graph_relation_chunks_surface_routes_and_component_signals() -> None:
         "src/components/UserList.vue": ["vue"],
     }
     plan = make_plan(
-        [make_bucket("App", "app", ["src/routes/users.js", "src/components/UserList.vue"])]
+        [
+            make_bucket(
+                "App", "app", ["src/routes/users.js", "src/components/UserList.vue"]
+            )
+        ]
     )
     graph = build_call_graph(parsed_files, file_contents, api_endpoints)
 
     chunks = build_graph_relation_chunks(graph, plan=plan)
 
-    routes_chunk = next(chunk for chunk in chunks if chunk.file_path == "src/routes/users.js")
-    vue_chunk = next(chunk for chunk in chunks if chunk.file_path == "src/components/UserList.vue")
+    routes_chunk = next(
+        chunk for chunk in chunks if chunk.file_path == "src/routes/users.js"
+    )
+    vue_chunk = next(
+        chunk for chunk in chunks if chunk.file_path == "src/components/UserList.vue"
+    )
 
     assert "GET /api/users -> listUsers [middleware: auth]" in routes_chunk.text
     assert "teamId" in vue_chunk.text
@@ -186,12 +251,16 @@ def test_relationship_chunks_empty_for_unparsed_files() -> None:
 def test_relationship_chunks_scoped_to_specific_files() -> None:
     """When files= is provided, only those files get relationship chunks."""
     parsed_a = ParsedFile(
-        path=Path("src/a.py"), language="python",
-        imports=["import os"], symbols=[],
+        path=Path("src/a.py"),
+        language="python",
+        imports=["import os"],
+        symbols=[],
     )
     parsed_b = ParsedFile(
-        path=Path("src/b.py"), language="python",
-        imports=["import sys"], symbols=[],
+        path=Path("src/b.py"),
+        language="python",
+        imports=["import sys"],
+        symbols=[],
     )
     scan = _make_scan_with_parsed_files({"src/a.py": parsed_a, "src/b.py": parsed_b})
     plan = make_plan([make_bucket("AB", "ab", ["src/a.py", "src/b.py"])])
@@ -212,7 +281,9 @@ class _FakeChatClient:
         if "alternative search queries" in system:
             return "order controller\norder service"
         if "relevance scorer" in system.lower() or "Rate each chunk" in user:
-            lines = [l for l in user.splitlines() if l.strip() and l.strip()[0].isdigit()]
+            lines = [
+                l for l in user.splitlines() if l.strip() and l.strip()[0].isdigit()
+            ]
             return "\n".join("8" for _ in lines) if lines else "8"
         return "Detailed grounded answer about OrderController"
 
@@ -221,11 +292,15 @@ def test_chain_retrieval_pulls_related_files(tmp_path: Path) -> None:
     """Chain-retrieval should pull code chunks from files mentioned in imports."""
     repo_root = tmp_path / "repo"
     repo_root.mkdir()
-    (repo_root / ".deepdoc.yaml").write_text("chatbot:\n  enabled: true\n", encoding="utf-8")
+    (repo_root / ".deepdoc.yaml").write_text(
+        "chatbot:\n  enabled: true\n", encoding="utf-8"
+    )
 
-    plan = make_plan([
-        make_bucket("Orders", "orders", ["src/controller.py", "src/service.py"]),
-    ])
+    plan = make_plan(
+        [
+            make_bucket("Orders", "orders", ["src/controller.py", "src/service.py"]),
+        ]
+    )
     save_plan(plan, repo_root)
 
     index_dir = repo_root / ".deepdoc" / "chatbot"
@@ -233,17 +308,27 @@ def test_chain_retrieval_pulls_related_files(tmp_path: Path) -> None:
     # Code corpus: controller + service
     code_records = [
         ChunkRecord(
-            chunk_id="ctrl1", kind="code", source_key="src/controller.py",
+            chunk_id="ctrl1",
+            kind="code",
+            source_key="src/controller.py",
             text="class OrderController:\n    def on_get(self, req, resp): ...",
-            chunk_hash="h1", file_path="src/controller.py",
-            start_line=1, end_line=30, symbol_names=["OrderController", "on_get"],
+            chunk_hash="h1",
+            file_path="src/controller.py",
+            start_line=1,
+            end_line=30,
+            symbol_names=["OrderController", "on_get"],
             related_bucket_slugs=["orders"],
         ),
         ChunkRecord(
-            chunk_id="svc1", kind="code", source_key="src/service.py",
+            chunk_id="svc1",
+            kind="code",
+            source_key="src/service.py",
             text="class OrderService:\n    def create_order(self, data): ...",
-            chunk_hash="h2", file_path="src/service.py",
-            start_line=1, end_line=20, symbol_names=["OrderService", "create_order"],
+            chunk_hash="h2",
+            file_path="src/service.py",
+            start_line=1,
+            end_line=20,
+            symbol_names=["OrderService", "create_order"],
             related_bucket_slugs=["orders"],
         ),
     ]
@@ -252,9 +337,12 @@ def test_chain_retrieval_pulls_related_files(tmp_path: Path) -> None:
     # Relationship corpus: controller imports service
     rel_records = [
         ChunkRecord(
-            chunk_id="rel1", kind="relationship", source_key="src/controller.py",
+            chunk_id="rel1",
+            kind="relationship",
+            source_key="src/controller.py",
             text="File: src/controller.py\nType: import_graph\n\ncontroller.py imports:\n  - from services.order_service import OrderService",
-            chunk_hash="hr1", file_path="src/controller.py",
+            chunk_hash="hr1",
+            file_path="src/controller.py",
             imports_summary=["from services.order_service import OrderService"],
             related_bucket_slugs=["orders"],
             title="controller.py :: imports",
@@ -272,8 +360,13 @@ def test_chain_retrieval_pulls_related_files(tmp_path: Path) -> None:
     }
 
     with (
-        patch("deepdoc.chatbot.service.build_embedding_client", return_value=_FakeEmbedClient()),
-        patch("deepdoc.chatbot.service.build_chat_client", return_value=_FakeChatClient()),
+        patch(
+            "deepdoc.chatbot.service.build_embedding_client",
+            return_value=_FakeEmbedClient(),
+        ),
+        patch(
+            "deepdoc.chatbot.service.build_chat_client", return_value=_FakeChatClient()
+        ),
     ):
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("How does OrderController work?")
@@ -286,31 +379,49 @@ def test_relationship_prompt_section_included(tmp_path: Path) -> None:
     """The prompt sent to the LLM should include a 'File relationships' section."""
     repo_root = tmp_path / "repo"
     repo_root.mkdir()
-    (repo_root / ".deepdoc.yaml").write_text("chatbot:\n  enabled: true\n", encoding="utf-8")
+    (repo_root / ".deepdoc.yaml").write_text(
+        "chatbot:\n  enabled: true\n", encoding="utf-8"
+    )
 
     plan = make_plan([make_bucket("Auth", "auth", ["src/auth.py"])])
     save_plan(plan, repo_root)
 
     index_dir = repo_root / ".deepdoc" / "chatbot"
     save_corpus(
-        index_dir, "code",
-        [ChunkRecord(
-            chunk_id="c1", kind="code", source_key="src/auth.py",
-            text="def login(): ...", chunk_hash="h1",
-            file_path="src/auth.py", start_line=1, end_line=5,
-            symbol_names=["login"], related_bucket_slugs=["auth"],
-        )],
+        index_dir,
+        "code",
+        [
+            ChunkRecord(
+                chunk_id="c1",
+                kind="code",
+                source_key="src/auth.py",
+                text="def login(): ...",
+                chunk_hash="h1",
+                file_path="src/auth.py",
+                start_line=1,
+                end_line=5,
+                symbol_names=["login"],
+                related_bucket_slugs=["auth"],
+            )
+        ],
         [[1.0, 0.0]],
     )
     save_corpus(
-        index_dir, "relationship",
-        [ChunkRecord(
-            chunk_id="r1", kind="relationship", source_key="src/auth.py",
-            text="File: src/auth.py\nType: symbol_index\n\nauth.py defines 1 symbol:\n  - function: login (lines 1-5)",
-            chunk_hash="hr1", file_path="src/auth.py",
-            symbol_names=["login"], related_bucket_slugs=["auth"],
-            title="auth.py :: symbol index",
-        )],
+        index_dir,
+        "relationship",
+        [
+            ChunkRecord(
+                chunk_id="r1",
+                kind="relationship",
+                source_key="src/auth.py",
+                text="File: src/auth.py\nType: symbol_index\n\nauth.py defines 1 symbol:\n  - function: login (lines 1-5)",
+                chunk_hash="hr1",
+                file_path="src/auth.py",
+                symbol_names=["login"],
+                related_bucket_slugs=["auth"],
+                title="auth.py :: symbol index",
+            )
+        ],
         [[1.0, 0.0]],
     )
     save_corpus(index_dir, "artifact", [], [])
@@ -327,11 +438,22 @@ def test_relationship_prompt_section_included(tmp_path: Path) -> None:
             prompts_seen.append(user)
             return "Answer"
 
-    cfg = {"chatbot": {"enabled": True, "retrieval": {"query_expansion": False, "rerank": False}}}
+    cfg = {
+        "chatbot": {
+            "enabled": True,
+            "retrieval": {"query_expansion": False, "rerank": False},
+        }
+    }
 
     with (
-        patch("deepdoc.chatbot.service.build_embedding_client", return_value=_FakeEmbedClient()),
-        patch("deepdoc.chatbot.service.build_chat_client", return_value=_CapturingChatClient()),
+        patch(
+            "deepdoc.chatbot.service.build_embedding_client",
+            return_value=_FakeEmbedClient(),
+        ),
+        patch(
+            "deepdoc.chatbot.service.build_chat_client",
+            return_value=_CapturingChatClient(),
+        ),
     ):
         service = ChatbotQueryService(repo_root, cfg)
         service.query("How does login work?")

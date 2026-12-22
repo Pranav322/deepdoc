@@ -15,7 +15,7 @@ from deepdoc.persistence_v2 import save_plan
 from deepdoc.v2_models import RepoScan
 from tests.conftest import make_bucket, make_plan
 
-BASELINE = Path(__file__).parent / "fixtures" / "chatbot_contract.json"
+BASELINE = Path(__file__).parents[1] / "fixtures" / "chatbot_contract.json"
 
 
 class OfflineChat:

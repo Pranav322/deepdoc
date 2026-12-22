@@ -181,7 +181,7 @@ def test_query_service_stitches_adjacent_code_chunks_for_exact_match(
 
 
 def test_scan_index_query_end_to_end_on_falcon_fixture(tmp_path: Path) -> None:
-    fixture_root = Path(__file__).parents[1] / "fixtures" / "frameworks" / "falcon_app"
+    fixture_root = Path(__file__).parents[2] / "fixtures" / "frameworks" / "falcon_app"
     repo_root = tmp_path / "falcon-app"
     shutil.copytree(fixture_root, repo_root)
     (repo_root / ".deepdoc.yaml").write_text(

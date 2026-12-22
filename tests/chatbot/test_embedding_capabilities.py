@@ -15,7 +15,9 @@ from deepdoc.chatbot.types import ChunkRecord
 def test_default_fastembed_profile_resolves_without_litellm(monkeypatch) -> None:
     monkeypatch.setattr(
         "deepdoc.chatbot.embedding_capabilities.prepare_litellm",
-        lambda: (_ for _ in ()).throw(AssertionError("should not resolve hosted metadata")),
+        lambda: (_ for _ in ()).throw(
+            AssertionError("should not resolve hosted metadata")
+        ),
     )
 
     capabilities = resolve_embedding_capabilities(

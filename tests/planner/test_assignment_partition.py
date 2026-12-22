@@ -36,11 +36,21 @@ def _scan(files: list[str], clusters: dict[str, str], api_endpoints=None) -> Rep
 
 
 def test_unique_matching_topology_candidate_is_preassigned() -> None:
-    scan = _scan(["orders.py", "payments.py"], {"orders.py": "orders", "payments.py": "payments"})
+    scan = _scan(
+        ["orders.py", "payments.py"], {"orders.py": "orders", "payments.py": "payments"}
+    )
     proposal = {
         "buckets": [
-            {"slug": "orders", "cluster_id": "orders", "candidate_files": ["orders.py"]},
-            {"slug": "payments", "cluster_id": "payments", "candidate_files": ["payments.py"]},
+            {
+                "slug": "orders",
+                "cluster_id": "orders",
+                "candidate_files": ["orders.py"],
+            },
+            {
+                "slug": "payments",
+                "cluster_id": "payments",
+                "candidate_files": ["payments.py"],
+            },
         ]
     }
 
@@ -72,8 +82,16 @@ def test_phantom_endpoint_does_not_exclude_file_from_topology_assignment() -> No
     )
     proposal = {
         "buckets": [
-            {"slug": "orders", "cluster_id": "orders", "candidate_files": ["orders.py"]},
-            {"slug": "payments", "cluster_id": "payments", "candidate_files": ["payments.py"]},
+            {
+                "slug": "orders",
+                "cluster_id": "orders",
+                "candidate_files": ["orders.py"],
+            },
+            {
+                "slug": "payments",
+                "cluster_id": "payments",
+                "candidate_files": ["payments.py"],
+            },
         ]
     }
 
@@ -139,7 +157,10 @@ def test_foundational_giant_config_and_endpoint_files_remain_unresolved() -> Non
 
 
 def test_supporting_source_kinds_remain_unresolved() -> None:
-    scan = _scan(["src/app.py", "tests/test_app.py"], {"src/app.py": "app", "tests/test_app.py": "app"})
+    scan = _scan(
+        ["src/app.py", "tests/test_app.py"],
+        {"src/app.py": "app", "tests/test_app.py": "app"},
+    )
     scan.source_kind_by_file["tests/test_app.py"] = "test"
     proposal = {
         "buckets": [
@@ -191,9 +212,7 @@ def test_partial_assignment_merge_filters_preassigned_and_unknown_files() -> Non
 def test_missing_topology_leaves_complete_inventory_for_llm() -> None:
     scan = _scan(["b.py", "a.py"], {})
 
-    deterministic, unresolved = _partition_topology_assignment(
-        {"buckets": []}, scan
-    )
+    deterministic, unresolved = _partition_topology_assignment({"buckets": []}, scan)
 
     assert deterministic["buckets"] == []
     assert unresolved == ["a.py", "b.py"]

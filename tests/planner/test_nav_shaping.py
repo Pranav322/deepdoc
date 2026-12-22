@@ -35,8 +35,12 @@ class TestBuildNavItems:
     def test_parent_with_children_becomes_group(self):
         buckets = {
             "security": _bucket("security", "Security"),
-            "security-oauth": _bucket("security-oauth", "Security OAuth", parent_slug="security"),
-            "security-apikey": _bucket("security-apikey", "Security API Key", parent_slug="security"),
+            "security-oauth": _bucket(
+                "security-oauth", "Security OAuth", parent_slug="security"
+            ),
+            "security-apikey": _bucket(
+                "security-apikey", "Security API Key", parent_slug="security"
+            ),
         }
         items = _build_nav_items(
             ["security", "security-oauth", "security-apikey"], buckets, {}, {}
@@ -119,11 +123,13 @@ class TestSlugToTitle:
 
 def test_removing_final_group_child_keeps_parent_page():
     nav = {
-        "Security": [{
-            "parent_slug": "security",
-            "display_title": "Security",
-            "children": ["security-oauth"],
-        }]
+        "Security": [
+            {
+                "parent_slug": "security",
+                "display_title": "Security",
+                "children": ["security-oauth"],
+            }
+        ]
     }
 
     _remove_slug_from_nav(nav, "security-oauth")

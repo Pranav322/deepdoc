@@ -34,7 +34,10 @@ def test_deduplicate_bucket_slugs_uniquifies_top_level_collisions() -> None:
 
     assert [b.slug for b in plan.buckets] == ["start-here", "auth", "auth-2"]
     assert auth_b.semantic_id != original_auth_b_id
-    assert all(bucket.semantic_id == build_bucket_semantic_id(bucket) for bucket in plan.buckets)
+    assert all(
+        bucket.semantic_id == build_bucket_semantic_id(bucket)
+        for bucket in plan.buckets
+    )
 
     plan.nav_structure = {
         "Start Here": ["start-here"],

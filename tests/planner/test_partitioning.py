@@ -83,7 +83,10 @@ def test_files_grouped_by_service_and_unclaimed_go_to_core() -> None:
     by_slug = {u.slug: u for u in units}
 
     assert set(by_slug) == {"orders", "payments", "core"}
-    assert by_slug["orders"].files == ("services/orders/app.py", "services/orders/db.py")
+    assert by_slug["orders"].files == (
+        "services/orders/app.py",
+        "services/orders/db.py",
+    )
     assert by_slug["payments"].files == ("services/payments/app.py",)
     assert by_slug["core"].files == ("shared/util.py",)
 
@@ -118,7 +121,9 @@ def test_single_named_service_with_shared_files_stays_single_unit() -> None:
 
     units = build_planning_units(scan)
 
-    assert len(units) == 1, f"one-service+shared repo must collapse to one unit, got {[u.slug for u in units]}"
+    assert len(units) == 1, (
+        f"one-service+shared repo must collapse to one unit, got {[u.slug for u in units]}"
+    )
     assert units[0].slug == "api"
     assert set(units[0].files) == {
         "services/api/app.py",
@@ -325,7 +330,9 @@ def test_split_planning_unit_is_noop_under_threshold() -> None:
     assert parts == [unit]
 
 
-def test_filter_topology_map_trims_overlapping_cluster_files_and_drops_empty_clusters() -> None:
+def test_filter_topology_map_trims_overlapping_cluster_files_and_drops_empty_clusters() -> (
+    None
+):
     """A single cluster whose `all_files` spans two units must come out of
     `make_sub_scan` with only this unit's files — the old behavior kept the
     whole cluster object (with the other unit's files still inside
@@ -513,70 +520,143 @@ def test_make_sub_scan_isolates_every_phase2_record_between_two_services() -> No
     payments_file = "services/payments/app.py"
 
     orders_bundle = EndpointBundle(
-        endpoint_family="orders", methods_paths=["POST /orders"], handler_file=orders_file, handler_symbols=["create_order"]
+        endpoint_family="orders",
+        methods_paths=["POST /orders"],
+        handler_file=orders_file,
+        handler_symbols=["create_order"],
     )
     payments_bundle = EndpointBundle(
-        endpoint_family="payments", methods_paths=["POST /payments"], handler_file=payments_file, handler_symbols=["charge"]
+        endpoint_family="payments",
+        methods_paths=["POST /payments"],
+        handler_file=payments_file,
+        handler_symbols=["charge"],
     )
 
     orders_integration = IntegrationIdentity(
-        name="orders_gateway", display_name="Orders Gateway", description="d", files=[orders_file]
+        name="orders_gateway",
+        display_name="Orders Gateway",
+        description="d",
+        files=[orders_file],
     )
     payments_integration = IntegrationIdentity(
-        name="payments_gateway", display_name="Payments Gateway", description="d", files=[payments_file]
+        name="payments_gateway",
+        display_name="Payments Gateway",
+        description="d",
+        files=[payments_file],
     )
     # One identity spans both services — must be trimmed, not just kept whole.
     shared_integration = IntegrationIdentity(
-        name="shared_sdk", display_name="Shared SDK", description="d", files=[orders_file, payments_file]
+        name="shared_sdk",
+        display_name="Shared SDK",
+        description="d",
+        files=[orders_file, payments_file],
     )
 
     artifact_scan = ArtifactScan(
         setup_artifacts=[orders_file, payments_file],
         database_scan=DatabaseScan(
             model_files=[
-                ModelFileInfo(file_path=orders_file, orm_framework="django", model_names=["Order"]),
-                ModelFileInfo(file_path=payments_file, orm_framework="django", model_names=["Payment"]),
+                ModelFileInfo(
+                    file_path=orders_file, orm_framework="django", model_names=["Order"]
+                ),
+                ModelFileInfo(
+                    file_path=payments_file,
+                    orm_framework="django",
+                    model_names=["Payment"],
+                ),
             ],
             groups=[
-                DatabaseGroup(key="core", label="Core", file_paths=[orders_file, payments_file]),
+                DatabaseGroup(
+                    key="core", label="Core", file_paths=[orders_file, payments_file]
+                ),
             ],
             graphql_interfaces=[
-                GraphQLInterface(name="Order", file_path=orders_file, kind="object_type"),
-                GraphQLInterface(name="Payment", file_path=payments_file, kind="object_type"),
+                GraphQLInterface(
+                    name="Order", file_path=orders_file, kind="object_type"
+                ),
+                GraphQLInterface(
+                    name="Payment", file_path=payments_file, kind="object_type"
+                ),
             ],
             knex_artifacts=[
-                KnexArtifact(file_path=orders_file, artifact_type="schema", table_name="orders"),
-                KnexArtifact(file_path=payments_file, artifact_type="schema", table_name="payments"),
+                KnexArtifact(
+                    file_path=orders_file, artifact_type="schema", table_name="orders"
+                ),
+                KnexArtifact(
+                    file_path=payments_file,
+                    artifact_type="schema",
+                    table_name="payments",
+                ),
             ],
         ),
     )
     runtime_scan = RuntimeScan(
         tasks=[
-            RuntimeTask(name="sync_orders", file_path=orders_file, runtime_kind="celery"),
-            RuntimeTask(name="sync_payments", file_path=payments_file, runtime_kind="celery"),
+            RuntimeTask(
+                name="sync_orders", file_path=orders_file, runtime_kind="celery"
+            ),
+            RuntimeTask(
+                name="sync_payments", file_path=payments_file, runtime_kind="celery"
+            ),
         ]
     )
     config_impacts = [
-        ConfigImpact(key="ORDERS_URL", kind="env_var", file_path=orders_file, related_files=[orders_file, payments_file]),
-        ConfigImpact(key="PAYMENTS_URL", kind="env_var", file_path=payments_file, related_files=[payments_file]),
+        ConfigImpact(
+            key="ORDERS_URL",
+            kind="env_var",
+            file_path=orders_file,
+            related_files=[orders_file, payments_file],
+        ),
+        ConfigImpact(
+            key="PAYMENTS_URL",
+            kind="env_var",
+            file_path=payments_file,
+            related_files=[payments_file],
+        ),
     ]
     debug_signals = [
-        DebugSignal(signal_type="logger", name="orders_log", file_path=orders_file, description="d", files=[orders_file, payments_file]),
-        DebugSignal(signal_type="logger", name="payments_log", file_path=payments_file, description="d", files=[payments_file]),
+        DebugSignal(
+            signal_type="logger",
+            name="orders_log",
+            file_path=orders_file,
+            description="d",
+            files=[orders_file, payments_file],
+        ),
+        DebugSignal(
+            signal_type="logger",
+            name="payments_log",
+            file_path=payments_file,
+            description="d",
+            files=[payments_file],
+        ),
     ]
     flow_candidates = [
         FlowCandidate(
             flow_id="checkout",
             title="Checkout",
             entry_kind="http",
-            entry_points=[EntryPoint(kind="http", label="checkout", handler_file=orders_file, handler_symbol="create_order")],
+            entry_points=[
+                EntryPoint(
+                    kind="http",
+                    label="checkout",
+                    handler_file=orders_file,
+                    handler_symbol="create_order",
+                )
+            ],
             involved_files=[orders_file, payments_file],
         ),
         FlowCandidate(
             flow_id="payments_only",
             title="Payments only",
             entry_kind="http",
-            entry_points=[EntryPoint(kind="http", label="charge", handler_file=payments_file, handler_symbol="charge")],
+            entry_points=[
+                EntryPoint(
+                    kind="http",
+                    label="charge",
+                    handler_file=payments_file,
+                    handler_symbol="charge",
+                )
+            ],
             involved_files=[payments_file],
         ),
     ]
@@ -589,14 +669,30 @@ def test_make_sub_scan_isolates_every_phase2_record_between_two_services() -> No
         file_summaries={orders_file: "s", payments_file: "s"},
         file_services={orders_file: "orders", payments_file: "payments"},
         endpoint_bundles=[orders_bundle, payments_bundle],
-        integration_identities=[orders_integration, payments_integration, shared_integration],
+        integration_identities=[
+            orders_integration,
+            payments_integration,
+            shared_integration,
+        ],
         artifact_scan=artifact_scan,
         runtime_scan=runtime_scan,
         graphql_interfaces=list(artifact_scan.database_scan.graphql_interfaces),
         knex_artifacts=list(artifact_scan.database_scan.knex_artifacts),
         research_contexts=[
-            {"kind": "notes", "title": "Orders", "file_path": orders_file, "summary": "s", "headings": []},
-            {"kind": "notes", "title": "Payments", "file_path": payments_file, "summary": "s", "headings": []},
+            {
+                "kind": "notes",
+                "title": "Orders",
+                "file_path": orders_file,
+                "summary": "s",
+                "headings": [],
+            },
+            {
+                "kind": "notes",
+                "title": "Payments",
+                "file_path": payments_file,
+                "summary": "s",
+                "headings": [],
+            },
         ],
         semantic_file_token_cache={orders_file: {"order"}, payments_file: {"payment"}},
         config_impacts=config_impacts,
@@ -612,7 +708,9 @@ def test_make_sub_scan_isolates_every_phase2_record_between_two_services() -> No
 
     integration_names = {i.name for i in orders_sub.integration_identities}
     assert integration_names == {"orders_gateway", "shared_sdk"}
-    shared = next(i for i in orders_sub.integration_identities if i.name == "shared_sdk")
+    shared = next(
+        i for i in orders_sub.integration_identities if i.name == "shared_sdk"
+    )
     assert shared.files == [orders_file]  # trimmed, not left spanning both services
 
     assert orders_sub.artifact_scan.setup_artifacts == [orders_file]
@@ -663,7 +761,9 @@ def test_make_sub_scan_trims_nested_endpoint_and_runtime_evidence() -> None:
         handler_file=orders_file,
         handler_symbols=["create_order"],
         evidence=[
-            EvidenceUnit(file_path=orders_file, role="handler", symbols=["create_order"]),
+            EvidenceUnit(
+                file_path=orders_file, role="handler", symbols=["create_order"]
+            ),
             EvidenceUnit(file_path=payments_file, role="service", symbols=["charge"]),
         ],
         integration_edges=["juspay"],

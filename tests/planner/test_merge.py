@@ -17,7 +17,9 @@ def _intro(slug: str = "start-here") -> DocBucket:
     )
 
 
-def _feature(slug: str, owned_files: list[str], depends_on: list[str] | None = None) -> DocBucket:
+def _feature(
+    slug: str, owned_files: list[str], depends_on: list[str] | None = None
+) -> DocBucket:
     return DocBucket(
         bucket_type="feature",
         title=slug,
@@ -29,7 +31,9 @@ def _feature(slug: str, owned_files: list[str], depends_on: list[str] | None = N
     )
 
 
-def _plan(buckets: list[DocBucket], nav: dict[str, list[str]], skipped=None, orphaned=None) -> DocPlan:
+def _plan(
+    buckets: list[DocBucket], nav: dict[str, list[str]], skipped=None, orphaned=None
+) -> DocPlan:
     return DocPlan(
         buckets=buckets,
         nav_structure=nav,
@@ -39,7 +43,10 @@ def _plan(buckets: list[DocBucket], nav: dict[str, list[str]], skipped=None, orp
 
 
 def test_single_unit_plan_is_returned_unchanged() -> None:
-    plan = _plan([_intro(), _feature("feature", ["a.py"])], {"Start Here": ["start-here"], "Features": ["feature"]})
+    plan = _plan(
+        [_intro(), _feature("feature", ["a.py"])],
+        {"Start Here": ["start-here"], "Features": ["feature"]},
+    )
 
     merged = merge_unit_plans([("core", plan)])
 
@@ -47,8 +54,14 @@ def test_single_unit_plan_is_returned_unchanged() -> None:
 
 
 def test_two_units_with_same_local_slug_get_namespaced() -> None:
-    plan_a = _plan([_intro(), _feature("feature", ["a.py"])], {"Start Here": ["start-here"], "Features": ["feature"]})
-    plan_b = _plan([_intro(), _feature("feature", ["b.py"])], {"Start Here": ["start-here"], "Features": ["feature"]})
+    plan_a = _plan(
+        [_intro(), _feature("feature", ["a.py"])],
+        {"Start Here": ["start-here"], "Features": ["feature"]},
+    )
+    plan_b = _plan(
+        [_intro(), _feature("feature", ["b.py"])],
+        {"Start Here": ["start-here"], "Features": ["feature"]},
+    )
 
     merged = merge_unit_plans([("orders", plan_a), ("payments", plan_b)])
     slugs = sorted(b.slug for b in merged.buckets)
@@ -73,7 +86,12 @@ def test_depends_on_and_parent_slug_are_rewritten() -> None:
         {"Start Here": ["start-here"], "Features": ["feature", "worker"]},
     )
 
-    merged = merge_unit_plans([("orders", plan_a), ("payments", _plan([_intro()], {"Start Here": ["start-here"]}))])
+    merged = merge_unit_plans(
+        [
+            ("orders", plan_a),
+            ("payments", _plan([_intro()], {"Start Here": ["start-here"]})),
+        ]
+    )
     worker = next(b for b in merged.buckets if b.title == "worker")
 
     assert worker.depends_on == ["orders/feature"]
@@ -95,13 +113,20 @@ def test_dependency_on_unit_introduction_uses_namespaced_service_overview() -> N
 
 
 def test_all_unit_introductions_are_demoted_before_global_injection() -> None:
-    plan_a = _plan([_intro(), _feature("feature", ["a.py"])], {"Start Here": ["start-here"], "Features": ["feature"]})
-    plan_b = _plan([_intro(), _feature("feature", ["b.py"])], {"Start Here": ["start-here"], "Features": ["feature"]})
+    plan_a = _plan(
+        [_intro(), _feature("feature", ["a.py"])],
+        {"Start Here": ["start-here"], "Features": ["feature"]},
+    )
+    plan_b = _plan(
+        [_intro(), _feature("feature", ["b.py"])],
+        {"Start Here": ["start-here"], "Features": ["feature"]},
+    )
 
     merged = merge_unit_plans([("orders", plan_a), ("payments", plan_b)])
 
     introductions = [
-        b for b in merged.buckets
+        b
+        for b in merged.buckets
         if (b.generation_hints or {}).get("is_introduction_page")
     ]
     assert introductions == []
@@ -143,8 +168,18 @@ def test_merge_combines_cluster_names_and_derives_global_profile() -> None:
 
 
 def test_skipped_and_orphaned_files_union_deterministically() -> None:
-    plan_a = _plan([_intro()], {"Start Here": ["start-here"]}, skipped=["z.py", "a.py"], orphaned=["shared.py"])
-    plan_b = _plan([_intro()], {"Start Here": ["start-here"]}, skipped=["a.py"], orphaned=["shared.py"])
+    plan_a = _plan(
+        [_intro()],
+        {"Start Here": ["start-here"]},
+        skipped=["z.py", "a.py"],
+        orphaned=["shared.py"],
+    )
+    plan_b = _plan(
+        [_intro()],
+        {"Start Here": ["start-here"]},
+        skipped=["a.py"],
+        orphaned=["shared.py"],
+    )
 
     merged = merge_unit_plans([("orders", plan_a), ("payments", plan_b)])
 
@@ -176,7 +211,10 @@ def test_merge_does_not_mutate_the_source_unit_plans() -> None:
     assert plan_a.buckets[1].generation_hints == {"note": "unchanged"}
     assert plan_a.buckets[2].depends_on == ["feature"]
     assert plan_a.buckets[2].parent_slug == "feature"
-    assert plan_a.nav_structure == {"Start Here": ["start-here"], "Features": ["feature", "worker"]}
+    assert plan_a.nav_structure == {
+        "Start Here": ["start-here"],
+        "Features": ["feature", "worker"],
+    }
     assert plan_b.buckets[0].slug == "start-here"
     assert plan_b.buckets[0].generation_hints.get("is_introduction_page") is True
 
@@ -196,7 +234,9 @@ def test_missing_files_reports_undisposed_files() -> None:
         entry_points=[],
         config_files=[],
     )
-    plan = _plan([_feature("feature", ["a.py"])], {"Features": ["feature"]}, skipped=["b.py"])
+    plan = _plan(
+        [_feature("feature", ["a.py"])], {"Features": ["feature"]}, skipped=["b.py"]
+    )
 
     assert missing_files(scan, plan) == ["c.py"]
 
@@ -231,7 +271,9 @@ def test_normalize_disposition_keeps_feature_owner_when_overview_comes_first() -
 def test_normalize_disposition_uses_full_nested_unit_slug() -> None:
     from deepdoc.planner.merge import normalize_plan_disposition
 
-    bucket = _feature("orders/part-1/feature", ["services/orders/a.py", "services/payments/b.py"])
+    bucket = _feature(
+        "orders/part-1/feature", ["services/orders/a.py", "services/payments/b.py"]
+    )
     plan = _plan([bucket], {"Features": [bucket.slug]})
 
     normalize_plan_disposition(

@@ -24,7 +24,7 @@ from deepdoc.planner.engine import _allocate_page_budgets, _plan_local, plan_doc
 from deepdoc.planner.merge import missing_files
 from deepdoc.planner.partitioning import PlanningUnit
 
-from .conftest import make_planner_llm
+from tests.conftest import make_planner_llm
 
 _PATH_RE = re.compile(r"[\w./-]+\.py")
 
@@ -115,7 +115,9 @@ def test_single_unit_repo_uses_the_original_scan_with_no_prefixing() -> None:
 
     calls: list[RepoScan] = []
 
-    def _record(passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None):
+    def _record(
+        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+    ):
         calls.append(passed_scan)
         from deepdoc.v2_models import DocBucket, DocPlan
 
@@ -135,8 +137,15 @@ def test_single_unit_repo_uses_the_original_scan_with_no_prefixing() -> None:
             skipped_files=[],
         )
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._plan_local", side_effect=_record) as mock_plan_local:
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch(
+            "deepdoc.planner.engine._plan_local", side_effect=_record
+        ) as mock_plan_local,
+    ):
         plan = plan_docs(scan, _cfg(), llm)
 
     assert mock_plan_local.call_count == 1
@@ -151,7 +160,9 @@ def test_multi_unit_repo_bounds_each_unit_to_its_own_files() -> None:
     llm = make_planner_llm()
     seen_files: list[set[str]] = []
 
-    def _record(passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None):
+    def _record(
+        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+    ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
         seen_files.append(set(passed_scan.file_summaries))
@@ -171,14 +182,21 @@ def test_multi_unit_repo_bounds_each_unit_to_its_own_files() -> None:
             skipped_files=[],
         )
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._plan_local", side_effect=_record):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._plan_local", side_effect=_record),
+    ):
         plan = plan_docs(scan, _cfg(), llm)
 
     assert len(seen_files) == 2
     orders_files = {f for f in scan.file_summaries if "orders" in f}
     payments_files = {f for f in scan.file_summaries if "payments" in f}
-    assert sorted(seen_files, key=len) == sorted([orders_files, payments_files], key=len)
+    assert sorted(seen_files, key=len) == sorted(
+        [orders_files, payments_files], key=len
+    )
     # No unit ever saw the other unit's files.
     assert seen_files[0].isdisjoint(seen_files[1])
 
@@ -186,10 +204,14 @@ def test_multi_unit_repo_bounds_each_unit_to_its_own_files() -> None:
     # Merge demotes both to namespaced service overviews; the global stage
     # creates the sole repository-wide introduction from the full scan.
     introductions = [
-        b for b in plan.buckets if (b.generation_hints or {}).get("is_introduction_page")
+        b
+        for b in plan.buckets
+        if (b.generation_hints or {}).get("is_introduction_page")
     ]
     assert [b.slug for b in introductions] == ["start-here"]
-    demoted = [b for b in plan.buckets if b.title == "Start Here" and b.slug != "start-here"]
+    demoted = [
+        b for b in plan.buckets if b.title == "Start Here" and b.slug != "start-here"
+    ]
     assert sorted(b.slug for b in demoted) == [
         "orders/start-here",
         "payments/start-here",
@@ -207,7 +229,9 @@ def test_multi_unit_repo_bounds_each_unit_to_its_own_files() -> None:
     validate_plan_contract(plan)
 
 
-def test_bounded_multi_unit_planning_fits_where_one_global_inventory_would_not() -> None:
+def test_bounded_multi_unit_planning_fits_where_one_global_inventory_would_not() -> (
+    None
+):
     """The real regression this slice targets: a combined ASSIGN inventory for
     both services blows the (tiny, deliberately small) model budget, but each
     service's own inventory fits — so real end-to-end planning must still
@@ -217,8 +241,13 @@ def test_bounded_multi_unit_planning_fits_where_one_global_inventory_would_not()
     llm = _tight_llm()
     cfg = _cfg()
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._llm_step", side_effect=_fake_llm_step):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._llm_step", side_effect=_fake_llm_step),
+    ):
         plan = plan_docs(scan, cfg, llm)
 
         validate_plan_contract(plan)
@@ -268,7 +297,14 @@ def test_multi_unit_planner_receives_allocated_not_repository_page_cap() -> None
     cfg["max_pages"] = 10
     seen_caps: list[int] = []
 
-    def _record(passed_scan, passed_cfg, passed_llm, repo_root, apply_global_stage=True, unit=None):
+    def _record(
+        passed_scan,
+        passed_cfg,
+        passed_llm,
+        repo_root,
+        apply_global_stage=True,
+        unit=None,
+    ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
         seen_caps.append(passed_cfg["max_pages"])
@@ -288,8 +324,13 @@ def test_multi_unit_planner_receives_allocated_not_repository_page_cap() -> None
             classification={"repo_profile": {}, "cluster_names": {}},
         )
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._plan_local", side_effect=_record):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._plan_local", side_effect=_record),
+    ):
         plan_docs(scan, cfg, llm)
 
     assert seen_caps == [5, 5]
@@ -304,7 +345,9 @@ def test_single_unit_repo_has_no_boundary_stubs() -> None:
     llm = make_planner_llm()
     captured_units: list[PlanningUnit] = []
 
-    def _record(passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None):
+    def _record(
+        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+    ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
         captured_units.append(unit)
@@ -324,8 +367,13 @@ def test_single_unit_repo_has_no_boundary_stubs() -> None:
             skipped_files=[],
         )
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._plan_local", side_effect=_record):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._plan_local", side_effect=_record),
+    ):
         plan_docs(scan, _cfg(), llm)
 
     assert len(captured_units) == 1
@@ -354,7 +402,9 @@ def test_multi_unit_units_receive_recomputed_boundary_stubs() -> None:
     llm = make_planner_llm()
     captured_units: list[PlanningUnit] = []
 
-    def _record(passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None):
+    def _record(
+        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+    ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
         captured_units.append(unit)
@@ -374,8 +424,13 @@ def test_multi_unit_units_receive_recomputed_boundary_stubs() -> None:
             skipped_files=[],
         )
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._plan_local", side_effect=_record):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._plan_local", side_effect=_record),
+    ):
         plan_docs(scan, _cfg(), llm)
 
     by_slug = {u.slug: u for u in captured_units}
@@ -462,7 +517,9 @@ def test_split_retry_recomputes_boundary_stubs_without_stale_parent_leak() -> No
 
     calls = 0
 
-    def _fail_then_split(passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None):
+    def _fail_then_split(
+        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+    ):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -490,7 +547,9 @@ def test_split_retry_recomputes_boundary_stubs_without_stale_parent_leak() -> No
     assert len(final_units) > 1, "the failing unit must have been split"
     with_stub = [u for u in final_units if u.boundary_stubs]
     without_stub = [u for u in final_units if not u.boundary_stubs]
-    assert len(with_stub) == 1, "only the child owning the calling file should get a stub"
+    assert len(with_stub) == 1, (
+        "only the child owning the calling file should get a stub"
+    )
     assert len(without_stub) >= 1
     assert with_stub[0].boundary_stubs[0].remote_unit == "payments"
     assert payments_file not in repr(with_stub[0].boundary_stubs)
@@ -521,8 +580,14 @@ def test_single_oversized_service_still_splits_and_every_prompt_fits() -> None:
     llm.output_reserve_tokens = 100
     cfg = _cfg()
 
-    budget = build_prompt_budget(llm.capabilities, output_reserve_tokens=llm.output_reserve_tokens)
-    maximum_input = budget.context_window_tokens - budget.output_reserve_tokens - budget.safety_tokens
+    budget = build_prompt_budget(
+        llm.capabilities, output_reserve_tokens=llm.output_reserve_tokens
+    )
+    maximum_input = (
+        budget.context_window_tokens
+        - budget.output_reserve_tokens
+        - budget.safety_tokens
+    )
 
     seen_token_counts: list[int] = []
 
@@ -531,8 +596,13 @@ def test_single_oversized_service_still_splits_and_every_prompt_fits() -> None:
         seen_token_counts.append(tokens)
         return _fake_llm_step(passed_llm, system, prompt, step_name)
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._llm_step", side_effect=_measuring_llm_step):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._llm_step", side_effect=_measuring_llm_step),
+    ):
         plan = plan_docs(scan, cfg, llm)
 
     validate_plan_contract(plan)
@@ -569,8 +639,11 @@ def test_proposal_dependent_assign_overflow_triggers_real_split_and_retry() -> N
     scan = _service_scan({"orders": 6})
     llm = make_planner_llm()
     llm.capabilities = ModelCapabilities(
-        model="test", capability_model="gpt-4o-mini", context_window_tokens=3000,
-        max_output_tokens=100, source="test",
+        model="test",
+        capability_model="gpt-4o-mini",
+        context_window_tokens=3000,
+        max_output_tokens=100,
+        source="test",
     )
     llm.output_reserve_tokens = 100
     cfg = _cfg()
@@ -588,8 +661,14 @@ def test_proposal_dependent_assign_overflow_triggers_real_split_and_retry() -> N
     assert len(raw_units) == 1
     assert unit_likely_fits_budget(scan, llm) is True
 
-    budget = build_prompt_budget(llm.capabilities, output_reserve_tokens=llm.output_reserve_tokens)
-    maximum_input = budget.context_window_tokens - budget.output_reserve_tokens - budget.safety_tokens
+    budget = build_prompt_budget(
+        llm.capabilities, output_reserve_tokens=llm.output_reserve_tokens
+    )
+    maximum_input = (
+        budget.context_window_tokens
+        - budget.output_reserve_tokens
+        - budget.safety_tokens
+    )
 
     def _verbose_fake_llm_step(passed_llm, system, prompt, step_name):
         if step_name == "classify":
@@ -628,7 +707,8 @@ def test_proposal_dependent_assign_overflow_triggers_real_split_and_retry() -> N
             files = sorted(set(_PATH_RE.findall(prompt)))
             return {
                 "buckets": [
-                    {"slug": f"group-{i}", "owned_files": [f]} for i, f in enumerate(files)
+                    {"slug": f"group-{i}", "owned_files": [f]}
+                    for i, f in enumerate(files)
                 ]
             }
         return None
@@ -640,16 +720,25 @@ def test_proposal_dependent_assign_overflow_triggers_real_split_and_retry() -> N
         seen_token_counts.append(tokens)
         return _verbose_fake_llm_step(passed_llm, system, prompt, step_name)
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._llm_step", side_effect=_measuring_llm_step):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._llm_step", side_effect=_measuring_llm_step),
+    ):
         plan = plan_docs(scan, cfg, llm)
 
     validate_plan_contract(plan)
     assert missing_files(scan, plan) == []
 
     units_meta = plan.classification.get("planning_units")
-    assert units_meta is not None, "a real overflow must fall through to the multi-unit path"
-    assert len(units_meta) > 1, "the single oversized-by-proposal unit must have been split"
+    assert units_meta is not None, (
+        "a real overflow must fall through to the multi-unit path"
+    )
+    assert len(units_meta) > 1, (
+        "the single oversized-by-proposal unit must have been split"
+    )
     assert sum(u["file_count"] for u in units_meta) == 6
 
     assert seen_token_counts, "expected at least one real _llm_step call"
@@ -659,7 +748,9 @@ def test_proposal_dependent_assign_overflow_triggers_real_split_and_retry() -> N
     )
 
 
-def test_proposal_dependent_split_gives_only_the_calling_child_a_boundary_stub() -> None:
+def test_proposal_dependent_split_gives_only_the_calling_child_a_boundary_stub() -> (
+    None
+):
     """The realistic overflow case combined with cross-unit boundaries: two
     coupled services, a genuine proposal-dependent ASSIGN overflow (the
     preflight sees a unit that fits; the verbose PROPOSE response is what
@@ -697,8 +788,11 @@ def test_proposal_dependent_split_gives_only_the_calling_child_a_boundary_stub()
 
     llm = make_planner_llm()
     llm.capabilities = ModelCapabilities(
-        model="test", capability_model="gpt-4o-mini", context_window_tokens=3000,
-        max_output_tokens=100, source="test",
+        model="test",
+        capability_model="gpt-4o-mini",
+        context_window_tokens=3000,
+        max_output_tokens=100,
+        source="test",
     )
     llm.output_reserve_tokens = 100
     cfg = _cfg()
@@ -709,8 +803,14 @@ def test_proposal_dependent_split_gives_only_the_calling_child_a_boundary_stub()
     assert {u.slug for u in raw_units} == {"orders", "payments"}
     assert unit_likely_fits_budget(scan, llm) is True
 
-    budget = build_prompt_budget(llm.capabilities, output_reserve_tokens=llm.output_reserve_tokens)
-    maximum_input = budget.context_window_tokens - budget.output_reserve_tokens - budget.safety_tokens
+    budget = build_prompt_budget(
+        llm.capabilities, output_reserve_tokens=llm.output_reserve_tokens
+    )
+    maximum_input = (
+        budget.context_window_tokens
+        - budget.output_reserve_tokens
+        - budget.safety_tokens
+    )
 
     def _verbose_fake_llm_step(passed_llm, system, prompt, step_name):
         if step_name == "propose":
@@ -758,9 +858,14 @@ def test_proposal_dependent_split_gives_only_the_calling_child_a_boundary_stub()
         planned_units.append(kwargs["unit"])
         return _real_plan_local(*args, **kwargs)
 
-    with patch("deepdoc.planner.engine.run_phase2_scans", side_effect=lambda s, c, llm_client, repo_root: s), \
-         patch("deepdoc.planner.engine._plan_local", side_effect=_recording_plan_local), \
-         patch("deepdoc.planner.engine._llm_step", side_effect=_measuring_llm_step):
+    with (
+        patch(
+            "deepdoc.planner.engine.run_phase2_scans",
+            side_effect=lambda s, c, llm_client, repo_root: s,
+        ),
+        patch("deepdoc.planner.engine._plan_local", side_effect=_recording_plan_local),
+        patch("deepdoc.planner.engine._llm_step", side_effect=_measuring_llm_step),
+    ):
         plan = plan_docs(scan, cfg, llm)
 
     validate_plan_contract(plan)

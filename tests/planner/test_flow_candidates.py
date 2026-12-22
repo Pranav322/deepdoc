@@ -5,7 +5,12 @@ from pathlib import Path
 from deepdoc.call_graph import CallEdge, CallGraph, CALL_KIND_CELERY, CALL_KIND_LOCAL
 from deepdoc.parser.base import ParsedFile, Symbol
 from deepdoc.planner.flow_candidates import build_flow_candidates
-from deepdoc.scanner.common import EndpointBundle, EvidenceUnit, RuntimeScan, RuntimeTask
+from deepdoc.scanner.common import (
+    EndpointBundle,
+    EvidenceUnit,
+    RuntimeScan,
+    RuntimeTask,
+)
 from deepdoc.v2_models import RepoScan
 
 
@@ -124,4 +129,6 @@ def test_flow_candidates_capture_side_effects() -> None:
     flows = build_flow_candidates(scan, max_flows=5)
 
     assert flows
-    assert any("celery_dispatch:sync_orders" == entry for entry in flows[0].side_effects)
+    assert any(
+        "celery_dispatch:sync_orders" == entry for entry in flows[0].side_effects
+    )

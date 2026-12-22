@@ -145,8 +145,18 @@ def test_explicit_service_ownership_cannot_be_moved() -> None:
         },
         call_graph=_call_graph(
             ("services/orders/app.py", "handle", "services/payments/app.py", "charge"),
-            ("services/orders/app.py", "handle2", "services/payments/app.py", "charge2"),
-            ("services/orders/app.py", "handle3", "services/payments/app.py", "charge3"),
+            (
+                "services/orders/app.py",
+                "handle2",
+                "services/payments/app.py",
+                "charge2",
+            ),
+            (
+                "services/orders/app.py",
+                "handle3",
+                "services/payments/app.py",
+                "charge3",
+            ),
         ),
     )
     units = build_planning_units(scan)
@@ -214,9 +224,7 @@ def test_coupled_services_get_reciprocal_compact_stubs() -> None:
         "payments": frozenset({"services/payments/app.py"}),
     }
 
-    orders_stubs = compute_boundary_stubs(
-        scan, baseline["orders"], "orders", baseline
-    )
+    orders_stubs = compute_boundary_stubs(scan, baseline["orders"], "orders", baseline)
     payments_stubs = compute_boundary_stubs(
         scan, baseline["payments"], "payments", baseline
     )
@@ -268,11 +276,14 @@ def test_boundary_stub_never_carries_remote_file_paths() -> None:
 
 
 def test_boundary_stubs_are_bounded_and_sorted_deterministically() -> None:
-    others = {
-        f"unit-{i}": frozenset({f"services/u{i}/app.py"}) for i in range(10)
-    }
+    others = {f"unit-{i}": frozenset({f"services/u{i}/app.py"}) for i in range(10)}
     edges = tuple(
-        ("services/main/app.py", f"handle_{i}_{j}", f"services/u{i}/app.py", f"call_{i}_{j}")
+        (
+            "services/main/app.py",
+            f"handle_{i}_{j}",
+            f"services/u{i}/app.py",
+            f"call_{i}_{j}",
+        )
         for i in range(10)
         for j in range(i + 1)  # unit-9 gets the most edges, unit-0 the fewest
     )
@@ -302,7 +313,9 @@ def test_boundary_stub_is_immutable() -> None:
         stub.remote_unit = "orders"
 
 
-def test_refinement_and_stub_computation_are_deterministic_under_shuffled_input() -> None:
+def test_refinement_and_stub_computation_are_deterministic_under_shuffled_input() -> (
+    None
+):
     """Every collection refinement reads is an insertion-ordered Python
     container built by upstream scanners, whose order is not contractual.
     Two semantically identical scans whose file summaries, service map, call
@@ -479,9 +492,7 @@ def _endpoint_bundle(family: str, handler_file: str, evidence_files: list[str]):
         methods_paths=[f"POST /{family}"],
         handler_file=handler_file,
         handler_symbols=["handle"],
-        evidence=[
-            EvidenceUnit(file_path=f, role="service") for f in evidence_files
-        ],
+        evidence=[EvidenceUnit(file_path=f, role="service") for f in evidence_files],
     )
 
 
@@ -839,9 +850,9 @@ def test_precomputed_call_edges_match_and_are_actually_consulted() -> None:
     assert edges, "expected local call edges for this scan"
 
     # Equivalent to deriving it internally...
-    assert refine_unit_ownership(scan, units, call_edges=edges) == refine_unit_ownership(
-        scan, units
-    )
+    assert refine_unit_ownership(
+        scan, units, call_edges=edges
+    ) == refine_unit_ownership(scan, units)
     # ...and genuinely consulted: with no edges the call-edge-only evidence
     # disappears and nothing is adopted.
     assert refine_unit_ownership(scan, units, call_edges=[]) == units

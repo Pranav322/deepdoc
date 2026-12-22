@@ -67,69 +67,14 @@ Supported providers (via LiteLLM): OpenAI, Anthropic, Azure OpenAI, Gemini, any 
 
 ## Codebase orientation
 
-DeepDoc is a five-phase pipeline. A high-level map of what lives where:
+Use the [architecture map](ARCHITECTURE.md) to find the owner of a command,
+scan stage, generated page or saved state. It explains which direction imports
+can take and where compatibility facades are intentional. Check the
+[compatibility inventory](COMPATIBILITY.md) before retiring an old interface.
 
-```
-deepdoc/
-  cli.py                     # Click entry-points (generate, update, serve, deploy …)
-  cli_workflows.py           # Generate/update/clean/quality helpers used by cli.py
-  pipeline_v2.py             # Orchestrates the five phases end-to-end
-  config.py                  # .deepdoc.yaml loading and defaults
-  persistence_v2.py          # Thin state facade over persistence/
-  persistence/               # Atomic I/O, sync state, plan store, scan cache, ledger
-
-  planner/
-    engine.py                # Public scan facade, planning units, retries and global shaping
-    local_steps.py           # Fit prompts and run classify, propose and assign per unit
-    topology.py              # Call-graph-based domain clustering (no LLM)
-    heuristics.py            # LLM response handling and deterministic assignment
-    bucket_refinement.py     # Bucket decomposition / consolidation (canonical)
-    nav_shaping.py           # Nav tree shaping (canonical)
-    flow_candidates.py       # Execution path tracing
-    specializations.py       # Database / runtime / flow bucket builders
-
-  generator/
-    generation.py            # Batch scheduling, manifests and coverage
-    page_lifecycle.py        # Page retries, validation, degradation and publication
-    page_prompt.py           # Prompt fitting and single model call
-    evidence.py              # Evidence pack assembly
-    evidence_sources.py      # Source eligibility, loading and ranking
-    evidence_format.py       # Source tiers and compressed cards
-    evidence_contexts.py     # Specialized page sections
-    evidence_budget.py       # Character limits and fitting before prompt tokenization
-    post_processors.py       # MDX repair pipeline (fence fixes, directive normalisation …)
-    validation.py            # Ordered validation and source and route checks
-    page_rules.py            # Structure, concepts and citation coverage
-    grounding_rules.py       # Runtime, flow, config and integration grounding
-
-  scanner/
-    repository.py            # Scan orchestration, route publication and metrics
-    inventory.py             # Service discovery, file selection and skip rules
-    documentation.py         # Documentation roles and summaries
-    sources.py               # File workers and ordered result collection
-    indexing.py              # Optional repository model and persistent index
-    runtime.py               # Source eligibility, dispatch linking and deduplication
-    runtime_detectors/       # Python, JS/TS/Vue, PHP and Go extraction
-    integrations.py, artifacts.py, database.py  # Other Phase 2 extraction
-  parser/
-    js_ts_parser.py, php_parser.py  # Registry entry points and grammar selection
-    js_symbols.py, php_symbols.py  # Syntax traversal and symbol extraction
-    js_fallback.py, php_fallback.py  # Missing-grammar fallback
-    js_bindings.py, php_runtime.py  # Bound calls and Laravel runtime facts
-    routes/
-      repo_resolver.py       # Coordinates resolution across frameworks
-      python_index.py        # Shared Python imports and constant resolution
-      django_resolver.py     # URL configurations and includes
-      fastapi_resolver.py    # Router mounts and prefixes
-  chatbot/                   # Chatbot service, indexer, retrieval, FastAPI app
-  site/builder/              # Fumadocs Next.js scaffold generators
-
-tests/                       # pytest suite
-vscode-extension/            # VS Code extension (separate release track)
-web/                         # deepdoc.tech and product docs (static Astro), demo video in web/video/
-```
-
-[`AGENTS.md`](AGENTS.md) maps the pipeline and lists the invariants that have caused real bugs.
+When moving a module, update its link in the map and run
+`python -m pytest --noconftest -q tests/test_architecture.py`. The same checks run in CI.
+[AGENTS.md](AGENTS.md) records the ordering and safety rules for changes.
 
 ---
 

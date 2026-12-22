@@ -1,4 +1,7 @@
-"""Assemble ordered, budgeted evidence for a documentation page."""
+"""Assemble ordered, budgeted evidence for a documentation page.
+
+Keep collection, rendering and budgeting independent of the assembler and page workers.
+"""
 
 from __future__ import annotations
 

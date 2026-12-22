@@ -1,4 +1,7 @@
-"""CLI workflow helpers isolated from Click command registration."""
+"""CLI workflow helpers isolated from Click command registration.
+
+Accept command inputs explicitly so helpers can run without importing cli.
+"""
 
 from __future__ import annotations
 

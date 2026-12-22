@@ -49,7 +49,7 @@ python -m pip install -e . pytest coverage==7.10.7 ruff==0.17.7
 
 # 3. Run a local smoke test without a provider key
 python -m deepdoc.cli --help
-python -m pytest -q tests/test_cli_persistence_characterization.py
+python -m pytest -q tests/cli/test_persistence.py
 ```
 
 For optional chatbot dependencies, run `python -m pip install -e ".[chatbot]"`. See [the CI workflow](.github/workflows/tests.yml) for the current tool versions.
@@ -98,7 +98,7 @@ Run the suite with:
 
 ```bash
 python3 -m pytest -q                                    # all tests
-python3 -m pytest tests/test_state.py -q                # one file
+python3 -m pytest tests/persistence/test_state.py -q                # one file
 python3 -m pytest -k "route or stale or chatbot" -q     # by expression
 ```
 
@@ -141,23 +141,49 @@ installed optional dependencies.
 | Functions above complexity 15 | 83 |
 | Highest complexity | 57 (`scan_repo`) |
 
+### Where to put tests
+
+Choose the package that owns the behavior. Keep regressions beside the
+feature they protect, and name modules for that behavior. Reserve the
+root of `tests/` for shared infrastructure and repository-wide checks.
+
+| Area | Test packages |
+|---|---|
+| Source analysis | [Parser](tests/parser/), [routes](tests/parser/routes/), [scanner](tests/scanner/), [runtime](tests/scanner/runtime/), [call graph and repo model](tests/analysis/) |
+| Documentation | [Planner](tests/planner/), [generator](tests/generator/), [site](tests/site/) |
+| Commands and state | [CLI](tests/cli/), [pipeline](tests/pipeline/), [update](tests/update/), [persistence](tests/persistence/) |
+| Model services | [LLM](tests/llm/), [chatbot](tests/chatbot/) |
+| Cross-cutting behavior | [Integration](tests/integration/), [framework scenarios](tests/integration/frameworks/), [performance](tests/performance/) |
+
+Run a whole area with `python -m pytest -q tests/planner/` or pass a
+specific module. Keep domain fixtures in the nearest package's
+`conftest.py` and reserve `tests/conftest.py` for shared fixtures.
+
 ### What to test
 
 | Change area | Minimum expected coverage |
-
 |---|---|
 | Route detection / parser | Route-detector unit tests + at least one `scan_repo(...)` regression. |
 | Planner / topology | Topology clustering unit tests + downstream bucket and nav behaviour. |
 | Post-processors / MDX repair | Unit tests for the new function with representative inputs and edge cases (empty input, already-correct input, malformed input). |
 | Freshness / smart update | Stale-detection tests + smart-update integration tests. |
-| Chatbot / scaffold | `tests/test_fumadocs_builder.py` if scaffold output changed; chatbot config tests if service changed. |
-| Generator / evidence | Mocked LLM tests for the generation path; evidence assembly for new bucket types. |
+| Runtime discovery | [Runtime scan tests](tests/scanner/runtime/) cover language bindings, dispatch, scheduler and endpoint linking. |
+| Chatbot / scaffold | [Query tests](tests/chatbot/query/) cover retrieval, answers, citations and APIs. Run [scaffold tests](tests/chatbot/test_scaffold.py) and [site builder tests](tests/site/test_next_builder.py) for generated sites. |
+| Generator / evidence | [Generation evidence tests](tests/generator/evidence/) cover source selection, budgets, grounding, validation and publication. Mock model calls. |
+
+Run one package at a time, or pass all three paths to pytest. Keep helpers
+beside the tests that use them. Share builders or fake clients within a package
+only when multiple modules need them.
+
+```bash
+python -m pytest -q tests/scanner/runtime tests/generator/evidence tests/chatbot/query
+```
 
 Tests that exercise LLM calls should mock `LLMClient.complete` (or the target function in `deepdoc/planner/heuristics.py` for planner tests). Do not make real API calls in tests.
 
 ### Test fixtures
 
-Fixtures live in `tests/fixtures/`. If your test needs a fake repo or a pre-built plan, add a minimal fixture there rather than constructing large objects inline.
+Shared fixture data lives in `tests/fixtures/`. If your test needs a fake repo or a pre-built plan, add a minimal fixture there rather than constructing large objects inline.
 
 ---
 

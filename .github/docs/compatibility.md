@@ -14,7 +14,7 @@ A search for current writers alone cannot establish that a reader is unused.
 | `DocPlan.pages` and `_BucketAsPage` | `persistence.plan_store.save_file_map` iterates pages and uses the backing bucket to include tracked artifacts. Page-style callers can read prompt style and update the bucket through `source_files`. |
 | `deepdoc.parser.api_detector` | `scanner.sources` imports detection and endpoint types here. `scanner.repository` also imports the endpoint type. Keep the same objects as `parser.routes`. |
 | `deepdoc.scanner` and `deepdoc.site.builder` exports | Scanner callers and the legacy updater use package-level imports. Retain explicit re-exports, including historical names, until a public API change is agreed. |
-| `deepdoc.chatbot.chunker` | `chatbot.indexer` imports the chunk builders here. The relationship implementations live in `relationship_chunks`. Keep the original helper paths covered by `tests/test_chatbot_contracts.py`. |
+| `deepdoc.chatbot.chunker` | `chatbot.indexer` imports the chunk builders here. The relationship implementations live in `relationship_chunks`. Keep the original helper paths covered by `tests/chatbot/test_contracts.py`. |
 
 ## Keep these persisted representations
 
@@ -40,8 +40,8 @@ continues to export `repair_internal_doc_links`.
 Run these offline contracts before retiring any compatibility path.
 
 ```bash
-python -m pytest -q tests/test_legacy_compatibility.py tests/test_cli_persistence_characterization.py tests/test_manifest_performance.py tests/test_chatbot_source_archive.py tests/test_output_safety.py
-python -m pytest -q tests/test_state.py tests/test_smart_update.py tests/test_cli_generate.py tests/test_cli_update.py
+python -m pytest -q tests/integration/test_legacy_compatibility.py tests/cli/test_persistence.py tests/persistence/test_manifest.py tests/chatbot/test_source_archive.py tests/cli/test_output_safety.py
+python -m pytest -q tests/persistence/test_state.py tests/update/ tests/cli/test_generate.py tests/cli/test_update.py
 ```
 
 Retiring a public import, changing a writer, or dropping a reader needs a

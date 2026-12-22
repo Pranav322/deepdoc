@@ -13,7 +13,7 @@ from deepdoc.persistence_v2 import atomic_write_json, load_sync_state, save_sync
 from deepdoc.pipeline_v2 import PipelineV2
 from deepdoc.telemetry import load_latest_performance_run
 
-from .conftest import FakeResult, _run_git, make_bucket, make_plan
+from tests.conftest import FakeResult, _run_git, make_bucket, make_plan
 
 
 def test_atomic_write_json_replaces_existing_file(tmp_path: Path) -> None:

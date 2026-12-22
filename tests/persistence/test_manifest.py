@@ -23,7 +23,9 @@ def _bucket(slug: str, *, introduction: bool = False) -> DocBucket:
 
 
 def _scan(buckets: list[DocBucket]) -> RepoScan:
-    hashes = {bucket.owned_files[0]: f"hash-{idx}" for idx, bucket in enumerate(buckets)}
+    hashes = {
+        bucket.owned_files[0]: f"hash-{idx}" for idx, bucket in enumerate(buckets)
+    }
     return RepoScan(
         file_tree={},
         file_summaries={path: "summary" for path in hashes},
@@ -72,7 +74,9 @@ def test_manifest_doc_paths_are_deterministic(tmp_path: Path) -> None:
     assert manifest.get_doc_path("src/auth.py") == "overview.md"
 
 
-def test_same_hash_migrates_legacy_path_and_accumulates_ownership(tmp_path: Path) -> None:
+def test_same_hash_migrates_legacy_path_and_accumulates_ownership(
+    tmp_path: Path,
+) -> None:
     output_dir = tmp_path / "docs"
     output_dir.mkdir()
     (output_dir / ".deepdoc_manifest.json").write_text(

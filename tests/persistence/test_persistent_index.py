@@ -19,7 +19,9 @@ from deepdoc.persistent_index import PersistentIndex
 class FakeSymbol:
     """Mimics deepdoc.parser.base.Symbol for tests without importing tree-sitter."""
 
-    def __init__(self, name, kind="function", start=1, end=10, signature="", exported=False):
+    def __init__(
+        self, name, kind="function", start=1, end=10, signature="", exported=False
+    ):
         self.name = name
         self.kind = kind
         self.start_line = start
@@ -109,10 +111,27 @@ class TestPersistentIndex:
     def test_symbols_round_trip(self):
         with PersistentIndex(tempfile.mkdtemp()) as idx:
             fid = idx.upsert_file("main.py", language="python", parse_status="full")
-            idx.upsert_symbols(fid, [
-                FakeSymbol("create_user", kind="function", start=5, end=20, signature="def create_user(name: str) -> dict:", exported=True),
-                FakeSymbol("User", kind="class", start=25, end=50, signature="class User:", exported=True),
-            ])
+            idx.upsert_symbols(
+                fid,
+                [
+                    FakeSymbol(
+                        "create_user",
+                        kind="function",
+                        start=5,
+                        end=20,
+                        signature="def create_user(name: str) -> dict:",
+                        exported=True,
+                    ),
+                    FakeSymbol(
+                        "User",
+                        kind="class",
+                        start=25,
+                        end=50,
+                        signature="class User:",
+                        exported=True,
+                    ),
+                ],
+            )
             symbols = idx.query_symbols_by_file("main.py")
             assert len(symbols) == 2
             names = {s["name"] for s in symbols}
@@ -125,7 +144,9 @@ class TestPersistentIndex:
     def test_imports_round_trip(self):
         with PersistentIndex(tempfile.mkdtemp()) as idx:
             fid = idx.upsert_file("app.py", language="python", parse_status="full")
-            idx.upsert_imports(fid, ["from os import path", "import json", "from .models import User"])
+            idx.upsert_imports(
+                fid, ["from os import path", "import json", "from .models import User"]
+            )
             imports = idx.query_imports_by_file("app.py")
             assert len(imports) == 3
             assert "import json" in imports
@@ -146,7 +167,9 @@ class TestPersistentIndex:
             idx.upsert_file("a.py", language="python", parse_status="full")
             idx.upsert_file("b.py", language="python", parse_status="full")
             fid = idx.upsert_file("c.py", language="python", parse_status="full")
-            idx.upsert_symbols(fid, [FakeSymbol("f1"), FakeSymbol("f2"), FakeSymbol("f3")])
+            idx.upsert_symbols(
+                fid, [FakeSymbol("f1"), FakeSymbol("f2"), FakeSymbol("f3")]
+            )
             assert idx.file_count() == 3
             assert idx.symbol_count() == 3
 
@@ -202,13 +225,14 @@ class TestScanIntegration:
     def test_scan_populates_index_and_content_store(self):
         from deepdoc.planner import scan_repo
 
-        d = Path(__file__).parent / "fixtures" / "adversarial" / "copy-paste-trap"
+        d = Path(__file__).parents[1] / "fixtures" / "adversarial" / "copy-paste-trap"
         scan = scan_repo(d, {"scan": {"persistent_index": True}})
 
         db = d / ".deepdoc" / "index.db"
         assert db.exists()
 
         import sqlite3
+
         conn = sqlite3.connect(str(db))
         conn.execute("PRAGMA query_only=ON")
 
@@ -226,6 +250,7 @@ class TestScanIntegration:
 
         # Content round-trip
         from deepdoc.content_store import ContentStore
+
         cs = ContentStore(d)
         h = scan.file_content_hashes.get("src/auth.py", "")
         assert h
@@ -234,13 +259,14 @@ class TestScanIntegration:
 
         # Cleanup
         import shutil
+
         shutil.rmtree(d / ".deepdoc", ignore_errors=True)
 
     def test_persistent_index_disabled_by_config(self):
         import shutil
         from deepdoc.planner import scan_repo
 
-        d = Path(__file__).parent / "fixtures" / "adversarial" / "copy-paste-trap"
+        d = Path(__file__).parents[1] / "fixtures" / "adversarial" / "copy-paste-trap"
         shutil.rmtree(d / ".deepdoc", ignore_errors=True)
         scan_repo(d, {"scan": {"persistent_index": False}})
         db = d / ".deepdoc" / "index.db"
@@ -250,7 +276,7 @@ class TestScanIntegration:
         import shutil
         from deepdoc.planner import scan_repo
 
-        d = Path(__file__).parent / "fixtures" / "adversarial" / "copy-paste-trap"
+        d = Path(__file__).parents[1] / "fixtures" / "adversarial" / "copy-paste-trap"
         scan = scan_repo(d, {})
         assert len(scan.file_contents) == 3
         assert len(scan.parsed_files) == 3
@@ -283,6 +309,7 @@ class TestMemoryProfile:
 
         # Force garbage collection before measurement
         import gc
+
         gc.collect()
 
         proc = multiprocessing.Process(target=_scan_and_measure, args=(d,))
@@ -311,6 +338,7 @@ class TestMemoryProfile:
 
         # Cleanup
         import shutil
+
         shutil.rmtree(Path(d) / ".deepdoc", ignore_errors=True)
 
 
@@ -322,4 +350,5 @@ class TestMemoryProfile:
 def _scan_and_measure(repo: str) -> None:
     """Run scan in a subprocess to measure memory."""
     from deepdoc.planner import scan_repo
+
     scan_repo(Path(repo), {"scan": {"persistent_index": True}})

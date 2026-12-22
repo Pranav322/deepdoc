@@ -27,8 +27,8 @@ def test_english_matches_plain_split():
 def test_japanese_clears_the_gate():
     """Regression: split() returns 1 for spaceless Japanese, failing the gate."""
     text = "これはテストです。日本語のドキュメントを生成します。" * 8
-    assert len(text.split()) < _GATE          # what the old code saw
-    assert _count_words(text) >= _GATE        # what it should see
+    assert len(text.split()) < _GATE  # what the old code saw
+    assert _count_words(text) >= _GATE  # what it should see
 
 
 def test_chinese_clears_the_gate():

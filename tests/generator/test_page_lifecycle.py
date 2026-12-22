@@ -75,7 +75,7 @@ def _run(root, case):
 def test_page_lifecycle(tmp_path, monkeypatch, case):
     monkeypatch.setattr(time, "sleep", lambda _: None)
     expected = json.loads(
-        (Path(__file__).parent / "fixtures/page_lifecycle.json").read_text()
+        (Path(__file__).parents[1] / "fixtures/page_lifecycle.json").read_text()
     )
     assert _run(tmp_path, case) == expected[case]
 

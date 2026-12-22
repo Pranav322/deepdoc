@@ -158,6 +158,8 @@ Use `src/main.py:42` in prose.
         assert "https://github.com/acme/repo/blob/abc1234/src/main.py#L42" in result
 
     def test_existing_citation_is_not_nested(self):
-        content = "[`src/main.py:42`](https://github.com/acme/repo/blob/abc/src/main.py#L42)"
+        content = (
+            "[`src/main.py:42`](https://github.com/acme/repo/blob/abc/src/main.py#L42)"
+        )
         result = inject_source_citations(content, {"src/main.py"}, commit_sha="abc")
         assert result == content

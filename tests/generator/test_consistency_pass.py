@@ -25,7 +25,9 @@ def test_consistency_pass_injects_missing_link(tmp_path):
     output_dir = tmp_path / "docs"
     output_dir.mkdir()
 
-    orders_content = "# Order Fulfillment\n\n## Overview\n\nplace_order calls charge_card.\n"
+    orders_content = (
+        "# Order Fulfillment\n\n## Overview\n\nplace_order calls charge_card.\n"
+    )
     payments_content = "# Payments & Billing\n\n## Overview\n\nStripe integration.\n"
 
     (output_dir / "order-fulfillment.md").write_text(orders_content)
@@ -36,15 +38,17 @@ def test_consistency_pass_injects_missing_link(tmp_path):
         _make_result("payments-billing", "Payments & Billing", payments_content),
     ]
 
-    llm_response = json.dumps({
-        "cross_links": [
-            {
-                "from_slug": "order-fulfillment",
-                "to_slug": "payments-billing",
-                "reason": "mentions charge_card which is documented here",
-            }
-        ]
-    })
+    llm_response = json.dumps(
+        {
+            "cross_links": [
+                {
+                    "from_slug": "order-fulfillment",
+                    "to_slug": "payments-billing",
+                    "reason": "mentions charge_card which is documented here",
+                }
+            ]
+        }
+    )
     llm = _make_llm(llm_response)
     cfg = {}
 
@@ -76,11 +80,17 @@ def test_consistency_pass_skips_existing_link(tmp_path):
         _make_result("payments-billing", "Payments & Billing", "# Payments\n"),
     ]
 
-    llm_response = json.dumps({
-        "cross_links": [
-            {"from_slug": "order-fulfillment", "to_slug": "payments-billing", "reason": "related"}
-        ]
-    })
+    llm_response = json.dumps(
+        {
+            "cross_links": [
+                {
+                    "from_slug": "order-fulfillment",
+                    "to_slug": "payments-billing",
+                    "reason": "related",
+                }
+            ]
+        }
+    )
     llm = _make_llm(llm_response)
 
     injected = CrossBucketConsistencyPass(llm, output_dir, {}).run(results)

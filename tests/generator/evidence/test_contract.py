@@ -87,7 +87,7 @@ def _assemble(root, budget):
 @pytest.mark.parametrize("budget", [90, 360, 8000])
 def test_ordered_evidence_pack(tmp_path, budget):
     expected = json.loads(
-        (Path(__file__).parent / "fixtures/evidence_packs.json").read_text()
+        (Path(__file__).parents[2] / "fixtures/evidence_packs.json").read_text()
     )
     actual = _assemble(tmp_path, budget)
     assert actual == expected[str(budget)]

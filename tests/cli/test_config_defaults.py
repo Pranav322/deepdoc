@@ -20,7 +20,7 @@ import pytest
 
 from deepdoc.config import DEFAULT_CONFIG
 
-_ROOT = Path(__file__).resolve().parents[1] / "deepdoc"
+_ROOT = Path(__file__).resolve().parents[2] / "deepdoc"
 
 # (config key, module, literal fallback written at the call site)
 _DOCUMENTED_FALLBACKS = [

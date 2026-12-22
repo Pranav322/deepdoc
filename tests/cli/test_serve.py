@@ -11,7 +11,11 @@ def test_ensure_node_installed_raises_when_missing(monkeypatch) -> None:
     import pytest
 
     # node not found → clear ClickException with nodejs.org URL.
-    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()),
+    )
 
     with pytest.raises(cli.click.ClickException) as exc:
         cli._ensure_node_installed()
@@ -79,7 +83,9 @@ def test_deploy_refuses_invalid_generated_docs(monkeypatch, tmp_path: Path) -> N
     docs_dir.mkdir()
     quality_dir.mkdir()
 
-    (site_dir / "package.json").write_text('{"name":"deepdoc-site"}\n', encoding="utf-8")
+    (site_dir / "package.json").write_text(
+        '{"name":"deepdoc-site"}\n', encoding="utf-8"
+    )
     (docs_dir / "start-here.md").write_text(
         '---\ndeepdoc_status: "invalid"\n---\n', encoding="utf-8"
     )
@@ -90,7 +96,12 @@ def test_deploy_refuses_invalid_generated_docs(monkeypatch, tmp_path: Path) -> N
     monkeypatch.setattr(
         cli,
         "_load_or_exit",
-        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}, "quality": {"strict": True}},
+        lambda: {
+            "output_dir": "docs",
+            "site_dir": "site",
+            "chatbot": {"enabled": False},
+            "quality": {"strict": True},
+        },
     )
     monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
 
@@ -249,7 +260,9 @@ def test_deprecated_generated_version_warning_is_configurable(
     assert capsys.readouterr().out == ""
 
 
-def test_serve_reapplies_config_before_starting_next(tmp_path: Path, monkeypatch) -> None:
+def test_serve_reapplies_config_before_starting_next(
+    tmp_path: Path, monkeypatch
+) -> None:
     """`deepdoc serve` must re-apply .deepdoc.yaml before launching the dev server.
 
     Guards the ordering too: the resync rewrites package.json, so it has to run
@@ -267,8 +280,11 @@ def test_serve_reapplies_config_before_starting_next(tmp_path: Path, monkeypatch
     monkeypatch.setattr(cli, "_load_or_exit", lambda: {"site_dir": "deepdoc-site"})
     monkeypatch.setattr(cli, "_find_repo_root", lambda: tmp_path)
     monkeypatch.setattr(
-        cli, "resolve_output_paths",
-        lambda root, cfg: SimpleNamespace(site_dir=site, output_dir=tmp_path / "deepdoc-docs"),
+        cli,
+        "resolve_output_paths",
+        lambda root, cfg: SimpleNamespace(
+            site_dir=site, output_dir=tmp_path / "deepdoc-docs"
+        ),
     )
 
     def _resync(*_a, **_kw):
@@ -286,18 +302,25 @@ def test_serve_reapplies_config_before_starting_next(tmp_path: Path, monkeypatch
     import threading
 
     monkeypatch.setattr(
-        threading, "Thread",
-        lambda *a, **k: type("NoThread", (), {"start": lambda self: calls.append("browser-thread")})(),
+        threading,
+        "Thread",
+        lambda *a, **k: type(
+            "NoThread", (), {"start": lambda self: calls.append("browser-thread")}
+        )(),
     )
 
     CliRunner().invoke(cli.main, ["serve", "--port", "3999"])
 
     assert "resync" in calls, "serve did not re-apply .deepdoc.yaml"
     assert calls.index("resync") < calls.index("npm"), "resync must precede npm install"
-    assert calls.index("resync") < calls.index("next-dev"), "resync must precede next dev"
+    assert calls.index("resync") < calls.index("next-dev"), (
+        "resync must precede next dev"
+    )
 
 
-def test_deploy_allow_invalid_publishes_with_warnings(monkeypatch, tmp_path: Path) -> None:
+def test_deploy_allow_invalid_publishes_with_warnings(
+    monkeypatch, tmp_path: Path
+) -> None:
     repo_root = tmp_path
     (repo_root / "site").mkdir()
     (repo_root / "docs").mkdir()
@@ -312,7 +335,11 @@ def test_deploy_allow_invalid_publishes_with_warnings(monkeypatch, tmp_path: Pat
     monkeypatch.setattr(
         cli,
         "_load_or_exit",
-        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}},
+        lambda: {
+            "output_dir": "docs",
+            "site_dir": "site",
+            "chatbot": {"enabled": False},
+        },
     )
     monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
 
@@ -343,7 +370,12 @@ def _invalid_repo(tmp_path: Path, monkeypatch, cfg_extra: dict):
     (repo_root / ".deepdoc" / "generation_quality.json").write_text(
         '{"pages_failed": 0, "pages_invalid": 1}\n', encoding="utf-8"
     )
-    cfg = {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}, **cfg_extra}
+    cfg = {
+        "output_dir": "docs",
+        "site_dir": "site",
+        "chatbot": {"enabled": False},
+        **cfg_extra,
+    }
     monkeypatch.setattr(cli, "_load_or_exit", lambda: cfg)
     monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
 
@@ -368,13 +400,17 @@ def test_deploy_quality_strict_config_blocks(monkeypatch, tmp_path: Path) -> Non
     assert "Refusing to deploy" in result.output
 
 
-def test_deploy_allow_invalid_overrides_strict_config(monkeypatch, tmp_path: Path) -> None:
+def test_deploy_allow_invalid_overrides_strict_config(
+    monkeypatch, tmp_path: Path
+) -> None:
     _invalid_repo(tmp_path, monkeypatch, {"quality": {"strict": True}})
     result = CliRunner().invoke(cli.main, ["deploy", "--allow-invalid"])
     assert "Refusing to deploy" not in result.output
 
 
-def test_deploy_allow_invalid_still_blocks_failed_pages(monkeypatch, tmp_path: Path) -> None:
+def test_deploy_allow_invalid_still_blocks_failed_pages(
+    monkeypatch, tmp_path: Path
+) -> None:
     repo_root = tmp_path
     (repo_root / "site").mkdir()
     (repo_root / ".deepdoc").mkdir()
@@ -385,7 +421,11 @@ def test_deploy_allow_invalid_still_blocks_failed_pages(monkeypatch, tmp_path: P
     monkeypatch.setattr(
         cli,
         "_load_or_exit",
-        lambda: {"output_dir": "docs", "site_dir": "site", "chatbot": {"enabled": False}},
+        lambda: {
+            "output_dir": "docs",
+            "site_dir": "site",
+            "chatbot": {"enabled": False},
+        },
     )
     monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
 

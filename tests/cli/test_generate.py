@@ -12,7 +12,16 @@ def _init_git_repo(root: Path) -> None:
     subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
     subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
     subprocess.run(
-        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "initial"],
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "initial",
+        ],
         cwd=root,
         check=True,
         capture_output=True,
@@ -30,7 +39,9 @@ def test_cli_autoloads_repo_env_file(monkeypatch, tmp_path: Path) -> None:
     assert cli.os.environ["DEEPDOC_SAMPLE_KEY"] == "from-dotenv"
 
 
-def test_cli_repo_env_does_not_override_existing_exports(monkeypatch, tmp_path: Path) -> None:
+def test_cli_repo_env_does_not_override_existing_exports(
+    monkeypatch, tmp_path: Path
+) -> None:
     (tmp_path / ".env").write_text("DEEPDOC_SAMPLE_KEY=from-dotenv\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DEEPDOC_SAMPLE_KEY", "from-shell")
@@ -57,7 +68,15 @@ def test_init_accepts_site_dir(monkeypatch, tmp_path: Path) -> None:
 
     result = CliRunner().invoke(
         cli.main,
-        ["init", "--provider", "anthropic", "--output-dir", "guide", "--site-dir", "guide-site"],
+        [
+            "init",
+            "--provider",
+            "anthropic",
+            "--output-dir",
+            "guide",
+            "--site-dir",
+            "guide-site",
+        ],
     )
 
     assert result.exit_code == 0, result.output
@@ -66,7 +85,9 @@ def test_init_accepts_site_dir(monkeypatch, tmp_path: Path) -> None:
     assert "site_dir: guide-site" in config
 
 
-def test_clean_removes_deepdoc_artifacts_and_config(monkeypatch, tmp_path: Path) -> None:
+def test_clean_removes_deepdoc_artifacts_and_config(
+    monkeypatch, tmp_path: Path
+) -> None:
     repo_root = tmp_path
     output_dir = repo_root / "documentation"
     output_dir.mkdir()
@@ -81,10 +102,14 @@ def test_clean_removes_deepdoc_artifacts_and_config(monkeypatch, tmp_path: Path)
     (repo_root / ".deepdoc").mkdir()
     (repo_root / ".deepdoc" / "plan.json").write_text("{}", encoding="utf-8")
     (repo_root / "deepdoc-site").mkdir()
-    (repo_root / "deepdoc-site" / "deepdoc.config.json").write_text("{}", encoding="utf-8")
+    (repo_root / "deepdoc-site" / "deepdoc.config.json").write_text(
+        "{}", encoding="utf-8"
+    )
     (repo_root / "deepdoc-site" / "package.json").write_text("{}", encoding="utf-8")
     (repo_root / "chatbot_backend").mkdir()
-    (repo_root / "chatbot_backend" / "app.py").write_text("app = None\n", encoding="utf-8")
+    (repo_root / "chatbot_backend" / "app.py").write_text(
+        "app = None\n", encoding="utf-8"
+    )
     (repo_root / ".deepdoc_plan.json").write_text("{}", encoding="utf-8")
     (repo_root / ".deepdoc_file_map.json").write_text("{}", encoding="utf-8")
     (repo_root / "keep.txt").write_text("leave me alone\n", encoding="utf-8")
@@ -136,7 +161,9 @@ def test_generate_clean_keeps_config_for_rebuilds(monkeypatch, tmp_path: Path) -
     (repo_root / ".deepdoc").mkdir()
     (repo_root / ".deepdoc" / "plan.json").write_text("{}", encoding="utf-8")
     (repo_root / "deepdoc-site").mkdir()
-    (repo_root / "deepdoc-site" / "deepdoc.config.json").write_text("{}", encoding="utf-8")
+    (repo_root / "deepdoc-site" / "deepdoc.config.json").write_text(
+        "{}", encoding="utf-8"
+    )
     (repo_root / "chatbot_backend").mkdir()
 
     monkeypatch.setattr(cli, "_load_or_exit", lambda: dict(cfg))
@@ -159,7 +186,9 @@ def test_generate_clean_keeps_config_for_rebuilds(monkeypatch, tmp_path: Path) -
     assert (repo_root / "chatbot_backend").exists()
 
 
-def test_generate_clean_refuses_tracked_docs_collision(monkeypatch, tmp_path: Path) -> None:
+def test_generate_clean_refuses_tracked_docs_collision(
+    monkeypatch, tmp_path: Path
+) -> None:
     docs = tmp_path / "docs" / "en" / "docs"
     docs.mkdir(parents=True)
     authored = docs / "index.md"
@@ -183,7 +212,9 @@ def test_generate_clean_refuses_tracked_docs_collision(monkeypatch, tmp_path: Pa
     assert (tmp_path / "site" / "index.html").exists()
 
 
-def test_clean_preserves_unowned_files_in_shared_output(monkeypatch, tmp_path: Path) -> None:
+def test_clean_preserves_unowned_files_in_shared_output(
+    monkeypatch, tmp_path: Path
+) -> None:
     docs = tmp_path / "docs"
     docs.mkdir()
     generated = docs / "generated.md"
@@ -242,7 +273,9 @@ def test_generate_skip_api_overrides_config(monkeypatch, tmp_path: Path) -> None
     assert captured["cfg"]["include_endpoint_pages"] is False
 
 
-def test_generate_api_flag_can_reenable_endpoint_pages(monkeypatch, tmp_path: Path) -> None:
+def test_generate_api_flag_can_reenable_endpoint_pages(
+    monkeypatch, tmp_path: Path
+) -> None:
     captured: dict[str, object] = {}
 
     cfg = {
@@ -277,7 +310,9 @@ def test_generate_api_flag_can_reenable_endpoint_pages(monkeypatch, tmp_path: Pa
     assert captured["cfg"]["include_endpoint_pages"] is True
 
 
-def test_generate_docs_and_site_overrides_are_run_scoped(monkeypatch, tmp_path: Path) -> None:
+def test_generate_docs_and_site_overrides_are_run_scoped(
+    monkeypatch, tmp_path: Path
+) -> None:
     captured: dict[str, object] = {}
     cfg = {
         "project_name": "Demo",
@@ -316,7 +351,9 @@ def test_generate_docs_and_site_overrides_are_run_scoped(monkeypatch, tmp_path: 
     assert cfg["site_dir"] == "deepdoc-site"
 
 
-def test_generate_rejects_deploy_with_run_scoped_paths(monkeypatch, tmp_path: Path) -> None:
+def test_generate_rejects_deploy_with_run_scoped_paths(
+    monkeypatch, tmp_path: Path
+) -> None:
     monkeypatch.setattr(
         cli,
         "_load_or_exit",
@@ -333,7 +370,9 @@ def test_generate_rejects_deploy_with_run_scoped_paths(monkeypatch, tmp_path: Pa
     assert "cannot be combined" in result.output
 
 
-def test_generate_explicit_docs_path_never_auto_migrates(monkeypatch, tmp_path: Path) -> None:
+def test_generate_explicit_docs_path_never_auto_migrates(
+    monkeypatch, tmp_path: Path
+) -> None:
     docs = tmp_path / "docs"
     docs.mkdir()
     (docs / "authored.md").write_text("# Authored\n")

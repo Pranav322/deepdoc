@@ -19,7 +19,16 @@ def _init_git(root: Path) -> None:
     subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
     subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
     subprocess.run(
-        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "initial"],
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-m",
+            "initial",
+        ],
         cwd=root,
         check=True,
         capture_output=True,
@@ -191,7 +200,9 @@ def test_legacy_site_preserves_modified_template_file(tmp_path: Path) -> None:
     assert layout.exists()
 
 
-def test_legacy_generated_markdown_can_be_cleaned_without_ownership_file(tmp_path: Path) -> None:
+def test_legacy_generated_markdown_can_be_cleaned_without_ownership_file(
+    tmp_path: Path,
+) -> None:
     paths = resolve_output_paths(tmp_path, _cfg("docs", "deepdoc-site"))
     paths.output_dir.mkdir()
     generated = paths.output_dir / "legacy.md"

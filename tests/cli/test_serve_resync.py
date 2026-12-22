@@ -112,15 +112,25 @@ def test_resync_with_a_legacy_plan_warns_and_continues(tmp_path: Path, monkeypat
 
 
 def test_report_lists_changed_keys(capsys):
-    cli._report_site_config_changes({"colors": {"primary": "#000"}}, {"colors": {"primary": "#fff"}})
+    cli._report_site_config_changes(
+        {"colors": {"primary": "#000"}}, {"colors": {"primary": "#fff"}}
+    )
     assert "colors" in capsys.readouterr().out
 
 
 def test_report_ignores_volatile_keys(capsys):
     """generated_at/commit_sha change every build and are not user edits."""
     cli._report_site_config_changes(
-        {"colors": {"primary": "#000"}, "generated_at": "Jan 01, 2020", "commit_sha": "aaaaaaa"},
-        {"colors": {"primary": "#000"}, "generated_at": "Feb 02, 2026", "commit_sha": "bbbbbbb"},
+        {
+            "colors": {"primary": "#000"},
+            "generated_at": "Jan 01, 2020",
+            "commit_sha": "aaaaaaa",
+        },
+        {
+            "colors": {"primary": "#000"},
+            "generated_at": "Feb 02, 2026",
+            "commit_sha": "bbbbbbb",
+        },
     )
     assert capsys.readouterr().out.strip() == ""
 
@@ -228,4 +238,6 @@ def test_deploy_resyncs_exactly_once():
     """An earlier revision left a second, redundant resync in deploy."""
     import inspect
 
-    assert inspect.getsource(cli._deploy.callback).count("_resync_site_from_config") == 1
+    assert (
+        inspect.getsource(cli._deploy.callback).count("_resync_site_from_config") == 1
+    )

@@ -52,7 +52,9 @@ class Test50KPolyglotScan:
         lang_map = {lc.language: lc for lc in report.languages}
         for lang in ("python", "typescript", "go", "java", "rust"):
             assert lang in lang_map, f"{lang} missing from coverage"
-            assert lang_map[lang].parse_rate == 1.0, f"{lang} parse rate {lang_map[lang].parse_rate}"
+            assert lang_map[lang].parse_rate == 1.0, (
+                f"{lang} parse rate {lang_map[lang].parse_rate}"
+            )
 
         # Ruby should be inventory_only
         assert "Ruby" in lang_map
@@ -89,6 +91,7 @@ class Test50KPolyglotScan:
         assert file_count == 55100
 
         import shutil
+
         shutil.rmtree(d / ".deepdoc", ignore_errors=True)
 
     @pytest.mark.slow
@@ -109,6 +112,7 @@ class Test50KPolyglotScan:
         assert gz_count >= 54000, f"Expected >=54000 gz files, got {gz_count}"
 
         import shutil
+
         shutil.rmtree(d / ".deepdoc", ignore_errors=True)
 
 

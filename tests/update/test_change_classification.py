@@ -10,7 +10,7 @@ from deepdoc.smart_update_v2 import (
     UpdateRunResult,
 )
 
-from .conftest import _run_git
+from tests.conftest import _run_git
 
 
 def _make_updater(root):

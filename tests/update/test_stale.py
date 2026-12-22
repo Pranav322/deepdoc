@@ -1,9 +1,10 @@
 """Tests for find_stale_buckets() (Phase 2 fixes)."""
+
 from __future__ import annotations
 
 from deepdoc.persistence_v2 import find_stale_buckets
 
-from .conftest import _sha256_short, make_bucket, make_plan, write_ledger
+from tests.conftest import _sha256_short, make_bucket, make_plan, write_ledger
 
 
 def test_modified_file_marks_bucket_stale(tmp_repo_with_plan):
@@ -45,8 +46,9 @@ def test_missing_output_doc_marks_stale(tmp_repo_with_plan):
 
     # Without output_dir, the missing doc should NOT be detected
     stale_no_dir = find_stale_buckets(plan, root)
-    assert "auth" not in stale_no_dir, \
+    assert "auth" not in stale_no_dir, (
         "without output_dir, missing doc should not be checked"
+    )
 
 
 def test_invalid_generated_doc_marks_bucket_stale(tmp_repo_with_plan):
@@ -102,15 +104,18 @@ def test_previously_failed_bucket_is_stale(tmp_repo):
     b = make_bucket("Auth", "auth", ["auth.py"])
     plan = make_plan([b])
 
-    write_ledger(root, {
-        "auth": {
-            "slug": "auth",
-            "success": False,
-            "error": "LLM timeout",
-            "doc_path": "auth.mdx",
-            "file_hashes": {"auth.py": _sha256_short("# auth module\n")},
-        }
-    })
+    write_ledger(
+        root,
+        {
+            "auth": {
+                "slug": "auth",
+                "success": False,
+                "error": "LLM timeout",
+                "doc_path": "auth.mdx",
+                "file_hashes": {"auth.py": _sha256_short("# auth module\n")},
+            }
+        },
+    )
 
     stale = find_stale_buckets(plan, root, output_dir=output_dir)
     assert "auth" in stale
@@ -124,7 +129,9 @@ def test_modified_artifact_marks_bucket_stale(tmp_repo):
     (output_dir / "setup.mdx").write_text("# Setup\n", encoding="utf-8")
     (root / "package.json").write_text('{"name":"demo"}\n', encoding="utf-8")
 
-    plan = make_plan([make_bucket("Setup", "setup", ["auth.py"], artifact_refs=["package.json"])])
+    plan = make_plan(
+        [make_bucket("Setup", "setup", ["auth.py"], artifact_refs=["package.json"])]
+    )
     write_ledger(
         root,
         {
@@ -140,7 +147,9 @@ def test_modified_artifact_marks_bucket_stale(tmp_repo):
         },
     )
 
-    (root / "package.json").write_text('{"name":"demo","private":true}\n', encoding="utf-8")
+    (root / "package.json").write_text(
+        '{"name":"demo","private":true}\n', encoding="utf-8"
+    )
 
     stale = find_stale_buckets(plan, root, output_dir=output_dir)
     assert "setup" in stale

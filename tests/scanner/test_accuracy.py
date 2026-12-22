@@ -8,7 +8,7 @@ from deepdoc.parser import parse_file
 from deepdoc.parser.base import ParsedFile
 from deepdoc.scanner import discover_database_schema, discover_integrations
 
-_FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "scanner_accuracy"
+_FIXTURE_ROOT = Path(__file__).parents[1] / "fixtures" / "scanner_accuracy"
 
 
 def _parse_fixture(path: str) -> tuple[dict[str, ParsedFile], dict[str, str]]:

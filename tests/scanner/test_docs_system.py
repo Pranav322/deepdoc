@@ -29,7 +29,9 @@ class TestDocRoleClassification:
         assert role == DocRole.AUTHORED
 
     def test_mkdocs_yml_is_docs_config(self):
-        role = classify_doc_role("docs/en/mkdocs.yml", "site_name: Test\nsite_url: https://test.com")
+        role = classify_doc_role(
+            "docs/en/mkdocs.yml", "site_name: Test\nsite_url: https://test.com"
+        )
         assert role == DocRole.DOCS_CONFIG
 
     def test_mkdocs_yaml_is_docs_config(self):
@@ -65,7 +67,9 @@ class TestDocRoleClassification:
         assert role == DocRole.AUTHORED
 
     def test_site_dir_is_built_site(self):
-        role = classify_doc_role("site/index.html", source_kind="product", site_dir="site")
+        role = classify_doc_role(
+            "site/index.html", source_kind="product", site_dir="site"
+        )
         assert role == DocRole.BUILT_SITE
 
     def test_built_site_with_configured_dir(self):
@@ -219,7 +223,11 @@ class TestDocumentEvidenceIntake:
             file_contents,
             source_kinds,
             doc_roles,
-            config_files=["docs/en/mkdocs.yml", "docs/de/mkdocs.yml", "docs/fr/mkdocs.yml"],
+            config_files=[
+                "docs/en/mkdocs.yml",
+                "docs/de/mkdocs.yml",
+                "docs/fr/mkdocs.yml",
+            ],
         )
         assert system.detected
         assert system.kind == "mkdocs_zensical"

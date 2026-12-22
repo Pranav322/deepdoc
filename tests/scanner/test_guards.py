@@ -20,9 +20,7 @@ def test_binary_oversized_minified_and_vendored_files_are_skipped_not_clustered(
 
     # exclude=[] so this test exercises only the new scan guards, not the
     # default exclude globs (which would already drop dist/build/vendor/node_modules).
-    scan = scan_repo(
-        tmp_path, {"scan": {"max_source_bytes": 1_000}, "exclude": []}
-    )
+    scan = scan_repo(tmp_path, {"scan": {"max_source_bytes": 1_000}, "exclude": []})
 
     assert "normal.py" in scan.file_contents
     assert "blob.py" not in scan.file_contents

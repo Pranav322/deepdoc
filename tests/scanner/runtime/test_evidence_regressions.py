@@ -6,7 +6,12 @@ from types import SimpleNamespace
 from deepdoc.parser.base import ParsedFile
 from deepdoc.parser.registry import parse_file
 from deepdoc.planner.partitioning import PlanningUnit, make_sub_scan
-from deepdoc.scanner.common import DispatchEvidence, FILE_EXT_RE, RuntimeScan, RuntimeTask
+from deepdoc.scanner.common import (
+    DispatchEvidence,
+    FILE_EXT_RE,
+    RuntimeScan,
+    RuntimeTask,
+)
 from deepdoc.scanner.runtime import discover_runtime_surfaces
 from deepdoc.v2_models import RepoScan
 
@@ -201,7 +206,9 @@ def test_js_deep_member_chain_does_not_abort_runtime_scan() -> None:
         "producers/deep.js": f"const Queue = {chain};\nnew Queue('orders');\n",
     }
     runtime = _scan(sources, {path: "javascript" for path in sources})
-    worker = next(task for task in runtime.tasks if task.file_path == "workers/orders.js")
+    worker = next(
+        task for task in runtime.tasks if task.file_path == "workers/orders.js"
+    )
     assert worker.name == "orders"
 
 
@@ -230,8 +237,7 @@ def test_python_task_module_rejects_inserted_attributes() -> None:
             "    return 1\n"
         ),
         "jobs/producer.py": (
-            "import jobs.tasks as task_module\n"
-            "task_module.other.actual.delay()\n"
+            "import jobs.tasks as task_module\ntask_module.other.actual.delay()\n"
         ),
     }
     runtime = _scan(sources, {path: "python" for path in sources})
@@ -314,13 +320,13 @@ def test_python_invoked_global_assignment_invalidates_task_binding() -> None:
 def test_python_crontab_before_later_rebind_is_kept() -> None:
     sources = {
         "jobs/beat.py": (
-            "from celery.schedules import crontab\n"
-            "crontab(minute=0)\n"
-            "crontab = None\n"
+            "from celery.schedules import crontab\ncrontab(minute=0)\ncrontab = None\n"
         ),
     }
     runtime = _scan(sources, {path: "python" for path in sources})
-    assert any(scheduler.scheduler_type == "crontab" for scheduler in runtime.schedulers)
+    assert any(
+        scheduler.scheduler_type == "crontab" for scheduler in runtime.schedulers
+    )
 
 
 def test_python_holder_app_assignment_does_not_authenticate_holder_task() -> None:
@@ -367,10 +373,7 @@ def test_python_exact_imports_of_same_task_name_are_not_ambiguous() -> None:
             "def send():\n"
             "    return 'b'\n"
         ),
-        "alpha/producer.py": (
-            "from alpha.tasks import send\n"
-            "send.delay()\n"
-        ),
+        "alpha/producer.py": ("from alpha.tasks import send\nsend.delay()\n"),
     }
     runtime = _scan(sources, {path: "python" for path in sources})
     alpha = next(task for task in runtime.tasks if task.file_path == "alpha/tasks.py")
@@ -404,7 +407,9 @@ def test_python_channels_routing_resolves_imported_consumer() -> None:
         ),
     }
     runtime = _scan(sources, {path: "python" for path in sources})
-    consumer = next(item for item in runtime.realtime_consumers if item.name == "ChatConsumer")
+    consumer = next(
+        item for item in runtime.realtime_consumers if item.name == "ChatConsumer"
+    )
     assert "ws/chat/" in consumer.routes
 
 
@@ -416,9 +421,7 @@ def test_python_dotted_django_signal_import_is_proven() -> None:
         ),
     }
     runtime = _scan(sources, {path: "python" for path in sources})
-    assert _signal_aliases(runtime) == [
-        ("handlers/signals.py", ("post_save",))
-    ]
+    assert _signal_aliases(runtime) == [("handlers/signals.py", ("post_save",))]
 
 
 def test_python_dotted_basecommand_import_is_proven() -> None:
@@ -559,8 +562,7 @@ def test_php_shouldqueue_job_with_matching_handle_is_not_listener() -> None:
             "class OrderPlaced { use Dispatchable; }\n"
         ),
         "app/Http/OrderController.php": (
-            "<?php\n"
-            "event(new \\App\\Events\\OrderPlaced());\n"
+            "<?php\nevent(new \\App\\Events\\OrderPlaced());\n"
         ),
         "app/Jobs/ChargeOrder.php": (
             "<?php\n"
@@ -582,11 +584,11 @@ def test_go_grouped_parameter_named_cron_does_not_emit_scheduler() -> None:
     sources = {
         "cmd/worker/main.go": (
             "package main\n\n"
-            "import cron \"github.com/robfig/cron/v3\"\n\n"
+            'import cron "github.com/robfig/cron/v3"\n\n'
             "func runJob() {}\n"
             "func setup(a, cron int) {\n"
             "    c := cron.New()\n"
-            "    c.AddFunc(\"@every 1s\", runJob)\n"
+            '    c.AddFunc("@every 1s", runJob)\n'
             "    c.Start()\n"
             "}\n"
         ),
@@ -599,13 +601,13 @@ def test_go_range_assignment_revokes_outer_scheduler() -> None:
     sources = {
         "cmd/worker/main.go": (
             "package main\n\n"
-            "import cron \"github.com/robfig/cron/v3\"\n\n"
+            'import cron "github.com/robfig/cron/v3"\n\n'
             "func runJob() {}\n"
             "func main() {\n"
             "    c := cron.New()\n"
             "    for c = range xs {\n"
             "    }\n"
-            "    c.AddFunc(\"@every 1s\", runJob)\n"
+            '    c.AddFunc("@every 1s", runJob)\n'
             "    c.Start()\n"
             "}\n"
         ),
@@ -618,29 +620,31 @@ def test_go_scheduler_alias_keeps_receiver_role() -> None:
     sources = {
         "cmd/worker/main.go": (
             "package main\n\n"
-            "import cron \"github.com/robfig/cron/v3\"\n\n"
+            'import cron "github.com/robfig/cron/v3"\n\n'
             "func runJob() {}\n"
             "func main() {\n"
             "    scheduler := cron.New()\n"
             "    alias := scheduler\n"
-            "    alias.AddFunc(\"@every 1s\", runJob)\n"
+            '    alias.AddFunc("@every 1s", runJob)\n'
             "    alias.Start()\n"
             "}\n"
         ),
     }
     runtime = _scan(sources, {path: "go" for path in sources})
-    assert any(scheduler.scheduler_type == "go_cron" for scheduler in runtime.schedulers)
+    assert any(
+        scheduler.scheduler_type == "go_cron" for scheduler in runtime.schedulers
+    )
 
 
 def test_go_rebinding_does_not_pair_old_registration_with_new_start() -> None:
     sources = {
         "cmd/worker/main.go": (
             "package main\n\n"
-            "import cron \"github.com/robfig/cron/v3\"\n\n"
+            'import cron "github.com/robfig/cron/v3"\n\n'
             "func work() {}\n"
             "func main() {\n"
             "    c := cron.New()\n"
-            "    c.AddFunc(\"@every 1m\", work)\n"
+            '    c.AddFunc("@every 1m", work)\n'
             "    c = cron.New()\n"
             "    c.Start()\n"
             "}\n"
@@ -654,41 +658,38 @@ def test_go_alias_registration_pairs_with_original_start_identity() -> None:
     sources = {
         "cmd/worker/main.go": (
             "package main\n\n"
-            "import cron \"github.com/robfig/cron/v3\"\n\n"
+            'import cron "github.com/robfig/cron/v3"\n\n'
             "func work() {}\n"
             "func main() {\n"
             "    c := cron.New()\n"
             "    alias := c\n"
-            "    alias.AddFunc(\"@every 1m\", work)\n"
+            '    alias.AddFunc("@every 1m", work)\n'
             "    c.Start()\n"
             "}\n"
         ),
     }
     runtime = _scan(sources, {path: "go" for path in sources})
-    assert [(scheduler.scheduler_type, scheduler.invoked_targets) for scheduler in runtime.schedulers] == [
-        ("go_cron", ["work"])
-    ]
+    assert [
+        (scheduler.scheduler_type, scheduler.invoked_targets)
+        for scheduler in runtime.schedulers
+    ] == [("go_cron", ["work"])]
 
 
 def test_go_addfunc_without_start_is_not_scheduled_execution() -> None:
     sources = {
         "cmd/worker/main.go": (
             "package main\n\n"
-            "import cron \"github.com/robfig/cron/v3\"\n\n"
+            'import cron "github.com/robfig/cron/v3"\n\n'
             "func cleanup() {}\n"
             "func main() {\n"
             "    c := cron.New()\n"
-            "    c.AddFunc(\"@every 5m\", cleanup)\n"
+            '    c.AddFunc("@every 5m", cleanup)\n'
             "}\n"
         ),
     }
     runtime = _scan(sources, {path: "go" for path in sources})
     assert runtime.schedulers == []
-    assert [
-        task
-        for task in runtime.tasks
-        if task.schedule_sources
-    ] == []
+    assert [task for task in runtime.tasks if task.schedule_sources] == []
 
 
 def test_vue_interpolation_less_than_does_not_drop_script() -> None:
@@ -710,7 +711,7 @@ def test_vue_interpolation_less_than_does_not_drop_script() -> None:
 def test_vue_tsx_script_uses_tsx_grammar() -> None:
     sources = {
         "components/Queue.vue": (
-            "<script lang=\"tsx\">\n"
+            '<script lang="tsx">\n'
             "const { Worker } = require('bullmq');\n"
             "const node = <div />;\n"
             "new Worker('orders', handleOrders);\n"
@@ -724,7 +725,7 @@ def test_vue_tsx_script_uses_tsx_grammar() -> None:
 def test_vue_data_src_is_not_an_external_script() -> None:
     sources = {
         "components/Queue.vue": (
-            "<script data-src=\"ignored.js\">\n"
+            '<script data-src="ignored.js">\n'
             "const { Worker } = require('bullmq');\n"
             "new Worker('orders', handleOrders);\n"
             "</script>\n"
@@ -796,8 +797,7 @@ def test_file_ext_re_includes_vue() -> None:
 def test_document_roles_never_create_runtime_facts() -> None:
     sources = {
         "docs/bullmq-example.ts": (
-            "import { Worker } from 'bullmq';\n"
-            "new Worker('orders', processOrders);\n"
+            "import { Worker } from 'bullmq';\nnew Worker('orders', processOrders);\n"
         ),
         "docs/celery-guide.py": (
             "from celery import shared_task\n"
@@ -890,8 +890,7 @@ def test_phase_two_runtime_discovery_receives_scan_document_roles(tmp_path) -> N
     docs = tmp_path / "docs"
     docs.mkdir()
     (docs / "bullmq-example.ts").write_text(
-        "import { Worker } from 'bullmq';\n"
-        "new Worker('orders', processOrders);\n"
+        "import { Worker } from 'bullmq';\nnew Worker('orders', processOrders);\n"
     )
 
     scan = scan_repo(tmp_path, {})

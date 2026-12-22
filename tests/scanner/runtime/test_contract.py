@@ -6,7 +6,7 @@ from pathlib import Path
 
 from deepdoc.scanner.runtime import discover_runtime_surfaces
 
-SNAPSHOT = Path(__file__).with_name("fixtures") / "runtime_contract.json"
+SNAPSHOT = Path(__file__).parents[2] / "fixtures" / "runtime_contract.json"
 
 
 def mixed_runtime():

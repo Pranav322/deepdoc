@@ -4,6 +4,7 @@ classify_source_kind matched "notes"/"history"/"readme"/... as substrings of any
 file name, so src/app/api/notes.py (a FastAPI router) and order_history.py were
 tagged "docs" and lost code priority in evidence and chatbot ranking.
 """
+
 from __future__ import annotations
 
 import pytest

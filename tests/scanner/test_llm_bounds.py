@@ -48,8 +48,14 @@ class _RecordingLLM:
     def max_input_tokens(self) -> int:
         from deepdoc.llm.token_budget import build_prompt_budget
 
-        budget = build_prompt_budget(self.capabilities, output_reserve_tokens=self.output_reserve_tokens)
-        return budget.context_window_tokens - budget.output_reserve_tokens - budget.safety_tokens
+        budget = build_prompt_budget(
+            self.capabilities, output_reserve_tokens=self.output_reserve_tokens
+        )
+        return (
+            budget.context_window_tokens
+            - budget.output_reserve_tokens
+            - budget.safety_tokens
+        )
 
 
 def _symbol(name: str, i: int) -> Symbol:
@@ -64,11 +70,19 @@ def _symbol(name: str, i: int) -> Symbol:
     )
 
 
-def test_cluster_giant_file_small_input_includes_every_symbol_unbounded_budget() -> None:
+def test_cluster_giant_file_small_input_includes_every_symbol_unbounded_budget() -> (
+    None
+):
     symbols = [_symbol(f"handle_case_{i}", i) for i in range(5)]
-    parsed = ParsedFile(path="big.py", language="python", symbols=symbols, imports=["os", "json"])
-    response = json.dumps({"clusters": [{"cluster_name": "core", "symbols": [s.name for s in symbols]}]})
-    llm = _RecordingLLM(context_window_tokens=128000, output_reserve_tokens=16000, response=response)
+    parsed = ParsedFile(
+        path="big.py", language="python", symbols=symbols, imports=["os", "json"]
+    )
+    response = json.dumps(
+        {"clusters": [{"cluster_name": "core", "symbols": [s.name for s in symbols]}]}
+    )
+    llm = _RecordingLLM(
+        context_window_tokens=128000, output_reserve_tokens=16000, response=response
+    )
 
     analysis = cluster_giant_file("big.py", parsed, "\n" * 200, llm)
 
@@ -81,17 +95,30 @@ def test_cluster_giant_file_small_input_includes_every_symbol_unbounded_budget()
     assert sum(len(c.symbols) for c in analysis.clusters) == 5
 
 
-def test_cluster_giant_file_bounds_prompt_under_tiny_budget_and_reports_omissions(capsys) -> None:
+def test_cluster_giant_file_bounds_prompt_under_tiny_budget_and_reports_omissions(
+    capsys,
+) -> None:
     # Enough symbols, each with signature/docstring/preview, that the full
     # inventory would blow a small budget if sent unbounded.
     symbols = [_symbol(f"handle_case_{i:03d}", i) for i in range(400)]
-    parsed = ParsedFile(path="big.py", language="python", symbols=symbols, imports=[f"pkg_{i}" for i in range(30)])
-    response = json.dumps({"clusters": [{"cluster_name": "core", "symbols": ["handle_case_000"]}]})
-    llm = _RecordingLLM(context_window_tokens=2500, output_reserve_tokens=200, response=response)
+    parsed = ParsedFile(
+        path="big.py",
+        language="python",
+        symbols=symbols,
+        imports=[f"pkg_{i}" for i in range(30)],
+    )
+    response = json.dumps(
+        {"clusters": [{"cluster_name": "core", "symbols": ["handle_case_000"]}]}
+    )
+    llm = _RecordingLLM(
+        context_window_tokens=2500, output_reserve_tokens=200, response=response
+    )
 
     analysis = cluster_giant_file("big.py", parsed, "\n" * 5000, llm)
 
-    assert len(llm.calls) == 1, "must not fall back to heuristic just because it's large — it should fit and send once"
+    assert len(llm.calls) == 1, (
+        "must not fall back to heuristic just because it's large — it should fit and send once"
+    )
     _, prompt, tokens = llm.calls[0]
     assert tokens <= llm.max_input_tokens()
     # Proves real bounding happened, not "got lucky": not every symbol fits.
@@ -103,7 +130,12 @@ def test_cluster_giant_file_bounds_prompt_under_tiny_budget_and_reports_omission
 
 def test_normalize_integrations_small_input_unbounded_budget() -> None:
     candidates = [
-        IntegrationCandidate(signal_type="sdk_import", name_hint="vinculum", file_path=f"f{i}.py", evidence=f"import vinculum_{i}")
+        IntegrationCandidate(
+            signal_type="sdk_import",
+            name_hint="vinculum",
+            file_path=f"f{i}.py",
+            evidence=f"import vinculum_{i}",
+        )
         for i in range(5)
     ]
     response = json.dumps(
@@ -119,9 +151,11 @@ def test_normalize_integrations_small_input_unbounded_budget() -> None:
             ]
         }
     )
-    llm = _RecordingLLM(context_window_tokens=128000, output_reserve_tokens=16000, response=response)
+    llm = _RecordingLLM(
+        context_window_tokens=128000, output_reserve_tokens=16000, response=response
+    )
 
-    identities = _normalize_integrations_llm(candidates, llm, repo_root=Path('.'))
+    identities = _normalize_integrations_llm(candidates, llm, repo_root=Path("."))
 
     assert len(llm.calls) == 1
     _, prompt, tokens = llm.calls[0]
@@ -131,7 +165,9 @@ def test_normalize_integrations_small_input_unbounded_budget() -> None:
     assert identities[0].files == [f"f{i}.py" for i in range(5)]
 
 
-def test_normalize_integrations_bounds_prompt_under_tiny_budget_and_index_mapping_stays_correct(capsys) -> None:
+def test_normalize_integrations_bounds_prompt_under_tiny_budget_and_index_mapping_stays_correct(
+    capsys,
+) -> None:
     candidates = [
         IntegrationCandidate(
             signal_type="env_var",
@@ -156,9 +192,11 @@ def test_normalize_integrations_bounds_prompt_under_tiny_budget_and_index_mappin
             ]
         }
     )
-    llm = _RecordingLLM(context_window_tokens=2000, output_reserve_tokens=150, response=response)
+    llm = _RecordingLLM(
+        context_window_tokens=2000, output_reserve_tokens=150, response=response
+    )
 
-    identities = _normalize_integrations_llm(candidates, llm, repo_root=Path('.'))
+    identities = _normalize_integrations_llm(candidates, llm, repo_root=Path("."))
 
     assert len(llm.calls) == 1
     _, prompt, tokens = llm.calls[0]
@@ -169,7 +207,9 @@ def test_normalize_integrations_bounds_prompt_under_tiny_budget_and_index_mappin
     assert "omitted" in captured.out
 
 
-def test_normalize_integrations_preserves_original_indices_when_earlier_record_is_omitted() -> None:
+def test_normalize_integrations_preserves_original_indices_when_earlier_record_is_omitted() -> (
+    None
+):
     candidates = [
         IntegrationCandidate(
             signal_type="sdk_import",

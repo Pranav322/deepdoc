@@ -41,7 +41,10 @@ app.get('/real', realHandler)
 def test_vue_routes_come_only_from_script_with_original_lines() -> None:
     endpoints = detect_endpoints(Path("src/Api.vue"), VUE_ROUTE_SFC, "vue")
     assert [(e.method, e.path) for e in endpoints] == [("GET", "/real")]
-    assert endpoints[0].line == VUE_ROUTE_SFC.splitlines().index("app.get('/real', realHandler)") + 1
+    assert (
+        endpoints[0].line
+        == VUE_ROUTE_SFC.splitlines().index("app.get('/real', realHandler)") + 1
+    )
 
 
 def test_vue_template_only_route_text_yields_no_endpoint() -> None:
@@ -50,7 +53,7 @@ def test_vue_template_only_route_text_yields_no_endpoint() -> None:
 
 
 def test_executable_script_view_preserves_offsets_and_skips_non_executable() -> None:
-    sfc = "<template>x</template>\n<script src=\"./a.js\"></script>\n<script>\nlet a\n</script>\n"
+    sfc = '<template>x</template>\n<script src="./a.js"></script>\n<script>\nlet a\n</script>\n'
     view = executable_script_view(sfc)
     assert len(view) == len(sfc)
     assert view.count("\n") == sfc.count("\n")
@@ -98,7 +101,9 @@ def test_vue_normal_and_setup_script_symbols_map_to_original_lines() -> None:
 def test_vue_local_call_edge_resolves_with_script_setup_lines() -> None:
     parsed = parse_file(Path("src/Dual.vue"), DUAL_SFC)
     graph = build_call_graph({"src/Dual.vue": parsed}, {"src/Dual.vue": DUAL_SFC})
-    edges = {(e["caller_symbol"], e["callee_symbol"]) for e in graph.serialize()["edges"]}
+    edges = {
+        (e["caller_symbol"], e["callee_symbol"]) for e in graph.serialize()["edges"]
+    }
     assert ("run", "helper") in edges
 
 
@@ -125,7 +130,9 @@ export const users = pgTable('users', {
 
 
 def _db(files: dict[str, str]):
-    parsed = {p: parse_file(Path(p), c) for p, c in files.items() if parse_file(Path(p), c)}
+    parsed = {
+        p: parse_file(Path(p), c) for p, c in files.items() if parse_file(Path(p), c)
+    }
     return discover_database_schema(parsed, files, {}, Path("."))
 
 
@@ -137,7 +144,9 @@ def test_drizzle_schema_is_detected_with_table_names() -> None:
 
 
 def test_drizzle_table_call_without_import_is_not_a_model() -> None:
-    scan = _db({"src/lib/x.ts": "const t = pgTable('t', {});\nconst u = pgTable('u', {});\n"})
+    scan = _db(
+        {"src/lib/x.ts": "const t = pgTable('t', {});\nconst u = pgTable('u', {});\n"}
+    )
     assert scan.model_files == []
 
 
@@ -164,14 +173,23 @@ def test_python_boto3_sqs_receive_message_is_a_consumer() -> None:
 
 
 def test_python_receive_message_needs_a_proven_sqs_client() -> None:
-    other = "import boto3\ns3 = boto3.client('s3')\ndef f():\n    s3.receive_message()\n"
+    other = (
+        "import boto3\ns3 = boto3.client('s3')\ndef f():\n    s3.receive_message()\n"
+    )
     unbound = "def f(client):\n    client.receive_message(QueueUrl='x')\n"
     reassigned = (
         "import boto3\nsqs = boto3.client('sqs')\nsqs = make()\n"
         "def f():\n    sqs.receive_message(QueueUrl='x')\n"
     )
-    quoted = "import boto3\nDOC = \"sqs = boto3.client('sqs'); sqs.receive_message()\"\n"
-    for name, src in {"a.py": other, "b.py": unbound, "c.py": reassigned, "d.py": quoted}.items():
+    quoted = (
+        "import boto3\nDOC = \"sqs = boto3.client('sqs'); sqs.receive_message()\"\n"
+    )
+    for name, src in {
+        "a.py": other,
+        "b.py": unbound,
+        "c.py": reassigned,
+        "d.py": quoted,
+    }.items():
         assert _runtime({name: src}).tasks == [], name
 
 
@@ -196,7 +214,9 @@ def test_js_sqs_consumer_requires_the_library_binding() -> None:
 def _java_edges(src: str) -> set[tuple[str, str]]:
     parsed = parse_file(Path("A.java"), src)
     graph = build_call_graph({"A.java": parsed}, {"A.java": src})
-    return {(e["caller_symbol"], e["callee_symbol"]) for e in graph.serialize()["edges"]}
+    return {
+        (e["caller_symbol"], e["callee_symbol"]) for e in graph.serialize()["edges"]
+    }
 
 
 def test_java_run_calls_local_helper() -> None:

@@ -170,9 +170,7 @@ def test_llm_null_output_cap_uses_provider_default(monkeypatch) -> None:
     completion = MagicMock()
     completion.return_value = SimpleNamespace(
         choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content="ok"), finish_reason="stop"
-            )
+            SimpleNamespace(message=SimpleNamespace(content="ok"), finish_reason="stop")
         ]
     )
     monkeypatch.setattr(

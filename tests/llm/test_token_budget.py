@@ -32,7 +32,9 @@ def test_known_model_uses_litellm_metadata(monkeypatch) -> None:
 def test_explicit_context_overrides_unknown_model(monkeypatch) -> None:
     monkeypatch.setattr(
         "deepdoc.llm.token_budget.prepare_litellm",
-        lambda: SimpleNamespace(get_model_info=lambda model: (_ for _ in ()).throw(Exception())),
+        lambda: SimpleNamespace(
+            get_model_info=lambda model: (_ for _ in ()).throw(Exception())
+        ),
     )
 
     result = resolve_completion_capabilities(
@@ -46,12 +48,14 @@ def test_explicit_context_overrides_unknown_model(monkeypatch) -> None:
 
 def test_base_model_resolves_unknown_deployment(monkeypatch) -> None:
     fake = SimpleNamespace(
-        get_model_info=lambda model: {
-            "max_input_tokens": 32000,
-            "max_output_tokens": 4096,
-        }
-        if model == "known-base"
-        else (_ for _ in ()).throw(Exception())
+        get_model_info=lambda model: (
+            {
+                "max_input_tokens": 32000,
+                "max_output_tokens": 4096,
+            }
+            if model == "known-base"
+            else (_ for _ in ()).throw(Exception())
+        )
     )
     monkeypatch.setattr("deepdoc.llm.token_budget.prepare_litellm", lambda: fake)
 
@@ -68,7 +72,9 @@ def test_unknown_model_falls_back_to_defaults(monkeypatch, recwarn) -> None:
     # defaults so non-expert users aren't blocked, and warns loudly instead.
     monkeypatch.setattr(
         "deepdoc.llm.token_budget.prepare_litellm",
-        lambda: SimpleNamespace(get_model_info=lambda model: (_ for _ in ()).throw(Exception())),
+        lambda: SimpleNamespace(
+            get_model_info=lambda model: (_ for _ in ()).throw(Exception())
+        ),
     )
 
     from deepdoc.llm.token_budget import (
@@ -123,7 +129,9 @@ def test_token_count_uses_litellm_messages(monkeypatch) -> None:
     assert estimated is False
 
 
-def test_prompt_fitter_preserves_required_sections_and_omits_whole_records(monkeypatch) -> None:
+def test_prompt_fitter_preserves_required_sections_and_omits_whole_records(
+    monkeypatch,
+) -> None:
     fake = SimpleNamespace(
         get_model_info=lambda model: {
             "max_input_tokens": 400,
@@ -186,7 +194,9 @@ def test_prompt_fitter_rejects_required_inventory_that_cannot_fit(monkeypatch) -
         )
 
 
-def test_prompt_fitter_guarantees_fit_when_tokenizer_is_non_additive(monkeypatch) -> None:
+def test_prompt_fitter_guarantees_fit_when_tokenizer_is_non_additive(
+    monkeypatch,
+) -> None:
     """Real tokenizers add per-line/separator overhead that grows with the number of
     joined records — sum-of-record estimates can undercount this. The fitter must
     trim back down to the real budget after the exact recount, not just report it."""
@@ -227,7 +237,9 @@ def test_prompt_fitter_guarantees_fit_when_tokenizer_is_non_additive(monkeypatch
 
     budget = build_prompt_budget(capabilities, output_reserve_tokens=20)
     maximum_input = (
-        budget.context_window_tokens - budget.output_reserve_tokens - budget.safety_tokens
+        budget.context_window_tokens
+        - budget.output_reserve_tokens
+        - budget.safety_tokens
     )
     assert result.input_tokens <= maximum_input
     assert result.omitted_records["optional"] >= 1

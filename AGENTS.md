@@ -25,8 +25,8 @@ you can read straight from the code do not belong here.
   see `web/AGENTS.md`).
 
 ## Pipeline map
-Use [ARCHITECTURE.md](ARCHITECTURE.md) for ownership, entry points, persistence
-and dependency direction. Check the [compatibility inventory](COMPATIBILITY.md)
+Use [the architecture map](.github/docs/architecture.md) for ownership, entry points, persistence
+and dependency direction. Check the [compatibility inventory](.github/docs/compatibility.md)
 before retiring old imports or state readers. Keep the map in sync when moving
 code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 

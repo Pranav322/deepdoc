@@ -90,7 +90,7 @@ def check_imports(path: Path, source: str) -> list[str]:
     if not blocked:
         return []
     return [
-        f"{path.as_posix()}:{line} must not import {target} (see ARCHITECTURE.md)"
+        f"{path.as_posix()}:{line} must not import {target} (see .github/docs/architecture.md)"
         for line, target in _imports(source, path)
         if any(_matches(target, prefix) for prefix in blocked)
     ]
@@ -109,7 +109,8 @@ def check_package(root: Path) -> list[str]:
 
 def check_map(root: Path) -> list[str]:
     """Validate repository file and directory links in the architecture map."""
-    text = (root / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    document = root / ".github/docs/architecture.md"
+    text = document.read_text(encoding="utf-8")
     errors = []
     for token in MarkdownIt().parse(text):
         for child in token.children or []:
@@ -118,9 +119,9 @@ def check_map(root: Path) -> list[str]:
             url = urlsplit(child.attrGet("href") or "")
             if url.scheme or url.netloc or not url.path:
                 continue
-            path = (root / unquote(url.path)).resolve()
+            path = (document.parent / unquote(url.path)).resolve()
             if not path.is_relative_to(root.resolve()) or not path.exists():
                 errors.append(
-                    f"ARCHITECTURE.md links to missing or external path {url.path}"
+                    f".github/docs/architecture.md links to missing or external path {url.path}"
                 )
     return errors

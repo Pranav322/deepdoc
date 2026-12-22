@@ -1,4 +1,4 @@
-"""Executable examples for the dependency directions in ARCHITECTURE.md."""
+"""Executable examples for the dependency directions in .github/docs/architecture.md."""
 
 from pathlib import Path
 
@@ -78,10 +78,25 @@ def test_detects_reverse_dependency_in_new_detector(tmp_path):
 
 
 def test_map_reports_missing_link(tmp_path):
-    (tmp_path / "ARCHITECTURE.md").write_text(
-        "[old module](deepdoc/missing.py)", encoding="utf-8"
+    (tmp_path / ".github/docs").mkdir(parents=True)
+    (tmp_path / ".github/docs/architecture.md").write_text(
+        "[old module](../../deepdoc/missing.py)", encoding="utf-8"
     )
     assert "deepdoc/missing.py" in check_map(tmp_path)[0]
+
+
+def test_map_resolves_links_from_document_directory(tmp_path):
+    docs = tmp_path / ".github/docs"
+    docs.mkdir(parents=True)
+    (docs / "compatibility.md").touch()
+    (tmp_path / "README.md").touch()
+    (docs / "architecture.md").write_text(
+        "[inventory](compatibility.md) [overview](../../README.md) [outside](../../../other)",
+        encoding="utf-8",
+    )
+    assert check_map(tmp_path) == [
+        ".github/docs/architecture.md links to missing or external path ../../../other"
+    ]
 
 
 def test_package_dependency_direction():

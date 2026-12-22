@@ -67,10 +67,10 @@ Supported providers (via LiteLLM): OpenAI, Anthropic, Azure OpenAI, Gemini, any 
 
 ## Codebase orientation
 
-Use the [architecture map](ARCHITECTURE.md) to find the owner of a command,
+Use the [architecture map](.github/docs/architecture.md) to find the owner of a command,
 scan stage, generated page or saved state. It explains which direction imports
 can take and where compatibility facades are intentional. Check the
-[compatibility inventory](COMPATIBILITY.md) before retiring an old interface.
+[compatibility inventory](.github/docs/compatibility.md) before retiring an old interface.
 
 When moving a module, update its link in the map and run
 `python -m pytest --noconftest -q tests/test_architecture.py`. The same checks run in CI.

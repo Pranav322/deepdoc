@@ -8,6 +8,7 @@ as ``/`` or ``/{id}``. The generated docs then cited the real ``/notes/...``
 routes, the claim validator found them "ungrounded", and the page was marked
 invalid, which blocks ``deepdoc deploy``.
 """
+
 from __future__ import annotations
 
 import io

@@ -47,7 +47,9 @@ def test_python_decorated_class_methods_keep_annotations_and_ranges() -> None:
     symbols = parse_python(Path("service.py"), source, "python").symbols
 
     assert [(symbol.name, symbol.kind) for symbol in symbols] == [
-        ("Service", "class"), ("ready", "method"), ("__init__", "method")
+        ("Service", "class"),
+        ("ready", "method"),
+        ("__init__", "method"),
     ]
     assert symbols[0].fields == ["self.count = 0"]
     assert symbols[1].decorators == ["@classmethod"]

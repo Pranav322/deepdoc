@@ -63,7 +63,8 @@ def test_winning_detector_keeps_each_mount_and_owns_duplicate_claims() -> None:
     for claims in (endpoints, list(reversed(endpoints))):
         result = dedupe_endpoints(claims)
         assert sorted((ep.framework, ep.path) for ep in result) == [
-            ("django", "/users"), ("django", "/v1/users")
+            ("django", "/users"),
+            ("django", "/v1/users"),
         ]
 
 

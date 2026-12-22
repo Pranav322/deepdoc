@@ -8,7 +8,7 @@ from deepdoc.repo_model import ParseStatus, RepositoryModel, build_repo_model_fr
 from deepdoc.planner import scan_repo
 
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures" / "adversarial"
+FIXTURES_DIR = Path(__file__).parents[1] / "fixtures" / "adversarial"
 
 
 def _scan_model(fixture: str):
@@ -96,7 +96,9 @@ class TestGuardBehavior:
 
         d = FIXTURES_DIR / "polyglot-small"
         s = scan_repo(d, {})
-        p = PipelineV2(d, {"output_dir": "docs", "llm": {"provider": "anthropic", "model": "test"}})
+        p = PipelineV2(
+            d, {"output_dir": "docs", "llm": {"provider": "anthropic", "model": "test"}}
+        )
         p._guard_supported_source_files(s)
 
     def test_unsupported_only_raises(self):
@@ -107,7 +109,9 @@ class TestGuardBehavior:
         d = Path(tempfile.mkdtemp())
         (d / "legacy.rb").write_text("class Foo\nend")
         s = scan_repo(d, {})
-        p = PipelineV2(d, {"output_dir": "docs", "llm": {"provider": "anthropic", "model": "test"}})
+        p = PipelineV2(
+            d, {"output_dir": "docs", "llm": {"provider": "anthropic", "model": "test"}}
+        )
         try:
             p._guard_supported_source_files(s)
             assert False, "Should have raised"

@@ -10,10 +10,10 @@ def test_mock_patch_in_a_fastapi_file_does_not_emit_a_phantom_endpoint() -> None
     content = (
         "from fastapi import FastAPI\n"
         "app = FastAPI()\n\n"
-        "@app.post(\"/orders\")\n"
+        '@app.post("/orders")\n'
         "def create_order():\n"
         "    pass\n\n"
-        "@mock.patch(\"myapp.services.billing.charge\")\n"
+        '@mock.patch("myapp.services.billing.charge")\n'
         "def test_charge(mock_charge):\n"
         "    pass\n"
     )

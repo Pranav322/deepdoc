@@ -45,8 +45,7 @@ def test_nestjs_composes_global_prefix_with_controller_and_handler() -> None:
 def test_nestjs_skips_global_prefix_when_ambiguous() -> None:
     controller_content = "@Controller('users')\nexport class UsersController {\n  @Get()\n  findAll() {}\n}\n"
     conflicting_main = (
-        "app.setGlobalPrefix('api');\n"
-        "if (env) { app.setGlobalPrefix('v2'); }\n"
+        "app.setGlobalPrefix('api');\nif (env) { app.setGlobalPrefix('v2'); }\n"
     )
     ctx = RouteResolverContext(
         path=Path("src/users.controller.ts"),

@@ -24,14 +24,18 @@ class Api {
     assert scan.file_frameworks["Api.java"] == ["spring"]
     assert {
         (ep["method"], ep["path"], ep["handler"], ep["line"])
-        for ep in scan.published_api_endpoints if ep["framework"] == "spring"
+        for ep in scan.published_api_endpoints
+        if ep["framework"] == "spring"
     } == {
         (method, parent + path, handler, line)
         for parent in ("/v1", "/v2")
         for method, path, handler, line in (
-            ("GET", "/items", "list", 7), ("HEAD", "/items", "list", 7),
-            ("GET", "/products/", "list", 7), ("HEAD", "/products/", "list", 7),
-            ("PUT", "/{id}", "update", 9), ("ANY", "", "index", 11),
+            ("GET", "/items", "list", 7),
+            ("HEAD", "/items", "list", 7),
+            ("GET", "/products/", "list", 7),
+            ("HEAD", "/products/", "list", 7),
+            ("PUT", "/{id}", "update", 9),
+            ("ANY", "", "index", 11),
         )
     }
 
@@ -58,4 +62,6 @@ class Dynamic { @PostMapping("/unknown") void unmapped() {} }
 @RestController abstract class Base { @PostMapping("/abstract") void example() {} }
 """
     endpoints = detect_endpoints(Path("Api.java"), source, "java")
-    assert [(ep.method, ep.path, ep.handler) for ep in endpoints] == [("GET", "/ok/one", "one")]
+    assert [(ep.method, ep.path, ep.handler) for ep in endpoints] == [
+        ("GET", "/ok/one", "one")
+    ]

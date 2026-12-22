@@ -10,7 +10,7 @@ from deepdoc.parser import js_ts_parser, php_parser
 from deepdoc.parser.registry import parse_file
 from deepdoc.parser.routes import detect_endpoints, resolve_repo_endpoints
 
-_FIXTURE = Path(__file__).parent / "fixtures" / "parser_contract.json"
+_FIXTURE = Path(__file__).parents[1] / "fixtures" / "parser_contract.json"
 _SOURCES = {
     "tasks.js": "import api from './api';\nexport function send() {\n return api();\n}\n",
     "orders.ts": (

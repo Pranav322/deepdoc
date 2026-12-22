@@ -20,7 +20,9 @@ pub trait Read {
     assert symbols["Café"].fields == ["id"]
     method = symbols["new"]
     assert (method.kind, method.normalized_range(), method.decorators) == (
-        "method", (4, 4), ["#[inline]"]
+        "method",
+        (4, 4),
+        ["#[inline]"],
     )
     assert symbols["LIMIT"].kind == symbols["STORE"].kind == "constant"
     assert symbols["Read"].fields == ["fn read(&self);", "fn ready(&self) -> bool"]

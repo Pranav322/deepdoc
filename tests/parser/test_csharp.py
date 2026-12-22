@@ -5,7 +5,7 @@ from deepdoc.repo_model import ParseStatus, build_repo_model_from_scan
 
 
 def test_scan_csharp_types_members_and_source_ranges(tmp_path: Path):
-    content = '''global using IO = System.IO;
+    content = """global using IO = System.IO;
 namespace Catalog;
 // public class CommentOnly {}
 public record Item(int Id);
@@ -23,7 +23,7 @@ public class Café : IStore {
     }
     private struct Entry { public int Read() => 1; }
 }
-'''
+"""
     (tmp_path / "Store.CS").write_text(content, encoding="utf-8")
     scan = scan_repo(tmp_path, {})
     assert scan.languages == {"csharp": 1}
@@ -31,11 +31,18 @@ public class Café : IStore {
     parsed = scan.parsed_files["Store.CS"]
     assert parsed.imports == ["global using IO = System.IO;"]
     assert [(s.kind, s.name) for s in parsed.symbols] == [
-        ("class", "Item"), ("interface", "IStore"), ("method", "Count"),
-        ("class", "Café"), ("method", "Café"), ("method", "Count"),
-        ("class", "Entry"), ("method", "Read"),
+        ("class", "Item"),
+        ("interface", "IStore"),
+        ("method", "Count"),
+        ("class", "Café"),
+        ("method", "Café"),
+        ("method", "Count"),
+        ("class", "Entry"),
+        ("method", "Read"),
     ]
-    _record, _iface, iface_method, cls, ctor, method, nested, nested_method = parsed.symbols
+    _record, _iface, iface_method, cls, ctor, method, nested, nested_method = (
+        parsed.symbols
+    )
     assert iface_method.is_exported
     assert cls.fields == ["first", "last", "Label"]
     assert cls.decorators == ["[Obsolete]"]
@@ -50,16 +57,23 @@ public class Café : IStore {
 
 
 def test_block_namespace_and_conditional_declarations(tmp_path: Path):
-    (tmp_path / "Mode.cs").write_text('''namespace Catalog {
+    (tmp_path / "Mode.cs").write_text(
+        """namespace Catalog {
     using static System.Math;
     enum Mode { Quick, Thorough }
     #if DIAGNOSTICS
     delegate void Report(string value);
     #endif
 }
-''', encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     parsed = scan_repo(tmp_path, {}).parsed_files["Mode.cs"]
     assert parsed.imports == ["using static System.Math;"]
     mode, report = parsed.symbols
-    assert (mode.kind, mode.fields, mode.visibility) == ("enum", ["Quick", "Thorough"], "internal")
+    assert (mode.kind, mode.fields, mode.visibility) == (
+        "enum",
+        ["Quick", "Thorough"],
+        "internal",
+    )
     assert (report.kind, report.name) == ("type", "Report")

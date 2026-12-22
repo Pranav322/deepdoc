@@ -1,4 +1,7 @@
-"""Classify, propose and assign within a single enriched planning unit."""
+"""Classify, propose and assign within a single enriched planning unit.
+
+The engine owns retries and global shaping. Pass dependencies into local steps.
+"""
 
 from __future__ import annotations
 

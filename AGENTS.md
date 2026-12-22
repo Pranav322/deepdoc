@@ -25,27 +25,10 @@ you can read straight from the code do not belong here.
   see `web/AGENTS.md`).
 
 ## Pipeline map
-`scan → plan → generate → validate → build site`, orchestrated by
-`deepdoc/pipeline_v2.py` (`PipelineV2`). Incremental updates go through
-`deepdoc/smart_update_v2.py` (`SmartUpdater`). All paths below are under `deepdoc/`.
-
-| Stage | Where |
-|---|---|
-| CLI and config | `cli.py` (init, generate, update, clean, status, performance, benchmark, serve, deploy, config), `cli_workflows.py` (generate/update/clean/quality helpers), `config.py` |
-| Scan | `planner.scan_repo` delegates to `scanner/repository.py`. See `scanner/inventory.py` for discovery and skip rules, `documentation.py` for doc roles, `sources.py` for workers, `indexing.py` for cache writes. Language parsers live in `parser/` (`python_facts.py`, `js_orm.py`, `js_http.py`), route detectors and `repo_resolver.py` in `parser/routes/`. |
-| Runtime | `scanner/runtime.py` filters sources, coordinates detection, links evidence and deduplicates results. Language detectors live in `scanner/runtime_detectors/`. Python name resolution lives in `python_bindings.py`. |
-| Plan | `planner/engine.py` orchestrates Phase 2 enrichment (`scanner/`, `call_graph/`, `planner/topology.py`) → classify/propose/assign (`local_steps.py`, `heuristics.py`) → `bucket_refinement.py`, `bucket_injection.py` (Start Here, glossary, debug), `specializations.py` (database/runtime/interface pages), `nav_shaping.py`. Multi-service repos are split by `partitioning.py`, refined by `unit_boundaries.py`, joined by `merge.py` |
-| Generate | `generator/`: `generation.py` (batch orchestration), `page_lifecycle.py` (single-page retries and publication), `page_prompt.py` (prompt fitting), `evidence.py`, `post_processors.py`, `consistency.py` (one cross-link pass) |
-| Validate | `generator/validation.py` coordinates `page_rules.py` and `grounding_rules.py` alongside file, symbol and route checks. `generator/claims.py` (claim grounding, source citations), `plan_contract.py` (structural gate before generation) |
-| Prompts | `prompts/` — import from `deepdoc.prompts`, not the submodules |
-| Site | `site/builder/next_builder.py` (the only builder); template in `site/builder/next_template/` |
-| Chatbot | `chatbot/` (`service.py`, `routes.py`, `indexer.py`, `retrieval_mixin.py`, `deep_research.py`, `source_archive.py`, `scaffold.py`) |
-| State | `persistence_v2.py` (facade over `persistence/`: `io.py`, `sync_state.py`, `plan_store.py`, `scan_cache.py`, `ledger.py`), `manifest.py`, `changelog_writer.py` |
-| LLM plumbing | `llm/token_budget.py`, `llm/retry.py`, `llm/rate_limit.py`, `telemetry.py` |
-
-See [the compatibility inventory](COMPATIBILITY.md) for callers and retirement decisions.
-Kept only for compatibility: `updater_v2.py`, `parser/api_detector.py` (facade).
-Extend the `_v2` modules rather than adding parallel flows.
+Use [the architecture map](.github/docs/architecture.md) for ownership, entry points, persistence
+and dependency direction. Check the [compatibility inventory](.github/docs/compatibility.md)
+before retiring old imports or state readers. Keep the map in sync when moving
+code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 
 ## Rules that will bite you
 

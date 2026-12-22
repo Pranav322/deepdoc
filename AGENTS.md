@@ -43,6 +43,7 @@ you can read straight from the code do not belong here.
 | State | `persistence_v2.py` (facade over `persistence/`: `io.py`, `sync_state.py`, `plan_store.py`, `scan_cache.py`, `ledger.py`), `manifest.py`, `changelog_writer.py` |
 | LLM plumbing | `llm/token_budget.py`, `llm/retry.py`, `llm/rate_limit.py`, `telemetry.py` |
 
+See [the compatibility inventory](COMPATIBILITY.md) for callers and retirement decisions.
 Kept only for compatibility: `updater_v2.py`, `parser/api_detector.py` (facade).
 Extend the `_v2` modules rather than adding parallel flows.
 

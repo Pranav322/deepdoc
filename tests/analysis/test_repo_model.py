@@ -30,7 +30,7 @@ from deepdoc.planner.engine import _build_repo_model_if_wanted
 # ---------------------------------------------------------------------------
 
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures" / "adversarial"
+FIXTURES_DIR = Path(__file__).parents[1] / "fixtures" / "adversarial"
 
 
 def _scan_and_model(fixture_name: str) -> tuple:
@@ -125,7 +125,11 @@ class TestParseStatusClassification:
         model = RepositoryModel(repo_root="/fake")
         entry = FileEntry(
             path="broken.py",
-            language=LanguageInfo(name="python", parse_status=ParseStatus.PARTIAL, parse_error="Syntax error at line 3"),
+            language=LanguageInfo(
+                name="python",
+                parse_status=ParseStatus.PARTIAL,
+                parse_error="Syntax error at line 3",
+            ),
             source_kind=SourceKind.PRODUCT,
         )
         model.add_file(entry)
@@ -138,7 +142,11 @@ class TestParseStatusClassification:
         model = RepositoryModel(repo_root="/fake")
         entry = FileEntry(
             path="huge.py",
-            language=LanguageInfo(name="python", parse_status=ParseStatus.SKIPPED, parse_error="File exceeds 1MB limit"),
+            language=LanguageInfo(
+                name="python",
+                parse_status=ParseStatus.SKIPPED,
+                parse_error="File exceeds 1MB limit",
+            ),
             source_kind=SourceKind.PRODUCT,
         )
         model.add_file(entry)

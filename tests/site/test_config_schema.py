@@ -17,7 +17,11 @@ from click.testing import CliRunner
 
 from deepdoc import cli
 from deepdoc.config import DEFAULT_CONFIG
-from deepdoc.site.builder.next_builder import resolve_chrome, resolve_site_url, resolve_theme
+from deepdoc.site.builder.next_builder import (
+    resolve_chrome,
+    resolve_site_url,
+    resolve_theme,
+)
 
 
 def _cfg(**site) -> dict:
@@ -66,8 +70,13 @@ def test_unknown_preset_warns_and_falls_back(capsys):
 
 
 def test_token_overrides_accept_bare_and_prefixed_names():
-    cfg = _cfg(theme={"tokens": {"light": {"background": "#ffffff",
-                                           "--color-fd-border": "#e5e5e5"}}})
+    cfg = _cfg(
+        theme={
+            "tokens": {
+                "light": {"background": "#ffffff", "--color-fd-border": "#e5e5e5"}
+            }
+        }
+    )
     assert resolve_theme(cfg)["tokens"]["light"] == {
         "background": "#ffffff",
         "border": "#e5e5e5",
@@ -106,7 +115,11 @@ def test_invalid_toc_depth_falls_back(bad):
 
 
 def test_toc_depth_is_normalised():
-    assert resolve_chrome(_cfg(chrome={"toc_depth": [3, 2, 2, 4]}))["toc_depth"] == [2, 3, 4]
+    assert resolve_chrome(_cfg(chrome={"toc_depth": [3, 2, 2, 4]}))["toc_depth"] == [
+        2,
+        3,
+        4,
+    ]
 
 
 def test_edit_link_without_repo_url_is_disabled(capsys):
@@ -122,7 +135,9 @@ def test_edit_link_with_repo_url_is_kept():
 
 
 def test_malformed_navbar_link_is_dropped(capsys):
-    cfg = _cfg(chrome={"links": [{"text": "OK", "url": "/a"}, {"text": "no url"}, "nope"]})
+    cfg = _cfg(
+        chrome={"links": [{"text": "OK", "url": "/a"}, {"text": "no url"}, "nope"]}
+    )
     assert resolve_chrome(cfg)["links"] == [{"text": "OK", "url": "/a"}]
     assert "needs both" in capsys.readouterr().out
 
@@ -135,7 +150,9 @@ def test_config_set_accepts_a_known_key(tmp_path, monkeypatch):
     from deepdoc.config import save_config
 
     save_config(deepcopy(DEFAULT_CONFIG), tmp_path / ".deepdoc.yaml")
-    result = CliRunner().invoke(cli.main, ["config", "set", "site.theme.preset", "ocean"])
+    result = CliRunner().invoke(
+        cli.main, ["config", "set", "site.theme.preset", "ocean"]
+    )
     assert result.exit_code == 0
 
 
@@ -147,7 +164,9 @@ def test_config_set_rejects_an_unknown_key(tmp_path, monkeypatch):
     save_config(deepcopy(DEFAULT_CONFIG), path)
     before = path.read_text()
 
-    result = CliRunner().invoke(cli.main, ["config", "set", "site.theme.presset", "ocean"])
+    result = CliRunner().invoke(
+        cli.main, ["config", "set", "site.theme.presset", "ocean"]
+    )
 
     assert result.exit_code != 0
     assert "Unknown config key" in result.output
@@ -182,7 +201,9 @@ def _css(cfg) -> str:
 def test_brand_maps_onto_fumadocs_tokens_in_both_modes():
     css = _css(deepcopy(DEFAULT_CONFIG))
     assert "--color-fd-primary:var(--brand);" in css
-    assert "--color-fd-primary:var(--brand-light);" in css  # dark uses the lighter shade
+    assert (
+        "--color-fd-primary:var(--brand-light);" in css
+    )  # dark uses the lighter shade
 
 
 def test_preset_tokens_are_emitted():
@@ -195,9 +216,13 @@ def test_token_override_beats_the_preset():
     """Precedence is preset -> brand -> explicit tokens."""
     import re
 
-    cfg = _cfg(theme={"preset": "ocean", "tokens": {"light": {"background": "#fafafa"}}})
+    cfg = _cfg(
+        theme={"preset": "ocean", "tokens": {"light": {"background": "#fafafa"}}}
+    )
     root = re.search(r":root\{(.*?)\}", _css(cfg)).group(1)
-    assert root.rindex("--color-fd-background:#fafafa") > root.index("--color-fd-background")
+    assert root.rindex("--color-fd-background:#fafafa") > root.index(
+        "--color-fd-background"
+    )
 
 
 def test_no_preset_still_maps_the_brand():
@@ -228,7 +253,9 @@ def test_no_font_config_makes_no_external_request():
 def test_configured_fonts_produce_a_google_fonts_url():
     from deepdoc.site.builder.next_builder import google_fonts_href
 
-    theme = resolve_theme(_cfg(theme={"fonts": {"sans": "Inter", "mono": "JetBrains Mono"}}))
+    theme = resolve_theme(
+        _cfg(theme={"fonts": {"sans": "Inter", "mono": "JetBrains Mono"}})
+    )
     href = google_fonts_href(theme)
     assert "family=Inter" in href and "family=JetBrains+Mono" in href
 
@@ -327,17 +354,24 @@ def _fake_git(monkeypatch, url: str | None):
                 raise RuntimeError("not a repo")
             self.remotes = type("R", (), {"origin": type("O", (), {"url": url})()})()
 
-    monkeypatch.setitem(__import__("sys").modules, "git", type("M", (), {"Repo": _Repo}))
+    monkeypatch.setitem(
+        __import__("sys").modules, "git", type("M", (), {"Repo": _Repo})
+    )
     return nb
 
 
-@pytest.mark.parametrize("remote,expected", [
-    ("https://github.com/acme/widgets.git", "https://github.com/acme/widgets"),
-    ("git@github.com:acme/widgets.git", "https://github.com/acme/widgets"),
-    ("ssh://git@gitlab.com:acme/widgets.git", "https://gitlab.com/acme/widgets"),
-    ("https://github.com/acme/widgets", "https://github.com/acme/widgets"),
-])
-def test_repo_url_is_detected_from_the_git_remote(remote, expected, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "remote,expected",
+    [
+        ("https://github.com/acme/widgets.git", "https://github.com/acme/widgets"),
+        ("git@github.com:acme/widgets.git", "https://github.com/acme/widgets"),
+        ("ssh://git@gitlab.com:acme/widgets.git", "https://gitlab.com/acme/widgets"),
+        ("https://github.com/acme/widgets", "https://github.com/acme/widgets"),
+    ],
+)
+def test_repo_url_is_detected_from_the_git_remote(
+    remote, expected, monkeypatch, tmp_path
+):
     """Saves stating what the repository already knows, like the commit SHA."""
     nb = _fake_git(monkeypatch, remote)
     assert nb._detect_repo_url(tmp_path) == expected
@@ -383,8 +417,20 @@ def test_site_url_is_normalised_without_trailing_slash(raw, expected):
 
 
 @pytest.mark.parametrize(
-    "raw", ["docs.acme.com", "/owner/repo", "ftp://docs.acme.com", "https://", "https://a.com/?x=1", "https://a.com/#top", "https://[broken",
-     "https://a.com/#", "https://a.com/?", "https://a.com:bad/docs", "https://bad host/docs"]
+    "raw",
+    [
+        "docs.acme.com",
+        "/owner/repo",
+        "ftp://docs.acme.com",
+        "https://",
+        "https://a.com/?x=1",
+        "https://a.com/#top",
+        "https://[broken",
+        "https://a.com/#",
+        "https://a.com/?",
+        "https://a.com:bad/docs",
+        "https://bad host/docs",
+    ],
 )
 def test_invalid_site_url_warns_and_is_treated_as_unset(raw, capsys):
     """A guessed or malformed URL would publish wrong canonicals, so it is dropped, never fixed up."""
@@ -407,13 +453,18 @@ def test_site_url_reaches_the_generated_config_and_template_ships_seo_routes(tmp
     build_next_from_plan(tmp_path, out, cfg, plan)
 
     site = tmp_path / str(cfg.get("site_dir") or "deepdoc-site")
-    assert json.loads((site / "deepdoc.config.json").read_text())["site_url"] == "https://docs.acme.com"
+    assert (
+        json.loads((site / "deepdoc.config.json").read_text())["site_url"]
+        == "https://docs.acme.com"
+    )
     # Static export: both metadata routes must be forced static or `next build` fails.
     for route in ("app/sitemap.ts", "app/robots.ts"):
         assert "force-static" in (site / route).read_text()
 
 
-def test_seo_routes_are_not_shipped_without_a_site_url_and_stale_copies_are_removed(tmp_path):
+def test_seo_routes_are_not_shipped_without_a_site_url_and_stale_copies_are_removed(
+    tmp_path,
+):
     from types import SimpleNamespace
 
     from deepdoc.site.builder.next_builder import build_next_from_plan

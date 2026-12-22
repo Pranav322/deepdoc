@@ -33,9 +33,7 @@ def _make_plan(nav_structure: dict | None = None, pages: list | None = None):
 
 
 def _make_page(slug: str, title: str, *, introduction: bool = False):
-    bucket = SimpleNamespace(
-        generation_hints={"is_introduction_page": introduction}
-    )
+    bucket = SimpleNamespace(generation_hints={"is_introduction_page": introduction})
     return SimpleNamespace(slug=slug, title=title, _b=bucket)
 
 
@@ -145,7 +143,9 @@ def test_build_nav_introduction_hint_always_links_root():
     nav = _build_nav(plan, has_openapi=False)
 
     top_pages = [entry for entry in nav if entry.get("type") == "page"]
-    assert any(entry["title"] == "Start Here" and entry["slug"] == "/" for entry in top_pages)
+    assert any(
+        entry["title"] == "Start Here" and entry["slug"] == "/" for entry in top_pages
+    )
     section = next(entry for entry in nav if entry.get("type") == "section")
     assert [item["slug"] for item in section["items"]] == ["setup"]
 
@@ -157,11 +157,13 @@ def test_build_nav_group_keeps_parent_and_child_reachable():
     ]
     plan = _make_plan(
         nav_structure={
-            "Security": [{
-                "parent_slug": "security",
-                "display_title": "Security",
-                "children": ["security-oauth"],
-            }]
+            "Security": [
+                {
+                    "parent_slug": "security",
+                    "display_title": "Security",
+                    "children": ["security-oauth"],
+                }
+            ]
         },
         pages=pages,
     )
@@ -181,7 +183,7 @@ def test_build_nav_group_keeps_parent_and_child_reachable():
 
 def test_nav_template_recursively_builds_nested_sections():
     template = (
-        Path(__file__).parents[1]
+        Path(__file__).parents[2]
         / "deepdoc"
         / "site"
         / "builder"
@@ -197,7 +199,11 @@ def test_nav_template_recursively_builds_nested_sections():
 
 
 def test_resolve_colors_uses_configured_values():
-    cfg = {"site": {"colors": {"primary": "#123456", "light": "#abcdef", "dark": "#000000"}}}
+    cfg = {
+        "site": {
+            "colors": {"primary": "#123456", "light": "#abcdef", "dark": "#000000"}
+        }
+    }
     assert resolve_colors(cfg) == {
         "primary": "#123456",
         "light": "#abcdef",
@@ -240,7 +246,9 @@ def test_resolve_colors_rejects_malformed_hex(bad):
 
 
 def test_resolve_colors_accepts_shorthand_hex():
-    assert resolve_colors({"site": {"colors": {"primary": "#f00"}}})["primary"] == "#f00"
+    assert (
+        resolve_colors({"site": {"colors": {"primary": "#f00"}}})["primary"] == "#f00"
+    )
 
 
 # ── build_next_from_plan (integration) ───────────────────────────────────────
@@ -269,9 +277,8 @@ def test_build_next_from_plan_honors_configured_site_dir(tmp_path: Path):
     assert (tmp_path / "deepdoc-site" / "package.json").is_file()
     assert not (tmp_path / "site").exists()
     assert (
-        (tmp_path / "deepdoc-site" / ".env.local").read_text().strip()
-        == "DEEPDOC_DOCS_DIR=../deepdoc-docs"
-    )
+        tmp_path / "deepdoc-site" / ".env.local"
+    ).read_text().strip() == "DEEPDOC_DOCS_DIR=../deepdoc-docs"
 
 
 def test_build_next_from_plan_writes_deepdoc_config(tmp_path: Path):
@@ -327,8 +334,14 @@ def test_generated_css_has_no_dead_fumadocs_v14_vars(tmp_path: Path):
     for rel in ("app/globals.css", "app/(main)/layout.tsx", "components/chatbot.tsx"):
         text = (site / rel).read_text()
         assert "hsl(var(" not in text, f"{rel} still wraps a token in hsl()"
-        for dead in ("--fd-primary", "--fd-foreground", "--fd-background",
-                     "--fd-border", "--fd-muted", "--fd-sidebar-background"):
+        for dead in (
+            "--fd-primary",
+            "--fd-foreground",
+            "--fd-background",
+            "--fd-border",
+            "--fd-muted",
+            "--fd-sidebar-background",
+        ):
             assert dead not in text, f"{rel} still references {dead}"
 
 
@@ -414,7 +427,9 @@ def test_generated_site_ships_mermaid_dark_mode_and_zoom(tmp_path: Path):
     """
     plan = _make_plan()
     build_next_from_plan(tmp_path, tmp_path / "docs", _minimal_cfg(), plan)
-    runner = (tmp_path / "site" / "app" / "components" / "mermaid-runner.tsx").read_text()
+    runner = (
+        tmp_path / "site" / "app" / "components" / "mermaid-runner.tsx"
+    ).read_text()
 
     # theme follows the live `.dark` class, and re-renders when it flips
     assert "classList.contains('dark')" in runner
@@ -477,12 +492,19 @@ def _chrome_cfg(**chrome) -> dict[str, Any]:
 
 
 def test_chrome_settings_reach_the_site_config(tmp_path: Path):
-    cfg = _chrome_cfg(toc_style="normal", toc_depth=[2, 3, 4], breadcrumb=False,
-                      page_footer=False, sidebar_collapsible=False)
+    cfg = _chrome_cfg(
+        toc_style="normal",
+        toc_depth=[2, 3, 4],
+        breadcrumb=False,
+        page_footer=False,
+        sidebar_collapsible=False,
+    )
     cfg["site"]["repo_url"] = "https://github.com/acme/widgets"
     build_next_from_plan(tmp_path, tmp_path / "docs", cfg, _make_plan())
 
-    chrome = json.loads((tmp_path / "site" / "deepdoc.config.json").read_text())["chrome"]
+    chrome = json.loads((tmp_path / "site" / "deepdoc.config.json").read_text())[
+        "chrome"
+    ]
     assert chrome["toc_style"] == "normal"
     assert chrome["toc_depth"] == [2, 3, 4]
     assert chrome["breadcrumb"] is False
@@ -496,12 +518,24 @@ def test_template_threads_chrome_into_fumadocs_props(tmp_path: Path):
     site = tmp_path / "site"
 
     layout = (site / "app" / "(main)" / "layout.tsx").read_text()
-    for prop in ("githubUrl", "themeSwitch", "searchToggle", "collapsible",
-                 "defaultOpenLevel", "chrome.links"):
+    for prop in (
+        "githubUrl",
+        "themeSwitch",
+        "searchToggle",
+        "collapsible",
+        "defaultOpenLevel",
+        "chrome.links",
+    ):
         assert prop in layout, f"{prop} not wired into DocsLayout"
 
     page = (site / "app" / "(main)" / "[[...slug]]" / "page.tsx").read_text()
-    for prop in ("tableOfContent", "breadcrumb", "footer", "editOnGithub", "lastUpdate"):
+    for prop in (
+        "tableOfContent",
+        "breadcrumb",
+        "footer",
+        "editOnGithub",
+        "lastUpdate",
+    ):
         assert prop in page, f"{prop} not wired into DocsPage"
 
     # TOC depth is applied where headings are extracted, not in the component
@@ -510,8 +544,10 @@ def test_template_threads_chrome_into_fumadocs_props(tmp_path: Path):
 
 def test_edit_link_needs_a_resolvable_repo(tmp_path: Path):
     """Without owner/name the edit link would be a dead anchor."""
-    page = (tmp_path / "site" / "app" / "(main)" / "[[...slug]]" / "page.tsx")
-    build_next_from_plan(tmp_path, tmp_path / "docs", _chrome_cfg(edit_link=True), _make_plan())
+    page = tmp_path / "site" / "app" / "(main)" / "[[...slug]]" / "page.tsx"
+    build_next_from_plan(
+        tmp_path, tmp_path / "docs", _chrome_cfg(edit_link=True), _make_plan()
+    )
     assert "repo?.owner && repo?.name" in page.read_text()
 
 
@@ -521,11 +557,19 @@ def test_edit_link_needs_a_resolvable_repo(tmp_path: Path):
 def _nav_tree() -> list[dict]:
     return [
         {"type": "page", "title": "Overview", "slug": "/"},
-        {"type": "section", "title": "Guides", "items": [
-            {"title": "Auth", "slug": "auth-service"},
-            {"title": "Legacy", "slug": "legacy"},
-        ]},
-        {"type": "section", "title": "API", "items": [{"title": "Routes", "slug": "routes"}]},
+        {
+            "type": "section",
+            "title": "Guides",
+            "items": [
+                {"title": "Auth", "slug": "auth-service"},
+                {"title": "Legacy", "slug": "legacy"},
+            ],
+        },
+        {
+            "type": "section",
+            "title": "API",
+            "items": [{"title": "Routes", "slug": "routes"}],
+        },
     ]
 
 
@@ -539,7 +583,9 @@ def _apply(**nav_cfg):
 
 
 def test_rename_by_slug_and_by_section_title():
-    nav, warnings = _apply(rename={"auth-service": "Authentication", "API": "API Reference"})
+    nav, warnings = _apply(
+        rename={"auth-service": "Authentication", "API": "API Reference"}
+    )
     titles = [n["title"] for n in nav]
     assert "API Reference" in titles
     assert nav[1]["items"][0]["title"] == "Authentication"
@@ -548,7 +594,9 @@ def test_rename_by_slug_and_by_section_title():
 
 def test_hide_removes_a_page():
     nav, _ = _apply(hide=["legacy"])
-    assert "legacy" not in [i["slug"] for n in nav if n.get("items") for i in n["items"]]
+    assert "legacy" not in [
+        i["slug"] for n in nav if n.get("items") for i in n["items"]
+    ]
 
 
 def test_hiding_every_page_drops_the_empty_section():
@@ -557,7 +605,9 @@ def test_hiding_every_page_drops_the_empty_section():
 
 
 def test_extra_page_joins_an_existing_section():
-    nav, _ = _apply(extra=[{"slug": "runbook", "title": "Runbook", "section": "Guides"}])
+    nav, _ = _apply(
+        extra=[{"slug": "runbook", "title": "Runbook", "section": "Guides"}]
+    )
     guides = next(n for n in nav if n["title"] == "Guides")
     assert "Runbook" in [i["title"] for i in guides["items"]]
 
@@ -584,8 +634,9 @@ def test_pin_hoists_a_page_above_sections():
 
 def test_unknown_entries_warn_but_never_raise():
     """A stale override must not break a build."""
-    nav, warnings = _apply(hide=["ghost"], pin=["nope"], rename={"absent": "X"},
-                           sections=["Missing"])
+    nav, warnings = _apply(
+        hide=["ghost"], pin=["nope"], rename={"absent": "X"}, sections=["Missing"]
+    )
     assert nav, "the tree must survive"
     joined = " ".join(warnings)
     for term in ("ghost", "nope", "absent", "Missing"):

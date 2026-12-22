@@ -85,13 +85,19 @@ def test_validate_plan_contract_rejects_multiple_introductions_and_writers() -> 
         validate_plan_contract(plan)
 
     message = str(exc_info.value)
-    assert "expected exactly one introduction bucket; found 2: intro-a, intro-z" in message
+    assert (
+        "expected exactly one introduction bucket; found 2: intro-a, intro-z" in message
+    )
     assert "duplicate output writer: index.md <- intro-a, intro-z" in message
 
 
 def test_validate_plan_contract_rejects_duplicate_slug_and_output() -> None:
     plan = _plan(
-        [_bucket("start-here", introduction=True), _bucket("orders", "Orders A"), _bucket("orders", "Orders B")],
+        [
+            _bucket("start-here", introduction=True),
+            _bucket("orders", "Orders A"),
+            _bucket("orders", "Orders B"),
+        ],
         {"Start Here": ["start-here"], "Guide": ["orders"]},
     )
 
@@ -109,7 +115,9 @@ def test_validate_plan_contract_rejects_unresolved_nav_slug() -> None:
         {"Guide": ["missing-page"], "Start Here": ["start-here"]},
     )
 
-    with pytest.raises(PlanContractError, match="unresolved nav slug: Guide -> missing-page"):
+    with pytest.raises(
+        PlanContractError, match="unresolved nav slug: Guide -> missing-page"
+    ):
         validate_plan_contract(plan)
 
 
@@ -128,7 +136,9 @@ def test_validate_plan_contract_rejects_duplicate_nav_reference() -> None:
         {"Features": ["orders"], "Guide": ["orders"], "Start Here": ["start-here"]},
     )
 
-    with pytest.raises(PlanContractError, match="duplicate nav reference: orders <- Features, Guide"):
+    with pytest.raises(
+        PlanContractError, match="duplicate nav reference: orders <- Features, Guide"
+    ):
         validate_plan_contract(plan)
 
 
@@ -179,7 +189,9 @@ def test_generate_all_rejects_duplicate_writers_before_worker_starts(
     assert not (tmp_path / "docs" / "index.md").exists()
 
 
-def test_incremental_engine_validates_full_plan_not_stale_subset(tmp_path: Path) -> None:
+def test_incremental_engine_validates_full_plan_not_stale_subset(
+    tmp_path: Path,
+) -> None:
     intro = _bucket("start-here", introduction=True)
     feature = _bucket("orders")
     full_plan = _plan(

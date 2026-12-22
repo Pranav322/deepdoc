@@ -12,7 +12,7 @@ from deepdoc.generator import BucketGenerationEngine, GenerationResult
 from deepdoc.parser.base import ParsedFile, Symbol
 from deepdoc.planner import DocBucket, DocPlan, RepoScan, run_phase2_scans
 from deepdoc.planner.bucket_refinement import _decompose_buckets
-from .conftest import make_planner_llm
+from tests.conftest import make_planner_llm
 
 
 def _make_scan(
@@ -59,7 +59,9 @@ def _make_bucket(
     )
 
 
-def _generation_engine(tmp_path: Path, buckets: list[DocBucket]) -> BucketGenerationEngine:
+def _generation_engine(
+    tmp_path: Path, buckets: list[DocBucket]
+) -> BucketGenerationEngine:
     plan = DocPlan(
         buckets=buckets,
         nav_structure={"Guide": [bucket.slug for bucket in buckets]},
@@ -152,9 +154,11 @@ def test_giant_file_clustering_uses_thread_pool():
 
     with patch("deepdoc.scanner.cluster_giant_file", side_effect=fake_cluster):
         # We need to also mock the other scan imports
-        with patch("deepdoc.scanner.build_endpoint_bundles"), \
-             patch("deepdoc.scanner.discover_integrations"), \
-             patch("deepdoc.scanner.discover_artifacts") as mock_artifacts:
+        with (
+            patch("deepdoc.scanner.build_endpoint_bundles"),
+            patch("deepdoc.scanner.discover_integrations"),
+            patch("deepdoc.scanner.discover_artifacts") as mock_artifacts,
+        ):
             # Mock artifact scan return
             mock_artifact_result = MagicMock()
             mock_artifact_result.setup_artifacts = []
@@ -175,7 +179,9 @@ def test_giant_file_clustering_uses_thread_pool():
     # With 3 workers and 0.05s each, total should be ~0.05s not ~0.15s
     if len(call_times) >= 2:
         # At least 2 calls should have started within 0.03s of each other
-        time_diffs = [call_times[i + 1] - call_times[i] for i in range(len(call_times) - 1)]
+        time_diffs = [
+            call_times[i + 1] - call_times[i] for i in range(len(call_times) - 1)
+        ]
         min_diff = min(time_diffs)
         assert min_diff < 0.04, f"Calls seem sequential, min gap: {min_diff:.3f}s"
 
@@ -262,9 +268,13 @@ def test_decompose_parallelizes_llm_calls():
 
     # Calls should have been concurrent
     if len(call_times) >= 2:
-        time_diffs = [call_times[i + 1] - call_times[i] for i in range(len(call_times) - 1)]
+        time_diffs = [
+            call_times[i + 1] - call_times[i] for i in range(len(call_times) - 1)
+        ]
         min_diff = min(time_diffs)
-        assert min_diff < 0.04, f"Decompose calls seem sequential, min gap: {min_diff:.3f}s"
+        assert min_diff < 0.04, (
+            f"Decompose calls seem sequential, min gap: {min_diff:.3f}s"
+        )
 
 
 def test_decompose_no_candidates_returns_plan_unchanged():
@@ -380,7 +390,11 @@ def test_decompose_second_pass_fires_for_oversized_sub_buckets():
             "keep_parent_overview": False,
         }
 
-    cfg = {"decompose_threshold": 7, "max_files_per_bucket": 25, "max_parallel_workers": 2}
+    cfg = {
+        "decompose_threshold": 7,
+        "max_files_per_bucket": 25,
+        "max_parallel_workers": 2,
+    }
 
     with patch("deepdoc.planner.heuristics._llm_step", side_effect=fake_llm_step):
         result = _decompose_buckets(plan, scan, cfg, make_planner_llm(), {})
@@ -390,7 +404,9 @@ def test_decompose_second_pass_fires_for_oversized_sub_buckets():
 
     # No final bucket should have more than 25 files
     oversized_final = [b for b in result.buckets if len(b.owned_files) > 25]
-    assert oversized_final == [], f"Still oversized: {[(b.slug, len(b.owned_files)) for b in oversized_final]}"
+    assert oversized_final == [], (
+        f"Still oversized: {[(b.slug, len(b.owned_files)) for b in oversized_final]}"
+    )
 
 
 def test_decompose_second_pass_accepts_oversized_if_llm_returns_none():
@@ -404,7 +420,9 @@ def test_decompose_second_pass_accepts_oversized_if_llm_returns_none():
             for f in oversized_files
         },
     )
-    parent = _make_bucket(slug="big-feature", title="Big Feature", owned_files=oversized_files)
+    parent = _make_bucket(
+        slug="big-feature", title="Big Feature", owned_files=oversized_files
+    )
     plan = DocPlan(
         buckets=[parent],
         nav_structure={"Features": ["big-feature"]},

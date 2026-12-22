@@ -16,7 +16,9 @@ from deepdoc.telemetry import (
 )
 
 
-def test_telemetry_records_spans_counters_and_sanitized_llm_calls(tmp_path: Path) -> None:
+def test_telemetry_records_spans_counters_and_sanitized_llm_calls(
+    tmp_path: Path,
+) -> None:
     telemetry = RunTelemetry(tmp_path, "generate")
 
     with telemetry.span("pipeline.scan"):
@@ -195,6 +197,8 @@ def test_jsonl_contains_one_record_per_finished_run(tmp_path: Path) -> None:
     for command in ("generate", "update"):
         RunTelemetry(tmp_path, command).finish("success")
 
-    lines = RunTelemetry(tmp_path, "unused").path.read_text(encoding="utf-8").splitlines()
+    lines = (
+        RunTelemetry(tmp_path, "unused").path.read_text(encoding="utf-8").splitlines()
+    )
     assert len(lines) == 2
     assert all(json.loads(line)["status"] == "success" for line in lines)

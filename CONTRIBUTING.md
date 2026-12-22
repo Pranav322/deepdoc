@@ -199,14 +199,22 @@ installed optional dependencies.
 ### What to test
 
 | Change area | Minimum expected coverage |
-
 |---|---|
 | Route detection / parser | Route-detector unit tests + at least one `scan_repo(...)` regression. |
 | Planner / topology | Topology clustering unit tests + downstream bucket and nav behaviour. |
 | Post-processors / MDX repair | Unit tests for the new function with representative inputs and edge cases (empty input, already-correct input, malformed input). |
 | Freshness / smart update | Stale-detection tests + smart-update integration tests. |
-| Chatbot / scaffold | `tests/test_fumadocs_builder.py` if scaffold output changed; chatbot config tests if service changed. |
-| Generator / evidence | Mocked LLM tests for the generation path; evidence assembly for new bucket types. |
+| Runtime discovery | [Runtime scan tests](tests/runtime_scan/) cover language bindings, dispatch, scheduler and endpoint linking. |
+| Chatbot / scaffold | [Query tests](tests/chatbot_query/) cover retrieval, answers, citations and APIs. Run [scaffold tests](tests/test_chatbot_scaffold.py) and [site builder tests](tests/test_next_builder.py) for generated sites. |
+| Generator / evidence | [Generation evidence tests](tests/generation_evidence/) cover source selection, budgets, grounding, validation and publication. Mock model calls. |
+
+Run one package at a time, or pass all three paths to pytest. Keep helpers
+beside the tests that use them. Share builders or fake clients within a package
+only when multiple modules need them.
+
+```bash
+python -m pytest -q tests/runtime_scan tests/generation_evidence tests/chatbot_query
+```
 
 Tests that exercise LLM calls should mock `LLMClient.complete` (or the target function in `deepdoc/planner/heuristics.py` for planner tests). Do not make real API calls in tests.
 

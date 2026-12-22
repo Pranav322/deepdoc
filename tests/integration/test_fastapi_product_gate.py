@@ -52,7 +52,16 @@ def _create_fastapi_shaped_repo(root: Path) -> None:
     )
     _git(root, "init")
     _git(root, "add", ".")
-    _git(root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "initial")
+    _git(
+        root,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-m",
+        "initial",
+    )
 
 
 def _bucket(slug: str, title: str, parent_slug: str | None = None) -> DocBucket:
@@ -130,16 +139,20 @@ def test_fastapi_product_gate(monkeypatch, tmp_path: Path) -> None:
     plan = DocPlan(
         buckets=[parent, child],
         nav_structure={
-            "Architecture": [{
-                "parent_slug": "security",
-                "display_title": "Security",
-                "children": ["security-oauth"],
-            }]
+            "Architecture": [
+                {
+                    "parent_slug": "security",
+                    "display_title": "Security",
+                    "children": ["security-oauth"],
+                }
+            ]
         },
         skipped_files=[],
     )
     nav = _build_nav(plan, has_openapi=False)
-    group = next(entry for entry in nav if entry.get("title") == "Architecture")["items"][0]
+    group = next(entry for entry in nav if entry.get("title") == "Architecture")[
+        "items"
+    ][0]
     assert [item["slug"] for item in group["items"]] == ["security", "security-oauth"]
 
     # Invalid claims are authoritative and citations remain safe in frontmatter/code.
@@ -155,7 +168,9 @@ def test_fastapi_product_gate(monkeypatch, tmp_path: Path) -> None:
         commit_sha="abc1234",
     )
     assert "description: `fastapi/app.py:1`" in cited
-    assert cited.count("github.com/tiangolo/fastapi/blob/abc1234/fastapi/app.py#L1") == 1
+    assert (
+        cited.count("github.com/tiangolo/fastapi/blob/abc1234/fastapi/app.py#L1") == 1
+    )
     assert "```python\n`fastapi/app.py:1`\n```" in cited
 
     # The migration itself is idempotent: no authored files changed in Git.

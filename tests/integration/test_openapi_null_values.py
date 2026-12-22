@@ -3,6 +3,7 @@
 ``dict.get(key, default)`` returns that None, so a sloppy-but-loadable spec used
 to crash ``spec_to_context_string`` and abort the whole generation run.
 """
+
 from __future__ import annotations
 
 from deepdoc.openapi import (

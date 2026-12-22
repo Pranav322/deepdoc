@@ -8,7 +8,7 @@ from pathlib import Path
 from deepdoc.config import DEFAULT_CONFIG
 from deepdoc.planner import scan_repo
 
-FIXTURES_ROOT = Path(__file__).parent / "fixtures" / "frameworks"
+FIXTURES_ROOT = Path(__file__).parents[1] / "fixtures" / "frameworks"
 
 
 def _scan_fixture(name: str):

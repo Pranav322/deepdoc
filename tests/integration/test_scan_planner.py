@@ -27,7 +27,7 @@ from deepdoc.planner.common import (
 from deepdoc.prompts import SYSTEM_V2
 from tests.conftest import make_planner_llm
 
-_FIXTURES = Path(__file__).parent / "fixtures"
+_FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 def _write_services(root: Path) -> None:

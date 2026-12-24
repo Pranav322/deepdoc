@@ -11,23 +11,39 @@ The automated release workflow reads the section that matches the version in
 
 ### API endpoints
 
-- Pages no longer name endpoints that do not exist. Pages about a feature were asked to list endpoints without being given them, so some paths were made up from class names. They now get the real routes, and a path that the code does not have is corrected or removed before the page is saved.
+- Pages no longer name endpoints that do not exist. Pages about a feature were asked to list endpoints without being given them, so some paths were made up from class names. They now get the real routes, and an endpoint that the code does not have, by its path or its method, is corrected or removed before the page is saved. Endpoints of other products, such as Stripe, stay.
 - API pages know which endpoints matter: how much logic a handler has, and how many files in the repository use its path. The model documents the important ones in full, lists simple ones in a table and can leave out the rest.
 - Each endpoint has one API page as its reference. It could be handed to several pages, and then be missing from all of them.
 - API pages start from the code of the endpoints they document, also when a handler is written inline. On pages with many or very large files that code was missing, which left "unknown" fields and empty examples.
+- In a repository with several services, an API page only gets endpoints of its own service. It is updated when a file with one of its handlers changes.
 - API pages with many endpoints may be longer.
 
 ### Outline
 
-- DeepDoc looks at the whole outline once before writing: it renames pages called after a file or class, gives the sidebar a few clear sections, and joins pages that would explain the same thing.
+- `deepdoc generate` looks at the whole outline once before writing: it renames pages called after a file or class, gives the sidebar a few clear sections, and joins pages that would explain the same thing.
 - Sidebar sections are never file names such as `docs-architecture-md`, and a group no longer repeats the name of its section.
-- Certificates, keys, logs, HTML templates and stylesheets do not get a page of their own.
+- `deepdoc update` keeps the name and section of a published page, and does not add a second page about the same files.
+- Certificates, keys, logs, HTML templates and stylesheets do not get a page of their own, unless styles or templates are most of the product.
 - A page is judged by how much product code it covers, not by how many test files it lists. In a project with many tests, pages about its core could turn into "Testing" or "Examples".
 - The glossary is never merged into the testing page.
 
 ### Writing
 
-- Pages leave out what is unknown. They no longer say that something is "not shown in the snippet" or "directly grounded".
+- Pages leave out what is unknown. They are no longer told to say that something is "not shown in the snippet" or "directly grounded".
+
+## [0.7.7] - 2026-12-24
+
+### Chatbot
+
+- Indexing with the default settings takes seconds. The default local embedding model is now `blink-code-16M`, a small model made for code search (17 MB to download). The previous default could take hours on a large repository.
+- The previous model is still there. It finds the right code more often and is much slower. `deepdoc generate` says so, with an estimate for your repository, and shows how to switch: `deepdoc config set chatbot.embeddings.backend fastembed`, then `deepdoc update`.
+- Updates embed only text that changed, and a run that was interrupted continues with the next part of the index. This also saves money with a hosted embedding model.
+- The slow model shows its progress.
+- "Is this question about the project?" and the confidence of deep answers use limits that fit the embedding model.
+- An index that was built with another embedding model is not searched. The backend asks you to run `deepdoc update`.
+- The generated backend installs what its local model needs.
+
+**After upgrading:** run `pip install -U "deepdoc[chatbot]"`. If the chatbot has no index yet, it uses the fast model, also when your config still lists the old default. An index that exists stays with the slow model it was built with, and the run shows the command for the fast one.
 
 ## [0.7.6] - 2026-12-24
 

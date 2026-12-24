@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 
 from ..v2_models import DocPlan, RepoScan
 from ..telemetry import RunTelemetry
@@ -38,6 +39,7 @@ from .persistence import (
     save_corpus,
     save_index_manifest,
 )
+from .local_models import ACCURATE_BACKEND, local_model_notice
 from .providers import build_embedding_client
 from .scaffold import scaffold_chatbot_backend
 from .settings import chatbot_index_dir, get_chatbot_cfg, service_model_identity
@@ -52,6 +54,8 @@ from .types import ChunkRecord
 
 console = Console()
 CHATBOT_CORPUS_SCHEMA_VERSION = 6
+# Texts per step while a slow local model runs.
+_PROGRESS_STEP = 64
 SOURCE_BACKED_CORPORA = (
     "code",
     "symbol",
@@ -84,7 +88,9 @@ class ChatbotIndexer:
         self.telemetry = telemetry
 
     def _span(self, name: str):
-        return self.telemetry.span(name) if self.telemetry is not None else nullcontext()
+        return (
+            self.telemetry.span(name) if self.telemetry is not None else nullcontext()
+        )
 
     def sync_full(
         self,
@@ -142,6 +148,15 @@ class ChatbotIndexer:
             f"{len(doc_summary_records)} doc summary, {len(doc_full_records)} doc full, "
             f"{len(repo_doc_records)} repo doc, "
             f"{len(relationship_records)} relationship)...[/dim]"
+        )
+        self._announce_model(
+            code_records,
+            symbol_records,
+            artifact_records,
+            doc_summary_records,
+            doc_full_records,
+            repo_doc_records,
+            relationship_records,
         )
         self._save_records("code", code_records)
         self._save_records("symbol", symbol_records)
@@ -347,6 +362,16 @@ class ChatbotIndexer:
                 relationship_records.extend(cg_chunks)
                 relationship_records.extend(graph_chunks)
 
+        if any(rebuild for rebuild, _, _ in corpus_states.values()):
+            self._announce_model(
+                code_records,
+                symbol_records,
+                artifact_records,
+                doc_summary_records,
+                doc_full_records,
+                repo_doc_records,
+                relationship_records,
+            )
         refreshed: dict[str, bool] = {}
         refreshed["code"] = self._sync_incremental_corpus(
             "code",
@@ -369,7 +394,9 @@ class ChatbotIndexer:
             deleted_keys=deleted_files,
             state=corpus_states["artifact"],
         )
-        deleted_doc_paths = [path for path in deleted_files if path.endswith((".md", ".mdx"))]
+        deleted_doc_paths = [
+            path for path in deleted_files if path.endswith((".md", ".mdx"))
+        ]
         changed_doc_paths = [f"{slug}.md" for slug in changed_doc_slugs]
         refreshed["doc_summary"] = self._sync_incremental_corpus(
             "doc_summary",
@@ -399,7 +426,7 @@ class ChatbotIndexer:
             deleted_keys=deleted_files,
             state=corpus_states["relationship"],
         )
-            
+
         update_source_archive(
             self.repo_root,
             self.index_dir,
@@ -408,7 +435,7 @@ class ChatbotIndexer:
             deleted_files=deleted_files,
         )
         manifest = save_index_manifest(self.index_dir)
-            
+
         scaffold_chatbot_backend(self.repo_root, self.cfg)
         refreshed_corpora = [
             corpus for corpus, was_refreshed in refreshed.items() if was_refreshed
@@ -426,22 +453,68 @@ class ChatbotIndexer:
             "artifact_manifest": manifest,
         }
 
+    def _announce_model(self, *corpora: list[ChunkRecord]) -> None:
+        """Say which local model runs before the wait starts, not after it."""
+        characters = sum(len(record.text) for records in corpora for record in records)
+        notice = local_model_notice(self.chatbot_cfg["embeddings"], characters)
+        if notice:
+            style = "yellow" if notice.startswith("⚠") else "cyan"
+            console.print(f"[{style}]{escape(notice)}[/{style}]")
+
+    def _embed(
+        self,
+        corpus: str,
+        records: list[ChunkRecord],
+        known: tuple[list[ChunkRecord], Any],
+    ) -> list[Any]:
+        """Embed records, reusing the vectors of texts that did not change."""
+        vectors: dict[str, Any] = {}
+        if len(known[0]) == len(known[1]):
+            vectors = {r.text: vector for r, vector in zip(*known, strict=True)}
+        missing = list(dict.fromkeys(r.text for r in records if r.text not in vectors))
+        slow = self.chatbot_cfg["embeddings"].get("backend") == ACCURATE_BACKEND
+        # Without steps, a slow model looks like a hang.
+        step = _PROGRESS_STEP if slow else max(len(missing), 1)
+        with self._span(f"chatbot.embed.{corpus}"):
+            for start in range(0, len(missing), step):
+                batch = missing[start : start + step]
+                vectors.update(
+                    zip(batch, self.embedding_client.embed(batch), strict=True)
+                )
+                if slow and len(missing) > step:
+                    done = start + len(batch)
+                    console.print(
+                        f"[dim]  {corpus}: {done} of {len(missing)} "
+                        f"({done * 100 // len(missing)}%)[/dim]"
+                    )
+        return [vectors[record.text] for record in records]
+
+    def _reusable_corpus(self, corpus: str) -> tuple[list[ChunkRecord], Any]:
+        """Records and vectors saved earlier with the same model, or nothing."""
+        try:
+            meta = json.loads(
+                corpus_paths(self.index_dir, corpus)["meta"].read_text(encoding="utf-8")
+            )
+            if meta != self._corpus_meta():
+                return [], []
+            return load_corpus(self.index_dir, corpus)
+        except Exception:
+            return [], []
+
+    def _corpus_meta(self) -> dict[str, Any]:
+        return {
+            "embedding_model": service_model_identity(self.chatbot_cfg["embeddings"]),
+            "schema_version": CHATBOT_CORPUS_SCHEMA_VERSION,
+            "embedding_policy_fingerprint": self.embedding_policy_fingerprint,
+        }
+
     def _save_records(self, corpus: str, records: list[ChunkRecord]) -> None:
         records = fit_embedding_records(records, self.embedding_capabilities)
         console.print(
             f"[dim]Chatbot sync: embedding {corpus} corpus ({len(records)} records)...[/dim]"
         )
-        with self._span(f"chatbot.embed.{corpus}"):
-            vectors = (
-                self.embedding_client.embed([record.text for record in records])
-                if records
-                else []
-            )
-        meta = {
-            "embedding_model": service_model_identity(self.chatbot_cfg["embeddings"]),
-            "schema_version": CHATBOT_CORPUS_SCHEMA_VERSION,
-            "embedding_policy_fingerprint": self.embedding_policy_fingerprint,
-        }
+        vectors = self._embed(corpus, records, self._reusable_corpus(corpus))
+        meta = self._corpus_meta()
         with self._span(f"chatbot.write.{corpus}"):
             save_corpus(self.index_dir, corpus, records, vectors, meta=meta)
         if self.telemetry is not None:
@@ -460,7 +533,9 @@ class ChatbotIndexer:
         existing_records: list[ChunkRecord],
         existing_vectors: Any,
     ) -> None:
-        fresh_records = fit_embedding_records(fresh_records, self.embedding_capabilities)
+        fresh_records = fit_embedding_records(
+            fresh_records, self.embedding_capabilities
+        )
         deleted = set(deleted_keys)
         changed = set(changed_keys)
         call_graph_sources = {
@@ -484,19 +559,12 @@ class ChatbotIndexer:
             if len(existing_vectors) > idx:
                 kept_vectors.append(existing_vectors[idx])
 
-        with self._span(f"chatbot.embed.{corpus}"):
-            new_vectors = (
-                self.embedding_client.embed([record.text for record in fresh_records])
-                if fresh_records
-                else []
-            )
+        new_vectors = self._embed(
+            corpus, fresh_records, (existing_records, existing_vectors)
+        )
         merged_records = kept_records + fresh_records
         merged_vectors = kept_vectors + new_vectors
-        meta = {
-            "embedding_model": service_model_identity(self.chatbot_cfg["embeddings"]),
-            "schema_version": CHATBOT_CORPUS_SCHEMA_VERSION,
-            "embedding_policy_fingerprint": self.embedding_policy_fingerprint,
-        }
+        meta = self._corpus_meta()
         with self._span(f"chatbot.write.{corpus}"):
             save_corpus(
                 self.index_dir, corpus, merged_records, merged_vectors, meta=meta
@@ -546,9 +614,7 @@ class ChatbotIndexer:
             if self._corpus_needs_rebuild(corpus)
         ]
 
-    def _load_corpus_state(
-        self, corpus: str
-    ) -> tuple[bool, list[ChunkRecord], Any]:
+    def _load_corpus_state(self, corpus: str) -> tuple[bool, list[ChunkRecord], Any]:
         paths = corpus_paths(self.index_dir, corpus)
         if (
             not paths["chunks"].exists()
@@ -567,7 +633,10 @@ class ChatbotIndexer:
             self.chatbot_cfg["embeddings"]
         ):
             return True, [], []
-        if meta.get("embedding_policy_fingerprint") != self.embedding_policy_fingerprint:
+        if (
+            meta.get("embedding_policy_fingerprint")
+            != self.embedding_policy_fingerprint
+        ):
             return True, [], []
 
         try:
@@ -601,7 +670,10 @@ class ChatbotIndexer:
                 continue
             source_path = self.repo_root / rel_path
             try:
-                if source_path.is_file() and source_path.stat().st_size > max_file_bytes:
+                if (
+                    source_path.is_file()
+                    and source_path.stat().st_size > max_file_bytes
+                ):
                     continue
             except OSError:
                 return True

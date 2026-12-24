@@ -14,7 +14,7 @@ you can read straight from the code do not belong here.
 - The worktree may be dirty. Never revert changes you didn't make.
 
 ## What this repo is
-- `deepdoc` (v0.7.6): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
+- `deepdoc` (v0.7.7): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
   scans a codebase, plans a set of doc pages with an LLM, generates them, and
   builds a static Next.js + Fumadocs site with an optional chatbot.
 - Output goes to `deepdoc-docs/` (Markdown) and `deepdoc-site/` (site; `next build`
@@ -98,6 +98,10 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   normalise to `Data Model` (database) and `Background Jobs` (runtime).
 - `planner/outline_review.py` proposes titles, sections and merges with one LLM call.
   Its checks decide what is applied, and any failure leaves the plan unchanged.
+  It never runs in an update, because published pages keep their name and section.
+- `generator/routes.py` judges a claimed endpoint by method and path together. Cleanup
+  in `route_text.py` and `wording.py` must keep correct text: when unsure, reword or
+  keep it, and never edit code other than example requests.
 
 ### Scanning
 - Detectors **fail closed**: emit a route, runtime task or ORM fact only with
@@ -180,6 +184,9 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   capabilities; only an inherited one inherits `llm.*`.
 - Endpoints (`chatbot/routes.py`): `/query`, `/deep`, their `/stream` variants,
   `/query-context`, `/health`. Streams use a 30s timeout with `ping` keepalives.
+- `chatbot/local_models.py` owns the local embedding models: `model2vec` (default,
+  fast) and `fastembed` (accurate, slow). Similarity limits belong to a model; measure
+  them before you change the default.
 - `evidence[]` is source proof (path plus line range). `references[]` is docs only.
 - The chatbot is opt-in. With `chatbot.enabled: false` nothing chatbot-related
   is scaffolded.

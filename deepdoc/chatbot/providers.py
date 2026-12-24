@@ -27,6 +27,7 @@ from .embedding_capabilities import (
     fit_embedding_text,
     resolve_embedding_capabilities,
 )
+from .local_models import ACCURATE_MODEL, FAST_BACKEND, FAST_MODEL
 from .settings import get_chatbot_cfg, resolve_service_api_key
 
 
@@ -399,12 +400,14 @@ def build_chat_client(cfg: dict[str, Any]) -> LiteLLMChatClient:
 
 def build_embedding_client(
     cfg: dict[str, Any],
-) -> LiteLLMEmbeddingClient | FastembedEmbeddingClient:
-    """Build embedding client: fastembed (local) or litellm (cloud)."""
+) -> LiteLLMEmbeddingClient | FastembedEmbeddingClient | StaticEmbeddingClient:
+    """Build embedding client: model2vec or fastembed (local) or litellm (cloud)."""
     chatbot_cfg = get_chatbot_cfg(cfg)
     embeddings_cfg = chatbot_cfg.get("embeddings", {})
-    backend = embeddings_cfg.get("backend", "fastembed")
+    backend = embeddings_cfg.get("backend", FAST_BACKEND)
 
+    if backend == FAST_BACKEND:
+        return StaticEmbeddingClient(embeddings_cfg)
     if backend == "fastembed":
         return FastembedEmbeddingClient(embeddings_cfg)
 
@@ -424,7 +427,7 @@ def build_embedding_client(
             "║                                                                      ║\n"
             "║    chatbot:                                                           ║\n"
             "║      embeddings:                                                      ║\n"
-            "║        backend: fastembed    # runs locally, no key needed           ║\n"
+            "║        backend: model2vec    # runs locally, no key needed           ║\n"
             "║                                                                      ║\n"
             "║  Or configure a cloud embedding provider:                            ║\n"
             "║                                                                      ║\n"
@@ -446,9 +449,7 @@ class FastembedEmbeddingClient:
         self.service_cfg = service_cfg
         # Fallback model if not set in config — explicit choice, not a vendor endorsement.
         # Full model list: https://qdrant.github.io/fastembed/examples/Supported_Models/
-        self.model = service_cfg.get(
-            "fastembed_model", "nomic-ai/nomic-embed-text-v1.5"
-        )
+        self.model = service_cfg.get("fastembed_model", ACCURATE_MODEL)
         self.batch_size = service_cfg.get("fastembed_batch_size", 4)
         self.capabilities = resolve_embedding_capabilities(
             {**service_cfg, "backend": "fastembed"}
@@ -478,3 +479,34 @@ class FastembedEmbeddingClient:
             ) from exc
         except Exception as exc:
             raise RuntimeError(f"fastembed embedding failed: {exc}") from exc
+
+
+class StaticEmbeddingClient:
+    """Local embedding client for static models: no neural network runs, so it is fast."""
+
+    def __init__(self, service_cfg: dict[str, Any]) -> None:
+        self.model = service_cfg.get("model2vec_model") or FAST_MODEL
+        self.capabilities = resolve_embedding_capabilities(
+            {**service_cfg, "backend": FAST_BACKEND}
+        )
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        try:
+            from .embeddings import embed_static
+
+            vectors = embed_static(
+                [fit_embedding_text(text, self.capabilities) for text in texts],
+                self.model,
+            )
+        except ImportError as exc:
+            raise RuntimeError(
+                "The chatbot's local model needs model2vec. Run: "
+                'pip install "deepdoc[chatbot]"'
+            ) from exc
+        except Exception as exc:
+            raise RuntimeError(
+                f"Could not load or run the local model {self.model}: {exc}"
+            ) from exc
+        return vectors.tolist() if hasattr(vectors, "tolist") else list(vectors)

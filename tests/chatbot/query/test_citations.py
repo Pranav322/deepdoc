@@ -191,7 +191,7 @@ def test_query_service_filters_low_score_citations_but_keeps_high_score(
             start_line=1,
             end_line=1,
         ),
-        score=0.39,
+        score=0.21,
     )
     high = RetrievedChunk(
         record=ChunkRecord(
@@ -204,7 +204,7 @@ def test_query_service_filters_low_score_citations_but_keeps_high_score(
             start_line=1,
             end_line=1,
         ),
-        score=0.41,
+        score=0.23,
     )
     service.retrieve_context = lambda *args, **kwargs: {
         "code_hits": [low, high],

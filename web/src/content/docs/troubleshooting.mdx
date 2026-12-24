@@ -26,7 +26,7 @@ description: Common DeepDoc failures and what they actually mean, covering model
     pip install "deepdoc[chatbot]"
     ```
   </Accordion>
-  <Accordion title="Chatbot sync failed: Could not load model nomic-ai/nomic-embed-text-v1.5">
+  <Accordion title="Chatbot sync failed: Could not load the embedding model">
     The first run downloads the embedding model from Hugging Face, which
     rate-limits anonymous downloads (HTTP 429). The docs are still generated; the
     run ends as `partial`. Wait a few minutes, then run `deepdoc generate` again.
@@ -192,9 +192,14 @@ description: Common DeepDoc failures and what they actually mean, covering model
 
     If retrieval missed the relevant files, the answer never had a chance.
   </Accordion>
-  <Accordion title="First run downloads hundreds of megabytes">
-    Expected. Embeddings default to local `fastembed`, which fetches its model
-    once (~300 MB). No key and no external calls afterwards.
+  <Accordion title="Indexing the chatbot takes very long">
+    Your config uses `fastembed`, the accurate local model. It can take hours on a
+    large repository and downloads 520 MB once. The fast model takes seconds:
+
+    ```bash
+    deepdoc config set chatbot.embeddings.backend model2vec
+    deepdoc update
+    ```
   </Accordion>
   <Accordion title="The chatbot cannot reach its backend in production">
     Set `chatbot.backend.base_url` to the deployed service and add your docs

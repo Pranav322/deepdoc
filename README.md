@@ -80,7 +80,7 @@ Off by default. Enable it with `deepdoc init --with-chatbot` or `deepdoc config 
 pip install "deepdoc[chatbot]"
 ```
 
-Embeddings default to a local `fastembed` model, so one API key is usually enough. See [Chatbot](https://deepdoc.tech/docs/chatbot) for modes, models and deployment.
+Search uses a small local embedding model by default, so one API key is usually enough. A slower, more accurate one is a setting away. See [Chatbot](https://deepdoc.tech/docs/chatbot) for modes, models and deployment.
 
 ## Source analysis
 

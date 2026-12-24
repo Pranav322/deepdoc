@@ -551,12 +551,17 @@ class PageWorker:
 
     def _clean(self, content: str, bucket: DocBucket) -> str:
         """Repair Markdown, paths and links in a draft."""
+        # The detectors' name for a handler without a name.
+        content = re.sub(r"`inline_handler(?:\(\))?`", "inline function", content)
         content = without_empty_sections(drop_evidence_talk(content))
         for name in bucket.required_sections:
             # Plans name sections like "order_history", which is no heading for a reader.
             title = name.replace("_", " ").strip().capitalize()
             content = re.sub(
-                rf"^(#+ ){re.escape(name)}[ \t]*$", rf"\g<1>{title}", content, flags=re.M
+                rf"^(#+ ){re.escape(name)}[ \t]*$",
+                rf"\g<1>{title}",
+                content,
+                flags=re.M,
             )
         content = fix_mermaid_diagrams(content)
         content = fix_diagram_paths(content, self.repo_root, self._repo_file_paths)

@@ -199,6 +199,8 @@ class RouteIndex:
                 continue
             file = ep.get("handler_file") or ep.get("file") or ""
             handler = str(ep.get("handler") or "")
+            if handler == "inline_handler":
+                handler = "inline function"
             start, lines = self._span(file, handler)
             if not lines and ep.get("line") and ep.get("route_file", file) == file:
                 # A handler written inline in the registration, without a name.

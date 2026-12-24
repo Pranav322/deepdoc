@@ -12,7 +12,12 @@ from .common import (
     supporting_section_for_kinds,
     tracked_bucket_files,
 )
-from ..source_metadata import LOW_TRUST_KINDS
+from ..source_metadata import (
+    LOW_TRUST_KINDS,
+    SOURCE_KIND_CORE,
+    SOURCE_KIND_SUPPORTING,
+)
+from .page_groups import file_lines, page_slug
 from .bucket_refinement import _bucket_semantic_tokens
 
 
@@ -443,6 +448,7 @@ def _assign_publication_tiers(
     classification: dict[str, Any],
 ) -> DocPlan:
     """Label buckets as core or supporting based on their evidence makeup."""
+    moved: list[list[str]] = []
     for bucket in plan.buckets:
         hints = bucket.generation_hints or {}
         tracked = tracked_bucket_files(bucket)
@@ -459,7 +465,88 @@ def _assign_publication_tiers(
             bucket.title
         ):
             bucket.publication_tier = "supporting"
+        elif (
+            bucket.publication_tier == "supporting"
+            and _product_lines(bucket, scan) >= _PRODUCT_PAGE_LINES
+        ):
+            moved.append(_keep_product_files(bucket, scan))
+    for files in moved:
+        _add_supporting_files(plan, scan, files)
     return plan
+
+
+# With this much product code, a page is about the product, however many tests it lists.
+_PRODUCT_PAGE_LINES = 600
+
+
+def _is_product(scan: RepoScan, path: str) -> bool:
+    kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
+    return kind == SOURCE_KIND_CORE
+
+
+def _product_lines(bucket: DocBucket, scan: RepoScan) -> int:
+    return sum(
+        file_lines(path, scan.file_line_counts)
+        for path in bucket.owned_files
+        if _is_product(scan, path)
+    )
+
+
+def _keep_product_files(bucket: DocBucket, scan: RepoScan) -> list[str]:
+    """Make a page about the product again and return the files it gives up."""
+    others = [
+        path
+        for path in bucket.owned_files
+        if scan.source_kind_by_file.get(path, classify_source_kind(path))
+        in SOURCE_KIND_SUPPORTING
+    ]
+    bucket.owned_files = [path for path in bucket.owned_files if path not in others]
+    bucket.publication_tier = "core"
+    bucket.source_kind_summary = source_kind_counts(
+        tracked_bucket_files(bucket), scan.source_kind_by_file
+    )
+    return others
+
+
+def _add_supporting_files(plan: DocPlan, scan: RepoScan, files: list[str]) -> None:
+    """Give tests and examples to the page of their area, and add it when missing."""
+    owned = {path for bucket in plan.buckets for path in bucket.owned_files}
+    areas: dict[str, list[str]] = {}
+    for path in files:
+        kinds = source_kind_counts([path], scan.source_kind_by_file)
+        section = supporting_section_for_kinds(kinds)
+        if section and path not in owned:
+            areas.setdefault(section, []).append(path)
+    for section, members in areas.items():
+        page = next(
+            (
+                b
+                for b in plan.buckets
+                if b.publication_tier == "supporting"
+                and supporting_section_for_kinds(b.source_kind_summary) == section
+            ),
+            None,
+        )
+        if page is None:
+            slugs = {bucket.slug for bucket in plan.buckets}
+            slug = page_slug(section)
+            while slug in slugs:
+                slug += "-files"
+            page = DocBucket(
+                bucket_type="supporting",
+                title=section,
+                slug=slug,
+                section=section,
+                description=f"{section}: what is there and how to use it",
+                generation_hints={"prompt_style": "supporting"},
+                publication_tier="supporting",
+                priority=90,
+            )
+            plan.buckets.append(page)
+        page.owned_files = list(dict.fromkeys([*page.owned_files, *members]))
+        page.source_kind_summary = source_kind_counts(
+            tracked_bucket_files(page), scan.source_kind_by_file
+        )
 
 
 _GENERIC_PLACEHOLDER_SECTIONS = {

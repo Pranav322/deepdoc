@@ -184,7 +184,7 @@ def test_interrupted_save_never_leaves_a_wrong_vector(tmp_path, monkeypatch) -> 
         def stop(*_):
             raise KeyboardInterrupt
 
-        patch.setattr("deepdoc.chatbot.persistence._atomic_save_numpy", stop)
+        patch.setattr("deepdoc.chatbot.persistence.write_vector_index", stop)
         with pytest.raises(KeyboardInterrupt):
             _indexer(tmp_path)._save_records("code", [_record("bb")])
     retry = _indexer(tmp_path)

@@ -14,7 +14,7 @@ you can read straight from the code do not belong here.
 - The worktree may be dirty. Never revert changes you didn't make.
 
 ## What this repo is
-- `deepdoc` (v0.7.6): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
+- `deepdoc` (v0.7.7): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
   scans a codebase, plans a set of doc pages with an LLM, generates them, and
   builds a static Next.js + Fumadocs site with an optional chatbot.
 - Output goes to `deepdoc-docs/` (Markdown) and `deepdoc-site/` (site; `next build`

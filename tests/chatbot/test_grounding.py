@@ -464,6 +464,13 @@ def test_small_talk_shows_no_sources(tmp_path) -> None:
     assert result["answer"].startswith("Hi!") and result["evidence"] == []
 
 
+def test_deep_mode_works_a_result_out_before_stating_it(tmp_path) -> None:
+    chat = _Chat("[]", "It is 30 [E1].", "It is 30 [E1].")
+    service = _service(tmp_path, chat, [_hit("shop/cart.py")])
+    service.deep("What does total return for 10 and 20?", max_rounds=1)
+    assert ["## Steps" in prompt for prompt in chat.prompts] == [False, True, True]
+
+
 def test_deep_mode_shows_what_the_research_read(tmp_path) -> None:
     chat = _Chat(
         '["What is the rate?"]',

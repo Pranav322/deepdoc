@@ -25,6 +25,7 @@ from time import time
 from typing import Any, Callable
 
 from ..llm import ModelCapabilityError
+from .answer_prompts import STEPS_FIRST, asks_for_result
 from .local_models import score_bands
 from .research_log import ResearchLog
 
@@ -536,7 +537,8 @@ class DeepResearcher:
         required_user_msg = (
             f"Recent conversation:\n{history_context}\n\n"
             f"Original Goal: {original_question}\n"
-            f"Current Sub-question: {question}\n\nWhat is your answer or next action?"
+            f"Current Sub-question: {question}\n\n{_how_to_answer(original_question)}"
+            "What is your answer or next action?"
         )
         user_msg = self._fit_prompt(
             system,
@@ -779,6 +781,7 @@ class DeepResearcher:
             "original question. Ground every claim in the research findings above — only "
             "quote code that appears verbatim in those findings. Cover the main implementation "
             "path, important related files, configuration, and any notable gaps in evidence."
+            f"\n\n{_how_to_answer(original_question)}"
         )
         try:
             user_msg = self._fit_prompt(
@@ -852,6 +855,10 @@ class DeepResearcher:
         elif max_score >= bands.out_of_scope:
             return "low"
         return "out_of_scope_confidence"
+
+
+def _how_to_answer(question: str) -> str:
+    return f"{STEPS_FIRST}\n\n" if asks_for_result(question) else ""
 
 
 def _history_context(history: list[dict[str, str]]) -> str:

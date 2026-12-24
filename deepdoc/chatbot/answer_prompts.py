@@ -14,7 +14,7 @@ _REQUIRED_EVIDENCE = 8
 
 
 # Models that write the result first guess it, and then explain another one.
-_STEPS_FIRST = (
+STEPS_FIRST = (
     "How to answer: the question gives input values, so work the result out. Start with a "
     "heading `## Steps` and go through the code in order. In each step write the "
     "expression with the actual values and what it gives. After the last step write "
@@ -74,7 +74,7 @@ def build_prompt(
 
     required_sections = [f"Question: {question}"]
     if asks_for_result(question):
-        required_sections.append(_STEPS_FIRST)
+        required_sections.append(STEPS_FIRST)
     if history_lines:
         required_sections.append("Conversation:\n" + "\n".join(history_lines))
 

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import click
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -25,12 +26,18 @@ from .manifest import Manifest
 from .output_safety import (
     assert_safe_for_generation,
     generated_output_files,
+    inspect_output_root,
     record_output_ownership,
     resolve_output_paths,
 )
 from .parser import supported_extensions
 from .changelog_writer import record_and_write as _record_changelog
 from .plan_contract import bucket_output_path
+from .planner.plan_edits import (
+    avoid_handwritten_pages,
+    is_introduction,
+    remove_from_nav,
+)
 from .persistence_v2 import (
     ENGINE_FINGERPRINT,
     cleanup_stale_generated_files,
@@ -41,6 +48,7 @@ from .persistence_v2 import (
     load_plan,
     load_scan_cache,
     load_sync_state,
+    pending_pages,
     prune_generation_ledger,
     save_all,
     save_sync_receipt,
@@ -469,6 +477,7 @@ class SmartUpdater:
             strategy="full_replan",
             pages_updated=result.get("pages_generated", 0),
             pages_failed=result.get("pages_failed", 0),
+            failed_slugs=list(result.get("failed_slugs") or []),
             pages_skipped=result.get("pages_skipped", 0),
             replanned=True,
             refreshed_corpora=list(chatbot_stats.get("corpora_refreshed", [])),
@@ -630,9 +639,22 @@ class SmartUpdater:
             )
             return self._incremental_update(plan, change_set)
 
+        dropped = {b.slug for b in new_plan.buckets if is_introduction(b)} - {
+            b.slug for b in plan.buckets
+        }
         merged_plan, added, updated_existing_slugs = self._merge_targeted_plan(
             plan, new_plan, scan
         )
+        remove_from_nav(merged_plan, dropped)
+        added_buckets = set(map(id, added))
+        avoid_handwritten_pages(
+            merged_plan,
+            self.output_dir,
+            inspect_output_root(
+                self.repo_root, self.output_dir, kind="output"
+            ).foreign_files,
+        )
+        added = [b for b in merged_plan.buckets if id(b) in added_buckets]
 
         if change_set.new_files and not added and not updated_existing_slugs:
             console.print(
@@ -914,16 +936,28 @@ class SmartUpdater:
             import git
 
             repo = git.Repo(self.repo_root)
-        except Exception:
-            return []
+        except Exception as exc:
+            raise click.ClickException(
+                "`deepdoc update` compares commits, and this folder is not a git "
+                "repository. Run `deepdoc generate --force` to refresh the docs."
+            ) from exc
+        self._warn_about_uncommitted_changes(repo)
 
         # ── Committed changes: since..HEAD ────────────────────────────
         try:
             diff = repo.git.diff("--name-status", since, "HEAD")
         except Exception as exc:
-            raise RuntimeError(
-                f"Could not diff DeepDoc sync baseline '{since}' against HEAD. "
-                "Pass a valid --since ref or run a full `deepdoc generate --force`."
+            shallow = (self.repo_root / ".git" / "shallow").exists()
+            raise click.ClickException(
+                f"The last documented commit ({since[:12]}) is not in this clone.\n"
+                + (
+                    "This is a shallow clone. Fetch the full history first: "
+                    "`git fetch --unshallow`, or `fetch-depth: 0` in actions/checkout."
+                    if shallow
+                    else "The history was probably rewritten. Run `deepdoc update "
+                    "--since <commit>` with a commit that still exists, or "
+                    "`deepdoc generate --force`."
+                )
             ) from exc
 
         status_by_path: dict[str, str] = {}
@@ -957,6 +991,26 @@ class SmartUpdater:
             if not self._is_deepdoc_managed_path(path)
         ]
         return sorted(filtered)
+
+    def _warn_about_uncommitted_changes(self, repo: Any) -> None:
+        try:
+            status = repo.git.status("--porcelain", "--untracked-files=no")
+        except Exception:
+            return
+        if not isinstance(status, str):
+            return
+        changed = [line[3:] for line in status.splitlines() if len(line) > 3]
+        sources = [
+            path
+            for path in changed
+            if self._is_source_file(path) and not self._is_deepdoc_managed_path(path)
+        ]
+        if sources:
+            console.print(
+                f"[yellow]⚠ {len(sources)} source file(s) have uncommitted changes. "
+                "Update compares commits, so those changes are not documented until "
+                "you commit them.[/yellow]"
+            )
 
     def _map_files_to_stale_slugs(
         self, plan: DocPlan, changed_files: set[str]
@@ -1224,27 +1278,7 @@ class SmartUpdater:
 
     def _find_recovery_stale_buckets(self, plan: DocPlan) -> list[str]:
         """Return buckets that need recovery even without new committed changes."""
-        ledger = load_generation_ledger(self.repo_root)
-        stale: list[str] = []
-
-        for bucket in plan.buckets:
-            record = ledger.get(bucket.slug)
-            if not record or not record.get("success", False):
-                stale.append(bucket.slug)
-                continue
-
-            doc_rel = record.get("doc_path")
-            if not doc_rel:
-                hints = record.get("generation_hints", {})
-                doc_rel = (
-                    "index.md"
-                    if hints.get("is_introduction_page")
-                    else f"{bucket.slug}.md"
-                )
-            if doc_rel and not (self.output_dir / doc_rel).exists():
-                stale.append(bucket.slug)
-
-        return sorted(stale)
+        return pending_pages(plan, self.repo_root, self.output_dir)
 
     def _scan_for_new_integrations(
         self, plan: DocPlan, files_to_check: list[str]
@@ -1502,7 +1536,10 @@ class SmartUpdater:
         added = []
         updated_existing_slugs: list[str] = []
 
+        has_introduction = any(is_introduction(b) for b in existing_plan.buckets)
         for candidate in new_plan.buckets:
+            if has_introduction and is_introduction(candidate):
+                continue  # The site already has a home page.
             target = existing_by_slug.get(candidate.slug)
             if target is None:
                 target = existing_by_semantic.get(getattr(candidate, "semantic_id", ""))

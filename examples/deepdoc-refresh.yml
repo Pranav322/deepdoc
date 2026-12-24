@@ -2,7 +2,7 @@
 # Copy this into YOUR repo (not this one) and set ANTHROPIC_API_KEY in secrets.
 #
 # What it does: on every push to main, runs `deepdoc update` and commits
-# the refreshed docs/ and .deepdoc/ state back to the branch.
+# the refreshed deepdoc-docs/ and .deepdoc/ state back to the branch.
 # No GitHub Pages deploy — works with any hosting setup.
 
 name: Refresh Docs
@@ -48,7 +48,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/ .deepdoc/
+          git add deepdoc-docs/ .deepdoc/    # your output_dir, if you changed it
           git diff --cached --quiet || git commit -m "chore: refresh docs [skip ci]"
           git push
         # [skip ci] prevents this commit from re-triggering the workflow.

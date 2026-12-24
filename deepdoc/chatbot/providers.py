@@ -20,6 +20,7 @@ from ..llm.litellm_compat import (
     completion_request_options,
     prepare_litellm,
     request_completion,
+    request_timeout,
 )
 from .embedding_capabilities import (
     EmbeddingCapabilityError,
@@ -126,7 +127,11 @@ class LiteLLMChatClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                **completion_request_options(self.model, self.context_window_tokens),
+                **completion_request_options(
+                    self.model,
+                    self.context_window_tokens,
+                    request_timeout(self.service_cfg),
+                ),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -168,7 +173,11 @@ class LiteLLMChatClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                **completion_request_options(self.model, self.context_window_tokens),
+                **completion_request_options(
+                    self.model,
+                    self.context_window_tokens,
+                    request_timeout(self.service_cfg),
+                ),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},

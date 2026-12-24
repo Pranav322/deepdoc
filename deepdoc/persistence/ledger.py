@@ -27,6 +27,8 @@ def save_generation_ledger(
     for result in results:
         bucket = result.bucket
         is_success = result.content is not None and not result.error
+        if result.content is None and not result.error and bucket.slug in ledger:
+            continue  # Skipped because it is current: the existing record holds.
 
         # Preserve last known good record on transient failure.
         if not is_success:
@@ -87,6 +89,7 @@ def save_generation_ledger(
                     pass
         record["file_hashes"] = file_hashes
 
+        record.pop("pending", None)
         record.pop("last_failed_at", None)
         record.pop("last_error", None)
         record.pop("last_failed_retries", None)
@@ -105,6 +108,35 @@ def load_generation_ledger(repo_root: Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return {}
+
+
+def begin_generation(repo_root: Path) -> None:
+    """Mark every recorded page as not yet written by the run that starts now.
+
+    An interrupted run can then tell its own pages from those of an earlier run.
+    """
+    ledger = load_generation_ledger(repo_root)
+    if ledger:
+        pending = {slug: {**record, "pending": True} for slug, record in ledger.items()}
+        atomic_write_json(_state_dir(repo_root) / LEDGER_FILE, pending)
+
+
+def pending_pages(plan: DocPlan, repo_root: Path, output_dir: Path) -> list[str]:
+    """Slugs that the last run did not write: interrupted, failed or missing."""
+    ledger = load_generation_ledger(repo_root)
+    pending: list[str] = []
+    for bucket in plan.buckets:
+        record = ledger.get(bucket.slug) or {}
+        if (
+            not record.get("success")
+            or record.get("pending")
+            or record.get("last_failed_at")
+            or not (
+                output_dir / (record.get("doc_path") or bucket_output_path(bucket))
+            ).is_file()
+        ):
+            pending.append(bucket.slug)
+    return sorted(pending)
 
 
 def prune_generation_ledger(repo_root: Path, keep_slugs: set[str]) -> None:
@@ -176,7 +208,11 @@ def find_stale_buckets(
             stale.append(slug)
             continue
 
-        if not record.get("success", False):
+        if (
+            not record.get("success", False)
+            or record.get("pending")
+            or record.get("last_failed_at")
+        ):
             stale.append(slug)
             continue
 

@@ -7,9 +7,11 @@ records generated paths, and classifies roots before writes or cleanup.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 from typing import Any
@@ -20,6 +22,11 @@ import click
 OWNERSHIP_FILE = "output_ownership.json"
 # Version 1 records were not refreshed by `deepdoc update`; see _rewritten_by_update.
 _OWNERSHIP_SCHEMA_VERSION = 2
+
+# Build output and dependencies. Never DeepDoc's files, and too many to walk.
+_BUILD_ARTIFACT_DIRS = frozenset(
+    {".next", "node_modules", "out", ".turbo", ".cache", "__pycache__"}
+)
 
 _DEEPDOC_MARKERS = (
     "deepdoc_generated_at:",
@@ -39,6 +46,10 @@ class RootInspection:
     owned_files: set[Path] = field(default_factory=set)
     unmanaged_files: set[Path] = field(default_factory=set)
     tracked_files: set[Path] = field(default_factory=set)
+    # Generated files whose content changed since DeepDoc recorded them.
+    modified_files: set[Path] = field(default_factory=set)
+    # True when an earlier run recorded this directory as its own output.
+    claimed: bool = False
 
     @property
     def state(self) -> str:
@@ -54,7 +65,16 @@ class RootInspection:
 
     @property
     def safe_for_generation(self) -> bool:
-        return self.state in {"missing", "empty", "deepdoc_only"}
+        if self.state in {"missing", "empty", "deepdoc_only"}:
+            return True
+        # Pages and components people add to DeepDoc's own directory are never
+        # written to, so only edits to generated files are at risk.
+        return self.claimed and not self.modified_files
+
+    @property
+    def foreign_files(self) -> set[Path]:
+        """Files that DeepDoc did not write and must not overwrite."""
+        return self.unmanaged_files | self.tracked_files
 
 
 def resolve_output_paths(repo_root: Path, cfg: dict[str, Any]) -> OutputPaths:
@@ -95,6 +115,7 @@ def inspect_output_root(
         if expected_root == _repo_relative(repo_root, root)
         else set()
     )
+    inspection.claimed = expected_root == _repo_relative(repo_root, root)
     owned_hashes = ownership.get(f"{kind}_hashes", {}) if owned_rel else {}
     legacy_owned = (
         _legacy_owned_output_paths(repo_root, root) if kind == "output" else set()
@@ -102,9 +123,7 @@ def inspect_output_root(
     rewritten = (
         _rewritten_by_update(repo_root, root, ownership) if kind == "output" else set()
     )
-    all_files = [path for path in root.rglob("*") if path.is_file()]
-
-    for path in all_files:
+    for path in _iter_output_files(root):
         rel = _repo_relative(repo_root, path)
         has_ownership_record = rel in owned_rel
         expected_hash = owned_hashes.get(rel)
@@ -134,29 +153,24 @@ def inspect_output_root(
             inspection.owned_files.add(path)
         else:
             inspection.unmanaged_files.add(path)
-
-    _BUILD_ARTIFACT_DIRS = {
-        ".next",
-        "node_modules",
-        "out",
-        ".turbo",
-        ".cache",
-        "__pycache__",
-    }
-    inspection.unmanaged_files = {
-        p
-        for p in inspection.unmanaged_files
-        if not any(
-            d in _BUILD_ARTIFACT_DIRS
-            for d in (p.relative_to(root).parts if root in p.parents else p.parts)
-        )
-    }
+            if has_ownership_record:
+                inspection.modified_files.add(path)
 
     tracked = _git_tracked_paths(repo_root, root)
     inspection.tracked_files = {
         path for path in tracked if path not in inspection.owned_files
     }
     return inspection
+
+
+def _iter_output_files(root: Path) -> Iterator[Path]:
+    """Yield files below an output root without entering build directories."""
+    for directory, names, files in os.walk(root):
+        names[:] = [name for name in names if name not in _BUILD_ARTIFACT_DIRS]
+        for name in files:
+            path = Path(directory, name)
+            if path.is_file():
+                yield path
 
 
 def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPaths:
@@ -212,6 +226,23 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
         ]
         if not unsafe:
             return paths
+
+    modified = sorted(
+        _repo_relative(repo_root, path)
+        for inspection in unsafe
+        if inspection.claimed
+        for path in inspection.modified_files
+    )
+    if modified:
+        raise click.ClickException(
+            "These generated files were edited by hand, and DeepDoc would overwrite "
+            "them:\n\n"
+            + "\n".join(f"- {path}" for path in modified[:20])
+            + (f"\n- and {len(modified) - 20} more" if len(modified) > 20 else "")
+            + "\n\nTo keep an edit, move it to a page of your own in the same folder. "
+            "To drop it, delete the file. Then run the command again. Nothing was "
+            "changed."
+        )
 
     details: list[str] = []
     for inspection in unsafe:
@@ -293,25 +324,51 @@ def record_output_ownership(
         path for path in output_files if path.exists() and path.is_file()
     }
     site_existing = {path for path in site_files if path.exists() and path.is_file()}
+    # Files edited by hand keep their old hash, which is what marks them as edited.
+    edited = {
+        kind: _edited_records(previous, kind, repo_root, root, owned)
+        for kind, root, owned in (
+            ("output", paths.output_dir, output_existing),
+            ("site", paths.site_dir, site_existing),
+        )
+    }
     payload = {
         "schema_version": _OWNERSHIP_SCHEMA_VERSION,
         "output_dir": _repo_relative(repo_root, paths.output_dir),
         "site_dir": _repo_relative(repo_root, paths.site_dir),
         "output_files": sorted(
-            _repo_relative(repo_root, path) for path in output_existing
+            {_repo_relative(repo_root, path) for path in output_existing}
+            | set(edited["output"])
         ),
-        "site_files": sorted(_repo_relative(repo_root, path) for path in site_existing),
+        "site_files": sorted(
+            {_repo_relative(repo_root, path) for path in site_existing}
+            | set(edited["site"])
+        ),
         "output_hashes": {
-            _repo_relative(repo_root, path): _file_hash(path)
-            for path in output_existing
+            **edited["output"],
+            **{_repo_relative(repo_root, p): _file_hash(p) for p in output_existing},
         },
         "site_hashes": {
-            _repo_relative(repo_root, path): _file_hash(path) for path in site_existing
+            **edited["site"],
+            **{_repo_relative(repo_root, p): _file_hash(p) for p in site_existing},
         },
     }
     _ownership_path(repo_root).write_text(
         json.dumps(payload, indent=2) + "\n", encoding="utf-8"
     )
+
+
+def _edited_records(
+    previous: dict[str, Any], kind: str, repo_root: Path, root: Path, owned: set[Path]
+) -> dict[str, str]:
+    if previous.get(f"{kind}_dir") != _repo_relative(repo_root, root):
+        return {}
+    current = {_repo_relative(repo_root, path) for path in owned}
+    return {
+        rel: recorded
+        for rel, recorded in previous.get(f"{kind}_hashes", {}).items()
+        if rel not in current and (repo_root / rel).is_file()
+    }
 
 
 def _load_ownership(repo_root: Path) -> dict[str, Any]:
@@ -476,17 +533,9 @@ def _is_legacy_deepdoc_site_file(root: Path, path: Path) -> bool:
             return False
     if rel.startswith("openapi/deepdoc-openapi-") or rel == "openapi/manifest.json":
         return True
-    try:
-        from .site.builder.next_builder import _TEMPLATE_DIR
+    from .site.builder.next_builder import _TEMPLATE_DIR
 
-        template_paths = {
-            candidate.relative_to(_TEMPLATE_DIR).as_posix()
-            for candidate in _TEMPLATE_DIR.rglob("*")
-            if candidate.is_file()
-        }
-    except Exception:
-        return False
-    if rel not in template_paths:
+    if not (_TEMPLATE_DIR / rel).is_file():
         return False
     try:
         return path.read_bytes() == (_TEMPLATE_DIR / rel).read_bytes()
@@ -516,10 +565,12 @@ def _git_tracked_paths(repo_root: Path, root: Path) -> set[Path]:
 def _remove_empty_directories(root: Path) -> None:
     if not root.exists():
         return
+    directories: list[Path] = []
+    for parent, names, _files in os.walk(root):
+        names[:] = [name for name in names if name not in _BUILD_ARTIFACT_DIRS]
+        directories.extend(Path(parent, name) for name in names)
     for directory in sorted(
-        (path for path in root.rglob("*") if path.is_dir()),
-        key=lambda path: len(path.parts),
-        reverse=True,
+        directories, key=lambda path: len(path.parts), reverse=True
     ):
         try:
             directory.rmdir()

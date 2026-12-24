@@ -39,9 +39,11 @@ from .manifest import Manifest
 from .output_safety import (
     assert_safe_for_generation,
     generated_output_files,
+    inspect_output_root,
     record_output_ownership,
     resolve_output_paths,
 )
+from .planner.plan_edits import avoid_handwritten_pages
 from .openapi import (
     extract_endpoints_from_spec,
     find_openapi_specs,
@@ -54,7 +56,12 @@ from .persistence_v2 import (
     cleanup_stale_generated_files,
     deepdoc_state_lock,
     load_changelog,
+    begin_generation,
     load_generation_ledger,
+    load_sync_state,
+    pending_pages,
+    save_plan,
+    unfinished_commit,
     load_plan,
     prune_generation_ledger,
     save_all,
@@ -318,14 +325,21 @@ class PipelineV2:
         stats: dict[str, Any] = {}
         phase_timings: dict[str, float] = {}
         previous_ledger = load_generation_ledger(self.repo_root) if reconcile else {}
+        handwritten = inspect_output_root(
+            self.repo_root, self.output_dir, kind="output"
+        ).foreign_files
 
         scan = self._scan_repository(phase_timings)
         stats["files_scanned"] = scan.total_files
-        plan = self._reuse_or_create_plan(scan, phase_timings, force=force)
+        plan, resumed = self._reuse_or_create_plan(scan, phase_timings, force=force)
+        plan = avoid_handwritten_pages(plan, self.output_dir, handwritten)
+        planned_commit = self._start_generation(plan, resumed=resumed)
         stats["pages_planned"] = len(plan.pages)
         self._print_coverage(scan, plan)
 
-        gen_results = self._generate_pages(scan, plan, phase_timings, force=force)
+        gen_results = self._generate_pages(
+            scan, plan, phase_timings, force=not resumed
+        )
         generation_summary = summarize_generation_results(gen_results)
         self._record_generation_stats(stats, generation_summary)
         self._link_glossary_if_available()
@@ -343,7 +357,12 @@ class PipelineV2:
         stats["site"] = 1
         chatbot_sync_ok = self._sync_chatbot(scan, plan, openapi_ready, stats)
         self._save_generation_baseline(
-            plan, gen_results, generation_summary, chatbot_sync_ok, stats
+            plan,
+            gen_results,
+            generation_summary,
+            chatbot_sync_ok,
+            stats,
+            planned_commit=planned_commit,
         )
         if not chatbot_sync_ok:
             stats["status"] = (
@@ -372,7 +391,8 @@ class PipelineV2:
 
     def _reuse_or_create_plan(
         self, scan: RepoScan, phase_timings: dict[str, float], *, force: bool
-    ) -> DocPlan:
+    ) -> tuple[DocPlan, bool]:
+        """Return the plan and whether it continues an earlier, unfinished run."""
         # A compatible saved plan lets interrupted generation resume without another planner call.
         cached_plan = None if force else load_plan(self.repo_root)
         if cached_plan is not None and hasattr(cached_plan, "buckets"):
@@ -391,7 +411,7 @@ class PipelineV2:
                         border_style="dim",
                     )
                 )
-                return plan
+                return plan, True
 
         console.print(
             Panel(
@@ -408,7 +428,28 @@ class PipelineV2:
                 repo_root=self.repo_root,
             )
         phase_timings["plan"] = time.perf_counter() - phase_start
-        return plan
+        return plan, False
+
+    def _start_generation(self, plan: DocPlan, *, resumed: bool) -> str:
+        """Save the plan before paying for pages, and return the commit it covers."""
+        if resumed:
+            return unfinished_commit(load_sync_state(self.repo_root))
+        save_plan(plan, self.repo_root)
+        begin_generation(self.repo_root)
+        try:
+            import git as _git
+
+            commit = str(_git.Repo(self.repo_root).head.commit.hexsha)
+        except Exception:
+            return ""  # Not a git repository, or one without commits.
+        save_sync_state(
+            self.repo_root,
+            commit_sha=commit,
+            status="in_progress",
+            advance_baseline=False,
+            planned_commit=commit,
+        )
+        return commit
 
     def _generate_pages(
         self,
@@ -434,7 +475,8 @@ class PipelineV2:
         )
         phase_start = time.perf_counter()
         with self.telemetry.span("pipeline.generate_pages"):
-            gen_results = engine.generate_all(force=force)
+            retry = set(pending_pages(plan, self.repo_root, self.output_dir))
+            gen_results = engine.generate_all(force=force, retry=retry)
         phase_timings["generate"] = time.perf_counter() - phase_start
         from .generator.consistency import CrossBucketConsistencyPass
 
@@ -456,6 +498,7 @@ class PipelineV2:
     ) -> None:
         stats["pages_generated"] = generation_summary.succeeded
         stats["pages_failed"] = generation_summary.failed
+        stats["failed_slugs"] = list(generation_summary.failed_slugs)
         stats["pages_skipped"] = generation_summary.skipped
         stats["pages_invalid"] = generation_summary.invalid
         stats["pages_degraded"] = generation_summary.degraded
@@ -604,13 +647,16 @@ class PipelineV2:
         generation_summary: GenerationSummary,
         chatbot_sync_ok: bool,
         stats: dict[str, Any],
+        *,
+        planned_commit: str = "",
     ) -> None:
         final_sync_start = time.perf_counter()
         try:
             import git as _git
 
             _repo = _git.Repo(self.repo_root)
-            head_sha = _repo.head.commit.hexsha
+            # A resumed run documents the commit it was planned from.
+            head_sha = planned_commit or _repo.head.commit.hexsha
             plan_version = "v2_buckets" if hasattr(plan, "buckets") else "v1_legacy"
             overall_status = generation_summary.status
             if not chatbot_sync_ok:
@@ -894,8 +940,12 @@ class PipelineV2:
             return
 
         rewritten = 0
-        for md_path in self.output_dir.rglob("*.md"):
-            if md_path.name == "domain-glossary.md":
+        for md_path in sorted(generated_output_files(self.output_dir)):
+            # Hand-written pages are never edited.
+            if md_path.suffix != ".md" or md_path.name in {
+                "domain-glossary.md",
+                "whats-changed.md",
+            }:
                 continue
             try:
                 original = md_path.read_text(encoding="utf-8")
@@ -1217,10 +1267,25 @@ class PipelineV2:
                 f"  Warnings:         [cyan]{stats.get('page_warnings', 0)}[/cyan]\n"
             )
 
+        failed = int(stats.get("pages_failed", 0) or 0)
+        generated = int(stats.get("pages_generated", 0) or 0)
+        if not failed:
+            headline, color = "Documentation generated!", "green"
+        elif generated:
+            headline, color = f"Finished with {failed} failed page(s)", "yellow"
+        else:
+            headline, color = "No pages were generated", "red"
+        if failed:
+            quality_line = f"  Pages failed:     [red]{failed}[/red]\n{quality_line}"
+        if stats.get("pages_skipped"):
+            quality_line = (
+                f"  Already current:  [cyan]{stats['pages_skipped']}[/cyan]\n"
+                f"{quality_line}"
+            )
         console.print()
         console.print(
             Panel.fit(
-                f"[bold green]Documentation generated![/bold green]\n\n"
+                f"[bold {color}]{headline}[/bold {color}]\n\n"
                 f"  Files scanned:    [cyan]{stats.get('files_scanned', 0)}[/cyan]\n"
                 f"  Pages planned:    [cyan]{stats.get('pages_planned', 0)}[/cyan]\n"
                 f"  Pages generated:  [cyan]{stats.get('pages_generated', 0)}[/cyan]\n"
@@ -1230,7 +1295,7 @@ class PipelineV2:
                 f"  API reference:    [cyan]{'yes' if stats.get('playground') else 'no'}[/cyan]\n\n"
                 f"[dim]Preview: [bold]deepdoc serve[/bold]  |  Deploy: [bold]deepdoc deploy[/bold][/dim]",
                 title="DeepDoc",
-                border_style="green",
+                border_style=color,
             )
         )
 

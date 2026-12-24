@@ -22,6 +22,7 @@ from rich.progress import (
 
 from ..llm import LLMClient
 from ..plan_contract import bucket_output_path, validate_plan_contract
+from ..persistence.ledger import save_generation_ledger
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..scanner import _build_import_lookup, _normalize_import
 from .page_lifecycle import (
@@ -56,6 +57,7 @@ class GenerationSummary:
     invalid: int = 0
     degraded: int = 0
     warnings_total: int = 0
+    failed_slugs: list[str] = field(default_factory=list)
     invalid_slugs: list[str] = field(default_factory=list)
     degraded_slugs: list[str] = field(default_factory=list)
 
@@ -73,6 +75,7 @@ def summarize_generation_results(results: list[GenerationResult]) -> GenerationS
     for result in results:
         if result.error:
             summary.failed += 1
+            summary.failed_slugs.append(result.bucket.slug)
         elif result.content:
             summary.succeeded += 1
             validation = getattr(result, "validation", None)
@@ -126,7 +129,9 @@ class BucketGenerationEngine(PageWorker):
         self.local_dev_warnings: list[str] = []
         self._import_lookup = _build_import_lookup(set(self.scan.file_summaries.keys()))
 
-    def generate_all(self, force: bool = False) -> list[GenerationResult]:
+    def generate_all(
+        self, force: bool = False, retry: set[str] | None = None
+    ) -> list[GenerationResult]:
         """Generate all pages. Returns results for each bucket.
 
         Strategy:
@@ -134,7 +139,10 @@ class BucketGenerationEngine(PageWorker):
         - Within each priority group, generate pages in parallel
         - Apply rate limiting between batches
         - Validate and post-process each result
+
+        ``retry`` names pages to write even when their sources are unchanged.
         """
+        retry = retry or set()
         results_by_slug: dict[str, GenerationResult] = {}
         validate_plan_contract(self.contract_plan)
         buckets = sorted(self.plan.buckets, key=lambda b: b.priority)
@@ -156,6 +164,7 @@ class BucketGenerationEngine(PageWorker):
             float(self.cfg.get("manifest_checkpoint_seconds", 15.0)),
         )
         pending_manifest_pages = 0
+        unsaved: list[GenerationResult] = []
         last_manifest_save = time.monotonic()
 
         with Progress(
@@ -175,7 +184,11 @@ class BucketGenerationEngine(PageWorker):
                         task, description=f"[dim]Queuing {bucket.title}...[/dim]"
                     )
 
-                    if not force and not self._bucket_is_stale(bucket, _manifest):
+                    if (
+                        not force
+                        and bucket.slug not in retry
+                        and not self._bucket_is_stale(bucket, _manifest)
+                    ):
                         results_by_slug[bucket.slug] = GenerationResult(
                             bucket=bucket,
                             content=None,
@@ -232,13 +245,14 @@ class BucketGenerationEngine(PageWorker):
                                 f"{result.elapsed_seconds:.1f}s)[/dim]{warnings}"
                             )
                             self._checkpoint_manifest(_manifest, result)
+                            unsaved.append(result)
                             pending_manifest_pages += 1
                             if (
                                 pending_manifest_pages >= checkpoint_pages
                                 or time.monotonic() - last_manifest_save
                                 >= checkpoint_seconds
                             ):
-                                _manifest.save()
+                                self._save_progress(_manifest, unsaved)
                                 pending_manifest_pages = 0
                                 last_manifest_save = time.monotonic()
                     except Exception as e:
@@ -254,7 +268,7 @@ class BucketGenerationEngine(PageWorker):
                     progress.advance(task)
 
         if pending_manifest_pages:
-            _manifest.save()
+            self._save_progress(_manifest, unsaved)
 
         results = [
             results_by_slug[bucket.slug]
@@ -286,7 +300,7 @@ class BucketGenerationEngine(PageWorker):
                     + "\n".join(
                         f"  • [yellow]{slug}[/yellow]" for slug in all_stub_slugs
                     )
-                    + "\n\n[dim]Re-run [bold]deepdoc generate[/bold] to retry these pages.[/dim]",
+                    + "\n\n[dim]Run [bold]deepdoc generate[/bold] again to retry only these pages.[/dim]",
                     title="[red]Stub Pages",
                     border_style="red",
                 )
@@ -297,6 +311,17 @@ class BucketGenerationEngine(PageWorker):
         self._print_coverage_report(self.coverage_report)
 
         return results
+
+    def _save_progress(self, manifest: Any, unsaved: list[GenerationResult]) -> None:
+        """Record finished pages, so that an interrupted run can continue."""
+        manifest.save()
+        save_generation_ledger(
+            unsaved,
+            self.repo_root,
+            self.output_dir,
+            file_content_hashes=getattr(self.scan, "file_content_hashes", {}),
+        )
+        unsaved.clear()
 
     def _verify_local_dev_bucket(self) -> list[str]:
         setup_signals = [

@@ -27,8 +27,24 @@ def is_ollama_model(model: str) -> bool:
     return model.startswith(("ollama/", "ollama_chat/"))
 
 
+# LiteLLM waits 100 minutes by default, so a stalled request looked like a hang.
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 600.0
+
+
+def request_timeout(cfg: dict[str, Any]) -> float:
+    """Seconds to wait for a reply, or between streamed parts of one."""
+    value = cfg.get("request_timeout_seconds")
+    try:
+        seconds = float(value) if value is not None else 0.0
+    except (TypeError, ValueError):
+        seconds = 0.0
+    return seconds if seconds > 0 else DEFAULT_REQUEST_TIMEOUT_SECONDS
+
+
 def completion_request_options(
-    model: str, context_window_tokens: int
+    model: str,
+    context_window_tokens: int,
+    timeout: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Return the provider-specific arguments every completion call must send."""
     options: dict[str, Any] = {
@@ -36,6 +52,9 @@ def completion_request_options(
         # Reasoning models accept only their default temperature, and LiteLLM
         # raises before sending unless unsupported parameters are dropped.
         "drop_params": True,
+        "timeout": timeout,
+        # Most callers retry as well, and retries inside the provider SDK multiply.
+        "max_retries": 1,
     }
     if is_ollama_model(model):
         # LiteLLM's `ollama/` route reports truncated output as a normal stop;

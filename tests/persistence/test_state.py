@@ -171,7 +171,7 @@ def test_partial_generate_does_not_advance_baseline(tmp_repo):
         def __init__(self, *args, **kwargs):
             pass
 
-        def generate_all(self, force=False):
+        def generate_all(self, force=False, retry=None):
             return gen_results
 
         def update_manifest(self, results):

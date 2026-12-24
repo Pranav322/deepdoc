@@ -59,6 +59,7 @@ from .specializations import (
     _ensure_database_runtime_and_interface_buckets,
 )
 from .page_groups import descriptive_title, file_lines, is_folder_title
+from .plan_edits import keep_single_introduction
 from .unit_boundaries import (
     compute_boundary_stubs,
     local_call_edges,
@@ -529,6 +530,7 @@ def _apply_global_plan_stage(
     which namespacing keeps contract-valid but duplicates content that
     should be one consolidated global set.
     """
+    plan = keep_single_introduction(plan)
     plan = _ensure_database_runtime_and_interface_buckets(plan, scan, cfg)
     step_start = time.perf_counter()
     plan = _attach_flow_hints_to_cluster_buckets(plan, scan, cfg)

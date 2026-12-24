@@ -27,6 +27,7 @@ def save_sync_state(
     generator_version: str = "v2_buckets",
     engine_fingerprint: str = ENGINE_FINGERPRINT,
     advance_baseline: bool = True,
+    planned_commit: str | None = None,
 ) -> None:
     """Write .deepdoc/state.json to track the last synced commit.
 
@@ -37,6 +38,8 @@ def save_sync_state(
         generator_version: Plan version used ("v2_buckets" | "v1_legacy").
         advance_baseline: If True, update last_synced_commit. If False, only
             update last_attempted_commit (used for partial/failed runs).
+        planned_commit: Commit the current plan was made from. A resumed run
+            syncs to it, so that `update` still sees everything committed since.
     """
     state = _state_dir(repo_root)
     path = state / STATE_FILE
@@ -53,11 +56,27 @@ def save_sync_state(
     data["generator_version"] = generator_version
     data["engine_fingerprint"] = engine_fingerprint
 
+    if planned_commit:
+        data["planned_commit"] = planned_commit
     if advance_baseline:
+        data.pop("planned_commit", None)
         data["last_synced_commit"] = commit_sha
         data["synced_at"] = _now_iso()
 
     atomic_write_json(path, data)
+
+
+def unfinished_commit(state: dict[str, Any] | None) -> str:
+    """Commit of a full run that has not finished yet, or "" when there is none."""
+    state = state or {}
+    if state.get("status") not in {"in_progress", "partial", "failed"}:
+        return ""
+    if state.get("planned_commit"):
+        return str(state["planned_commit"])
+    # DeepDoc 0.7.4 and older recorded only the attempt.
+    if not state.get("last_synced_commit"):
+        return str(state.get("last_attempted_commit") or "")
+    return ""
 
 
 def load_sync_state(repo_root: Path) -> dict[str, Any] | None:

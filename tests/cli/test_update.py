@@ -33,11 +33,11 @@ def test_update_requires_saved_baseline_without_since(
     assert "No sync baseline found" in result.output
 
 
-def test_update_after_partial_generate_points_to_force(
+def test_update_after_partial_generate_points_to_generate(
     monkeypatch, tmp_path: Path
 ) -> None:
-    """A partial first generate leaves no synced baseline, and plain `generate`
-    refuses over existing docs, so the error must name `generate --force`."""
+    """A partial first generate leaves no synced baseline. Plain `generate`
+    finishes the remaining pages, so the error must name it."""
     monkeypatch.setattr(
         cli,
         "_load_or_exit",
@@ -60,7 +60,7 @@ def test_update_after_partial_generate_points_to_force(
     result = CliRunner().invoke(cli.main, ["update"])
 
     assert result.exit_code != 0
-    assert "deepdoc generate --force" in result.output
+    assert "Run `deepdoc generate` to finish" in result.output
     assert "partial" in result.output
 
 

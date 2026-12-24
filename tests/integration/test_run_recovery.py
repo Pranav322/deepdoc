@@ -1,0 +1,215 @@
+"""Generate, update and clean after failures, builds and hand-written pages."""
+
+from __future__ import annotations
+
+from datetime import datetime
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+from click.testing import CliRunner
+import pytest
+
+from deepdoc.cli import main
+from deepdoc.generator.consistency import CONSISTENCY_SYSTEM
+from deepdoc.llm import LLMClient
+from deepdoc.persistence_v2 import load_plan, load_sync_state
+from deepdoc.planner.common import ASSIGN_SYSTEM, CLASSIFY_SYSTEM, PROPOSE_SYSTEM
+from deepdoc.planner.plan_edits import is_introduction
+
+INTRO = {
+    "slug": "overview",
+    "title": "Overview",
+    "bucket_type": "system",
+    "section": "Overview",
+    "description": "What the shop does",
+    "candidate_files": [],
+    "generation_hints": {"is_introduction_page": True},
+}
+ORDERS = {
+    "slug": "workflow",
+    "title": "Workflow",
+    "bucket_type": "feature",
+    "section": "Core",
+    "description": "Pricing",
+    "candidate_files": ["orders.py"],
+}
+
+
+class Project:
+    def __init__(self, root: Path, monkeypatch) -> None:
+        self.root = root
+        self.docs = root / "deepdoc-docs"
+        self.site = root / "deepdoc-site"
+        self.buckets = [INTRO, ORDERS]
+        self.failing: set[str] = set()
+        self.calls: list[str] = []
+        self.price = 0
+        repo = Mock()
+        repo.remotes.origin.url = ""
+        self.head = repo.head.commit
+        self.head.committed_datetime = datetime(2026, 1, 1)
+        self.head.message = "Change the price"
+        repo.commit.return_value = self.head
+        repo.git.diff.return_value = "M\torders.py"
+        monkeypatch.setattr("git.Repo", Mock(return_value=repo))
+        monkeypatch.setattr(
+            LLMClient, "complete", lambda _, system, user: self.reply(system, user)
+        )
+        monkeypatch.chdir(root)
+        config = {
+            "llm": {
+                "provider": "test",
+                "model": "test",
+                "context_window_tokens": 128000,
+                "max_output_tokens": 16000,
+            },
+            "max_parallel_workers": 1,
+        }
+        (root / ".deepdoc.yaml").write_text(json.dumps(config))
+
+    def reply(self, system: str, user: str) -> str:
+        if system == CLASSIFY_SYSTEM:
+            self.calls.append("plan")
+            return json.dumps({"repo_profile": {}, "cluster_names": {}})
+        if system == PROPOSE_SYSTEM:
+            return json.dumps({"buckets": self.buckets, "nav_structure": {}})
+        if system == ASSIGN_SYSTEM:
+            assigned = [{"slug": "workflow", "owned_files": ["orders.py"]}]
+            return json.dumps({"buckets": assigned, "skipped_files": []})
+        if system == CONSISTENCY_SYSTEM:
+            return "[]"
+        self.calls.append("page")
+        if any(title in user for title in self.failing):
+            raise RuntimeError("invalid request")
+        return "# Page\n\n## Overview\n\n" + "`orders.py` returns the price. " * 40
+
+    def run(self, *args: str):
+        """Commit a source change, then run a command."""
+        self.price += 1
+        self.calls.clear()
+        self.head.hexsha = f"{self.price:x}" * 40
+        (self.root / "orders.py").write_text(f"def price():\n    return {self.price}\n")
+        return CliRunner().invoke(main, list(args))
+
+    def ok(self, *args: str) -> str:
+        result = self.run(*args)
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    def build_site(self) -> None:
+        """Leave the files that npm and `next build` create."""
+        for name in ("package-lock.json", "next-env.d.ts", "node_modules/a/index.js"):
+            path = self.site / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch) -> Project:
+    return Project(tmp_path, monkeypatch)
+
+
+def test_update_and_clean_work_after_the_site_was_built(project) -> None:
+    project.ok("generate")
+    project.build_site()
+    project.ok("update")
+    project.ok("update")
+    project.ok("generate", "--clean", "--yes")
+    assert (project.docs / "workflow.md").is_file()
+    assert (project.site / "package-lock.json").is_file()
+    project.ok("update")
+
+
+def test_handwritten_pages_survive_every_command(project) -> None:
+    project.ok("generate")
+    runbook = project.docs / "runbook.md"
+    runbook.write_text("# Runbook\n\nThe price is set by orders.\n")
+    for command in (["update"], ["generate", "--force"], ["generate", "--clean", "-y"]):
+        project.ok(*[c if c != "-y" else "--yes" for c in command])
+        assert runbook.read_text() == "# Runbook\n\nThe price is set by orders.\n"
+
+
+def test_planned_page_moves_aside_for_a_handwritten_one(project) -> None:
+    project.ok("generate")
+    page = project.docs / "refunds.md"
+    page.write_text("# Our refund policy\n")
+    project.buckets = [INTRO, {**ORDERS, "slug": "refunds", "title": "Refunds"}]
+    project.ok("generate", "--force")
+    assert page.read_text() == "# Our refund policy\n"
+    assert (project.docs / "refunds-2.md").is_file()
+
+
+def test_edited_page_stops_a_clean_before_anything_is_deleted(project) -> None:
+    project.ok("generate")
+    page = project.docs / "workflow.md"
+    page.write_text(page.read_text() + "\nA note added by hand.\n")
+    before = sorted(project.docs.iterdir())
+    for command in (["generate", "--clean", "--yes"], ["update"], ["update"]):
+        result = project.run(*command)
+        assert result.exit_code == 1
+        assert "edited by hand" in result.output and "workflow.md" in result.output
+    assert sorted(project.docs.iterdir()) == before
+    assert load_plan(project.root) is not None
+
+
+def test_two_introductions_become_one(project) -> None:
+    project.buckets = [INTRO, {**INTRO, "slug": "welcome", "title": "Welcome"}, ORDERS]
+    project.ok("generate")
+    plan = load_plan(project.root)
+    assert [b.slug for b in plan.buckets if is_introduction(b)] == ["overview"]
+    assert "welcome" not in {b.slug for b in plan.buckets}
+
+
+def test_repeated_slugs_keep_both_pages(project) -> None:
+    project.buckets = [INTRO, ORDERS, {**ORDERS, "title": "Invoices"}]
+    project.ok("generate")
+    titles = {b.slug: b.title for b in load_plan(project.root).buckets}
+    assert titles["workflow"] == "Workflow"
+    assert titles["workflow-2"] == "Invoices"
+
+
+def test_failed_update_keeps_the_published_page_and_exits_with_an_error(
+    project,
+) -> None:
+    project.ok("generate")
+    page = project.docs / "workflow.md"
+    published = page.read_text()
+    project.failing = {"Workflow"}
+    result = project.run("update")
+    assert result.exit_code == 1
+    assert "workflow" in result.output
+    assert page.read_text() == published
+    project.failing = set()
+    project.ok("update")
+    assert page.read_text() != published
+
+
+def test_generate_continues_after_a_failed_page(project) -> None:
+    project.failing = {"**Title**: Workflow", "Workflow"}
+    failed = project.run("generate")
+    assert failed.exit_code == 1
+    assert "Documentation generated!" not in failed.output
+    planned_commit = project.head.hexsha
+    project.failing = set()
+
+    output = project.ok("generate")
+
+    assert "Continuing the last run" in output
+    assert "plan" not in project.calls
+    # Later commits stay visible to `update`.
+    assert load_sync_state(project.root)["last_synced_commit"] == planned_commit
+    project.ok("update")
+
+
+def test_generate_continues_after_an_interruption(project, monkeypatch) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "deepdoc.pipeline_v2.BucketGenerationEngine.generate_all",
+            Mock(side_effect=KeyboardInterrupt),
+        )
+        assert project.run("generate").exit_code != 0
+    assert load_plan(project.root) is not None
+    project.ok("generate")
+    assert "plan" not in project.calls
+    assert (project.docs / "workflow.md").is_file()

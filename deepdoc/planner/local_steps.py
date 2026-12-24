@@ -32,6 +32,7 @@ from .heuristics import (
 )
 from .partitioning import PlanningUnit, UnitNeedsSplit
 from .unit_boundaries import format_boundary_stubs
+from .plan_edits import unique_proposal_slugs
 from .utils import (
     _build_named_clusters_str,
     _fix_slug_cluster_sections,
@@ -239,7 +240,9 @@ class LocalPlanningSteps:
             )
             return None
 
-        proposal = _refine_proposal(proposal, scan, classification)
+        proposal = unique_proposal_slugs(
+            _refine_proposal(unique_proposal_slugs(proposal), scan, classification)
+        )
         _print_proposal_summary(proposal)
         return proposal
 

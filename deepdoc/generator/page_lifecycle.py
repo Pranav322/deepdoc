@@ -119,6 +119,15 @@ def _merge_frontmatter_fields(content: str, fields: dict[str, Any]) -> str:
     return prefix + "\n".join(merged) + "\n\n" + body
 
 
+def _holds_a_page(doc_path: Path) -> bool:
+    """True when a real page, rather than a stub, is already published there."""
+    try:
+        header = doc_path.read_text(encoding="utf-8", errors="replace")[:20_000]
+    except OSError:
+        return False
+    return "stub: true" not in header and 'deepdoc_status: "stub"' not in header
+
+
 class PageWorker:
     """Generate one bucket using the shared scan, evidence indexes and link maps.
 
@@ -469,6 +478,13 @@ class PageWorker:
 
         except Exception as e:
             elapsed = time.time() - start
+            doc_path = self.output_dir / bucket_output_path(bucket)
+            if _holds_a_page(doc_path):
+                return GenerationResult(
+                    bucket=bucket,
+                    error=f"LLM failed, kept the previous version: {e}",
+                    elapsed_seconds=elapsed,
+                )
             # Graceful degradation: generate a stub page
             stub = self._generate_stub_page(bucket)
             stub = self._add_provenance_frontmatter(
@@ -478,7 +494,6 @@ class PageWorker:
                 None,
                 status="stub",
             )
-            doc_path = self.output_dir / bucket_output_path(bucket)
             doc_path.parent.mkdir(parents=True, exist_ok=True)
             doc_path.write_text(stub, encoding="utf-8")
 

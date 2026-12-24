@@ -13,9 +13,17 @@ from typing import Any, Callable
 import click
 
 from .config import CONFIG_FILE
+from .persistence_v2 import (
+    load_plan,
+    load_sync_state,
+    pending_pages,
+    unfinished_commit,
+)
+from .plan_contract import bucket_output_path
 from .output_safety import (
     clean_owned_outputs,
     inspect_output_root,
+    record_output_ownership,
     resolve_output_paths,
 )
 
@@ -86,7 +94,7 @@ def resolve_update_baseline(
             "The last `deepdoc generate` finished with status "
             f"'{sync_state.get('status', 'partial')}', so there is no synced "
             "baseline to update from yet.\n"
-            "Run `deepdoc generate --force` to regenerate everything, then use "
+            "Run `deepdoc generate` to finish the remaining pages, then use "
             "`deepdoc update` for later changes."
         )
     raise click.ClickException(
@@ -99,8 +107,31 @@ def inspect_output_state(repo_root: Path, output_dir: Path) -> dict[str, bool]:
     inspection = inspect_output_root(repo_root, output_dir, kind="output")
     return {
         "has_files": output_dir.exists() and any(output_dir.iterdir()),
-        "deepdoc_managed": inspection.state == "deepdoc_only",
+        "deepdoc_managed": bool(inspection.owned_files),
     }
+
+
+def unfinished_pages(repo_root: Path, output_dir: Path) -> list[str]:
+    """Pages still owed by a run that was interrupted or had failures."""
+    if not unfinished_commit(load_sync_state(repo_root)):
+        return []
+    plan = load_plan(repo_root)
+    if plan is None or not getattr(plan, "buckets", None):
+        return []
+    return pending_pages(plan, repo_root, output_dir)
+
+
+def fail_on_failed_pages(stats: dict[str, Any], *, retry_command: str) -> None:
+    """Exit with an error that names the pages that could not be written."""
+    failed = list(stats.get("failed_slugs") or [])
+    count = max(len(failed), int(stats.get("pages_failed", 0) or 0))
+    if not count:
+        return
+    names = ", ".join(failed[:10]) + (" and more" if len(failed) > 10 else "")
+    raise click.ClickException(
+        f"{count} page(s) failed" + (f": {names}" if names else "") + ".\n"
+        f"Finished pages are saved. Run `{retry_command}` to retry only what is missing."
+    )
 
 
 def cleanup_targets(repo_root: Path, include_config: bool = False) -> list[Path]:
@@ -161,12 +192,21 @@ def wipe_deepdoc_output(
     include_config: bool = False,
 ) -> None:
     """Remove only DeepDoc-owned outputs and state paths."""
+    paths = resolve_output_paths(repo_root, cfg)
     clean_owned_outputs(repo_root, cfg)
     for path in cleanup_targets(repo_root, include_config=include_config):
         if path.is_dir():
             shutil.rmtree(path)
             continue
         path.unlink()
+    if not include_config and (paths.output_dir.exists() or paths.site_dir.exists()):
+        # The directories stay DeepDoc's own. Without this, files left in them
+        # would make the rebuild refuse to start.
+        record_output_ownership(repo_root, paths, output_files=set(), site_files=set())
+
+
+def _is_stub(page: Path) -> bool:
+    return "stub: true" in page.read_text(encoding="utf-8", errors="replace")[:20_000]
 
 
 def deployment_quality_issues(
@@ -177,7 +217,18 @@ def deployment_quality_issues(
     soft: list[str] = []
 
     quality_path = repo_root / ".deepdoc" / "generation_quality.json"
-    if quality_path.exists():
+    plan = load_plan(repo_root)
+    if plan is not None and getattr(plan, "buckets", None):
+        # The quality file describes the last full run. An update may have repaired
+        # its pages since, so look at the pages themselves.
+        for slug in pending_pages(plan, repo_root, output_dir):
+            bucket = next(b for b in plan.buckets if b.slug == slug)
+            page = output_dir / bucket_output_path(bucket)
+            if page.is_file() and not _is_stub(page):
+                soft.append(f"{slug} could not be refreshed and shows an older version")
+            else:
+                hard.append(f"page failed to generate: {slug}")
+    elif quality_path.exists():
         try:
             payload = json.loads(quality_path.read_text(encoding="utf-8"))
         except Exception:

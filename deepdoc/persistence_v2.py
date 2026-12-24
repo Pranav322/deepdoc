@@ -33,6 +33,8 @@ from .persistence.io import (
     deepdoc_state_lock,
 )
 from .persistence.ledger import (
+    begin_generation,
+    pending_pages,
     _doc_quality_requires_regeneration,
     _fallback_doc_path,
     _prune_empty_parents,
@@ -64,6 +66,7 @@ from .persistence.sync_state import (
     load_sync_state,
     save_sync_receipt,
     save_sync_state,
+    unfinished_commit,
 )
 
 

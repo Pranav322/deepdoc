@@ -295,8 +295,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "continuation_context_chars": 12000,
         },
         "embeddings": {
-            "backend": "fastembed",
-            # Local model — runs offline, no API key. This is an explicit choice; swap to any model from:
+            # Local, no API key: "model2vec" is fast, "fastembed" is more accurate but
+            # can take hours on a large repository. "litellm" uses a hosted model.
+            "backend": "model2vec",
+            "model2vec_model": "minishlab/blink-code-16M-int8",
             # https://qdrant.github.io/fastembed/examples/Supported_Models/
             "fastembed_model": "nomic-ai/nomic-embed-text-v1.5",
             "fastembed_batch_size": 4,

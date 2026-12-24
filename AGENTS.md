@@ -176,6 +176,9 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   capabilities; only an inherited one inherits `llm.*`.
 - Endpoints (`chatbot/routes.py`): `/query`, `/deep`, their `/stream` variants,
   `/query-context`, `/health`. Streams use a 30s timeout with `ping` keepalives.
+- `chatbot/local_models.py` owns the local embedding models: `model2vec` (default,
+  fast) and `fastembed` (accurate, slow). Similarity limits belong to a model; measure
+  them before you change the default.
 - `evidence[]` is source proof (path plus line range). `references[]` is docs only.
 - The chatbot is opt-in. With `chatbot.enabled: false` nothing chatbot-related
   is scaffolded.

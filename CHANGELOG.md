@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+### Chatbot
+
+- Indexing with the default settings takes seconds. The default local embedding model is now `blink-code-16M`, a small model made for code search (17 MB to download). The previous default could take hours on a large repository.
+- The previous model is still there. It finds the right code more often and is much slower. `deepdoc generate` says so, with an estimate for your repository, and shows how to switch: `deepdoc config set chatbot.embeddings.backend fastembed`, then `deepdoc update`.
+- Updates embed only text that changed, and a run that was interrupted continues with the next part of the index. This also saves money with a hosted embedding model.
+- The slow model shows its progress.
+- "Is this question about the project?" and the confidence of deep answers use limits that fit the embedding model.
+- An index that was built with another embedding model is not searched. The backend asks you to run `deepdoc update`.
+- The generated backend installs what its local model needs.
+
+**After upgrading:** run `pip install -U "deepdoc[chatbot]"`, then `deepdoc update`, which rebuilds the index. A config from `deepdoc init --with-chatbot` names the old model. It keeps working, and the run shows the command for the fast one.
+
 ## [0.7.6] - 2026-12-24
 
 ### Setup

@@ -108,7 +108,7 @@ def _settings_py(repo_root: Path, cfg: dict) -> str:
 def _requirements_txt() -> str:
     return "\n".join(
         [
-            "deepdoc",
+            "deepdoc[chatbot]",
             "fastapi>=0.115",
             "uvicorn>=0.30",
             "httpx>=0.27",

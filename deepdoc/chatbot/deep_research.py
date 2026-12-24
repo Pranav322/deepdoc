@@ -25,6 +25,8 @@ from time import time
 from typing import Any, Callable
 
 from ..llm import ModelCapabilityError
+from .local_models import score_bands
+
 logger = logging.getLogger(__name__)
 
 
@@ -36,7 +38,9 @@ class ResearchStep:
     answer: str
     sources: list[str] = field(default_factory=list)
     chunks_used: int = 0
-    max_similarity_score: float = 0.0  # highest raw semantic score among retrieved chunks
+    max_similarity_score: float = (
+        0.0  # highest raw semantic score among retrieved chunks
+    )
     mean_similarity_score: float = 0.0  # average raw score among retrieved chunks
 
 
@@ -90,6 +94,10 @@ class DeepResearcher:
         self.max_rounds = max_rounds
         self.mode = mode
         self.trace_callback = trace_callback
+        chat_cfg = getattr(service, "chat_cfg", None)
+        embeddings = chat_cfg.get("embeddings") if isinstance(chat_cfg, dict) else None
+        self.score_bands = score_bands(embeddings or {})
+        self.OOD_THRESHOLD = self.score_bands.out_of_scope
         self.synthesis_token_callback: "Callable[[str], None] | None" = None
 
     def _emit_trace(self, phase: str, message: str, **data: Any) -> None:
@@ -524,7 +532,10 @@ class DeepResearcher:
         user_msg = self._fit_prompt(
             system,
             required_user_msg,
-            [(f"evidence_{index}", evidence) for index, evidence in enumerate(evidence_parts)],
+            [
+                (f"evidence_{index}", evidence)
+                for index, evidence in enumerate(evidence_parts)
+            ],
             step_name="deep research initial evidence",
         )
 
@@ -536,7 +547,10 @@ class DeepResearcher:
                 prompt = self._fit_prompt(
                     system,
                     "\n\n".join(
-                        [f"{msg['role'].upper()}: {msg['content']}" for msg in turn_history]
+                        [
+                            f"{msg['role'].upper()}: {msg['content']}"
+                            for msg in turn_history
+                        ]
                     ),
                     [],
                     step_name="deep research turn",
@@ -767,7 +781,9 @@ class DeepResearcher:
                 ],
                 step_name="deep research synthesis",
             )
-            return self._complete_sub_question(system, user_msg, token_callback=self.synthesis_token_callback)
+            return self._complete_sub_question(
+                system, user_msg, token_callback=self.synthesis_token_callback
+            )
         except ModelCapabilityError:
             raise
         except Exception as e:
@@ -816,16 +832,14 @@ class DeepResearcher:
                 s.mean_similarity_score for s in steps if s.mean_similarity_score > 0.0
             )
 
-        # Score bands: calibrated against cosine similarity from nomic-embed-text.
-        # >0.70 → the top retrieved chunk is highly relevant (high confidence)
-        # 0.50–0.70 → relevant but may have gaps (medium)
-        # 0.35–0.50 → weakly relevant — answer may miss detail (low)
-        # <0.35 → out of domain — should have been caught by OOD gate (out_of_scope)
-        if max_score >= 0.70 and mean_score >= 0.50:
+        # The bands depend on the embedding model. Below the last one is out of domain,
+        # which the OOD gate should have caught.
+        bands = self.score_bands
+        if max_score >= bands.high[0] and mean_score >= bands.high[1]:
             return "high"
-        elif max_score >= 0.50 and mean_score >= 0.35:
+        elif max_score >= bands.medium[0] and mean_score >= bands.medium[1]:
             return "medium"
-        elif max_score >= 0.35:
+        elif max_score >= bands.out_of_scope:
             return "low"
         return "out_of_scope_confidence"
 

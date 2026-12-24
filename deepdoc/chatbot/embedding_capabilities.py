@@ -9,6 +9,7 @@ import math
 from typing import Any
 
 from ..llm.litellm_compat import prepare_litellm
+from .local_models import FAST_BACKEND, FAST_MODEL
 from .types import ChunkRecord
 
 
@@ -56,10 +57,14 @@ def _configured_limit(value: Any) -> int | None:
 
 def resolve_embedding_capabilities(cfg: dict[str, Any]) -> EmbeddingCapabilities:
     """Resolve local or hosted embedding input capacity without provider I/O."""
-    backend = str(cfg.get("backend") or "fastembed").strip().lower()
-    model = str(
-        cfg.get("fastembed_model") if backend == "fastembed" else cfg.get("model") or ""
-    ).strip()
+    backend = str(cfg.get("backend") or FAST_BACKEND).strip().lower()
+    if backend == FAST_BACKEND:
+        model = cfg.get("model2vec_model") or FAST_MODEL
+    elif backend == "fastembed":
+        model = cfg.get("fastembed_model")
+    else:
+        model = cfg.get("model")
+    model = str(model or "").strip()
     base_model = str(cfg.get("base_model") or "").strip()
     explicit_limit = _configured_limit(cfg.get("max_input_tokens"))
     if explicit_limit is not None:
@@ -69,6 +74,15 @@ def resolve_embedding_capabilities(cfg: dict[str, Any]) -> EmbeddingCapabilities
             capability_model=base_model or model,
             max_input_tokens=explicit_limit,
             source="configured",
+        )
+    if backend == FAST_BACKEND:
+        # Static models average token vectors and have no context window of their own.
+        return EmbeddingCapabilities(
+            backend=backend,
+            model=model,
+            capability_model=model,
+            max_input_tokens=8192,
+            source="static_model",
         )
     if backend == "fastembed":
         limit = _FASTEMBED_MAX_INPUT_TOKENS.get(model)
@@ -137,6 +151,9 @@ def _count_tokens(text: str, capabilities: EmbeddingCapabilities) -> int:
 
 def fit_embedding_text(text: str, capabilities: EmbeddingCapabilities) -> str:
     """Fit one embedding input at line boundaries without hidden char caps."""
+    # A token is at least one byte, so short texts need no tokenizer.
+    if len(text.encode("utf-8")) <= capabilities.max_input_tokens:
+        return text
     if _count_tokens(text, capabilities) <= capabilities.max_input_tokens:
         return text
     marker = "\n... [truncated for embedding]"
@@ -174,9 +191,7 @@ def fit_embedding_records(
                 record,
                 text=text,
                 chunk_hash=chunk_hash,
-                chunk_id=record.chunk_id.replace(
-                    record.chunk_hash[:8], chunk_hash[:8]
-                ),
+                chunk_id=record.chunk_id.replace(record.chunk_hash[:8], chunk_hash[:8]),
             )
         )
     return fitted

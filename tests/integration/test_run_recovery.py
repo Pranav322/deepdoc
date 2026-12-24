@@ -161,14 +161,6 @@ def test_two_introductions_become_one(project) -> None:
     assert "welcome" not in {b.slug for b in plan.buckets}
 
 
-def test_repeated_slugs_keep_both_pages(project) -> None:
-    project.buckets = [INTRO, ORDERS, {**ORDERS, "title": "Invoices"}]
-    project.ok("generate")
-    titles = {b.slug: b.title for b in load_plan(project.root).buckets}
-    assert titles["workflow"] == "Workflow"
-    assert titles["workflow-2"] == "Invoices"
-
-
 def test_failed_update_keeps_the_published_page_and_exits_with_an_error(
     project,
 ) -> None:

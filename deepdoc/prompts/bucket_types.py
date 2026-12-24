@@ -2,7 +2,8 @@
 
 from .system import CROSS_LINK_SECTION
 
-FEATURE_BUCKET_V2 = """\
+FEATURE_BUCKET_V2 = (
+    """\
 Generate **feature documentation** for a business workflow / feature area.
 
 Page: {title}
@@ -15,21 +16,17 @@ Coverage targets: {coverage_targets}
 Source files and their contents:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive feature documentation following this mandatory outline:
+Write feature documentation. Use these sections where they have something specific to say:
 
 # {title}
 
 ## Overview
 What this feature does, why it exists, and its business purpose. \
 Link to the architecture page and related features from the sitemap.
-
-## Files Covered
-Include a summary table of all source files relevant to this feature. Columns: \
-File Path, Role (handler/service/model/validator/task/config), Key Symbols, \
-and a one-line Responsibility. Sort by role importance (handlers first, then services, \
-then models, then utilities). Skip this section only if the feature has fewer than 3 files.
 
 ## Main Workflows
 Step-by-step explanation of the primary workflows in this feature. \
@@ -46,13 +43,8 @@ List all API endpoints involved in this feature. For each:
 ## Core Helpers & Business Rules
 Key functions, classes, and validation rules. For each:
 - What it does and why
-- File path (always!)
 - Important parameters and return values
-- Code example showing real usage
-- ALL conditional logic inside the function — document every feature flag, \
-guard clause, and branching path. If a function checks Redis keys, config flags, \
-user state (is_block, is_two_fa, is_exclusive), or request parameters to change \
-behavior, document each branch explicitly.
+- The flags, limits and branches that change the result for a user or caller
 
 If "Resolved Helper Functions" are provided in the source context, use their actual \
 implementation to describe behavior accurately rather than guessing.
@@ -73,16 +65,6 @@ Do not invent env vars or flags that are not present in the evidence.
 ## Edge Cases & Failure Modes
 Non-obvious behavior, error scenarios, race conditions, known limitations.
 
-## Diagrams
-Include all required diagrams: {required_diagrams}. \
-Every diagram must be Mermaid and must reference actual code artifacts.
-
-## Quick Reference
-Include a compact reference table of the most important public functions, classes, \
-and handlers in this feature. Columns: Symbol, File Path, Signature or Key Args, \
-and What It Does (one line). This is for quick scanning — keep it concise. \
-Include 5-15 entries, prioritizing handlers, service functions, and key validators.
-
 ## Constants, Enums & Status Values
 If the evidence contains enums, status constants, state machine values, or important \
 type definitions that affect this feature's behavior, list them here with their valid \
@@ -90,12 +72,12 @@ values and what each value means. Skip this section if no such constants exist i
 
 ## See Also
 Related feature, endpoint, and integration pages from the sitemap.
-
-Reference EVERY file path. Link to related pages throughout. Be deep and specific.
 """
+)
 
 
-ENDPOINT_BUCKET_V2 = """\
+ENDPOINT_BUCKET_V2 = (
+    """\
 Generate **API reference documentation** for a family of related endpoints.
 
 This page covers multiple endpoints in one group. Use markdown tables and fenced \
@@ -117,13 +99,15 @@ Handler source code and evidence:
 {flow_context}
 
 {openapi_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Ground this page in the provided route evidence and handler code only. If a path, auth mode,
 health endpoint, payload field, or side effect is not present in the evidence, state uncertainty
 instead of asserting it.
 
-Write comprehensive endpoint family documentation:
+Write endpoint family documentation:
 
 # {title}
 
@@ -192,9 +176,8 @@ curl https://api.example.com/v1/resource/123 \\
 
 ## Execution Flow
 Step-by-step walkthrough of what happens internally when a request is processed. \
-Reference exact function names and file paths throughout. Document ALL conditional \
-branches — feature flags, user state checks (blocked, 2FA, subscription), platform- \
-specific behavior, and error guards. Every `if/else` is a business rule.
+Cover the branches that change the response or its side effects: feature flags, user \
+state checks, platform-specific behavior and errors.
 
 ## State Changes & Side Effects
 What database records, cache keys, or queues are modified. \
@@ -210,12 +193,12 @@ in the evidence.
 
 ## See Also
 Related endpoint, feature, and integration pages from the sitemap.
-
-Reference EVERY file path. Be specific and use real field names from the source code.
 """
+)
 
 
-INTEGRATION_BUCKET_V2 = """\
+INTEGRATION_BUCKET_V2 = (
+    """\
 Generate **integration documentation** for an external system.
 
 Page: {title}
@@ -228,9 +211,11 @@ Coverage targets: {coverage_targets}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive integration documentation following this mandatory outline:
+Write integration documentation. Use these sections where they have something specific to say:
 
 # {title}
 
@@ -265,18 +250,14 @@ Retry logic, circuit breakers, fallback behavior, reconciliation jobs.
 Rate limits, timeouts, payload size limits, version-specific quirks, \
 known failure modes, monitoring/alerting requirements.
 
-## Diagrams
-Include all required diagrams. Show how this integration fits into the \
-broader system architecture.
-
 ## See Also
 Related feature and endpoint pages from the sitemap.
-
-Reference EVERY file path. Be specific about actual payloads and error handling.
 """
+)
 
 
-SYSTEM_BUCKET_V2 = """\
+SYSTEM_BUCKET_V2 = (
+    """\
 Generate **system documentation** for a cross-cutting concern or architectural component.
 
 Page: {title}
@@ -288,20 +269,17 @@ Required diagrams: {required_diagrams}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive system documentation following this mandatory outline:
+Write system documentation. Use these sections where they have something specific to say:
 
 # {title}
 
 ## Overview
 What this system component does and its role in the architecture. \
 Link to the architecture overview and related system pages from the sitemap.
-
-## Files Covered
-Include a summary table of all source files relevant to this system component. Columns: \
-File Path, Role, Key Symbols, and Responsibility (one line). Sort by importance. \
-Skip this section only if the component has fewer than 3 files.
 
 ## Architecture & Design
 Include a **Mermaid diagram** showing how this component fits into the system. \
@@ -310,7 +288,6 @@ Explain key design decisions and patterns used.
 ## Key Components
 For each important class, function, or module:
 - What it does
-- File path (always!)
 - Public interface / API
 - Configuration options
 - Code example
@@ -326,22 +303,14 @@ Link to their pages from the sitemap.
 ## Edge Cases & Failure Modes
 What can go wrong, how errors are handled, known limitations.
 
-## Diagrams
-Include all required diagrams: {required_diagrams}. Use Mermaid.
-
-## Quick Reference
-Include a compact reference table of the most important public functions, classes, \
-and interfaces in this component. Columns: Symbol, File Path, Signature or Key Args, \
-and What It Does (one line). Include 5-15 entries.
-
 ## See Also
 Related system, feature, and integration pages.
-
-Reference EVERY file path. This is foundational documentation — be thorough.
 """
+)
 
 
-DATABASE_SYSTEM_V2 = """\
+DATABASE_SYSTEM_V2 = (
+    """\
 Generate **database and schema documentation** for the data model layer.
 
 Page: {title}
@@ -353,9 +322,11 @@ Required diagrams: {required_diagrams}
 ORM/Schema files and their contents:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive database documentation following this mandatory outline:
+Write database documentation. Use these sections where they have something specific to say:
 
 # {title}
 
@@ -405,12 +376,12 @@ Link to the Setup page from the sitemap.
 
 ## See Also
 Related architecture, feature, and endpoint pages from the sitemap.
-
-Reference EVERY file path. Include actual column types and constraints from the code.
 """
+)
 
 
-DATABASE_OVERVIEW_V2 = """\
+DATABASE_OVERVIEW_V2 = (
+    """\
 Generate the **database overview page** for the data model layer.
 
 Page: {title}
@@ -422,7 +393,9 @@ Required diagrams: {required_diagrams}
 ORM/Schema files and their contents:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write the top-level database map for the repository.
 
@@ -451,9 +424,11 @@ Link to subgroup pages, architecture, runtime, and feature pages that depend on 
 
 This page is a map and index. Do not try to fully document every table here if subgroup pages exist.
 """
+)
 
 
-DATABASE_GROUP_V2 = """\
+DATABASE_GROUP_V2 = (
+    """\
 Generate a **complete database subgroup page** for one bounded part of the schema.
 
 Page: {title}
@@ -465,7 +440,9 @@ Required diagrams: {required_diagrams}
 ORM/Schema files and their contents:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write a complete, deeply grounded page for this subgroup only.
 
@@ -494,9 +471,11 @@ Link back to the database overview and any related feature/runtime/interface pag
 
 This page must be complete for its assigned subgroup; do not defer core model detail to other pages.
 """
+)
 
 
-RUNTIME_SYSTEM_V2 = """\
+RUNTIME_SYSTEM_V2 = (
+    """\
 Generate **runtime and background-jobs documentation** for asynchronous processing.
 
 Page: {title}
@@ -508,7 +487,9 @@ Required diagrams: {required_diagrams}
 Runtime/source evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 # {title}
 
@@ -527,9 +508,11 @@ Document retries, schedules, failure modes, idempotency hints, and ownership bou
 ## See Also
 Link to related feature, endpoint, database, and setup pages.
 """
+)
 
 
-GRAPHQL_SYSTEM_V2 = """\
+GRAPHQL_SYSTEM_V2 = (
+    """\
 Generate **GraphQL interface documentation** grounded in schema and resolver code.
 
 Page: {title}
@@ -541,7 +524,9 @@ Required diagrams: {required_diagrams}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 # {title}
 
@@ -560,9 +545,11 @@ Link to the database or feature pages that own the underlying models and workflo
 ## See Also
 Link to related API, database, runtime, and feature pages.
 """
+)
 
 
-ENDPOINT_REF_V2 = """\
+ENDPOINT_REF_V2 = (
+    """\
 Generate a **single-endpoint API reference page** for one specific API endpoint.
 
 Write this as a narrative endpoint reference page that can stand on its own in MDX.
@@ -585,7 +572,9 @@ Handler source code and evidence:
 {flow_context}
 
 {openapi_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write the page body directly — do NOT emit YAML frontmatter or interactive API JSX components.
 Only assert route shapes, auth modes, validation rules, response fields, side effects, and
@@ -641,7 +630,7 @@ curl -X POST https://api.example.com/v1/orders \\
 ```
 
 ## Business Logic & Branching
-Document EVERY conditional branch in the handler. For each `if/else` or guard clause:
+Cover the branches that change the response or its side effects:
 - What condition is checked (feature flag, user state, request field)
 - What happens in each branch
 - What error is raised or what alternate flow is triggered
@@ -675,12 +664,12 @@ Use a clean table:
 ## Related Endpoints
 Link to other endpoint_ref pages for related endpoints (same resource family). \
 Link to the parent endpoint bucket page for the full family overview.
-
-Reference EVERY file path. Use the actual handler function names from the source code.
 """
+)
 
 
-TRAINING_BUCKET_V2 = """\
+TRAINING_BUCKET_V2 = (
+    """\
 Generate **training pipeline documentation** for a specific training component.
 
 Page: {title}
@@ -691,9 +680,11 @@ Required diagrams: {required_diagrams}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive training documentation following this mandatory outline:
+Write training documentation. Use these sections where they have something specific to say:
 
 # {title}
 
@@ -727,12 +718,12 @@ Known bottlenecks, optimization tips, memory usage patterns.
 
 ## See Also
 Related training, model, and evaluation pages.
-
-Reference EVERY file path. Include all required diagrams: {required_diagrams}.
 """
+)
 
 
-ARCHITECTURE_COMPONENT_V2 = """\
+ARCHITECTURE_COMPONENT_V2 = (
+    """\
 Generate **component deep-dive documentation** for a specific architectural component.
 
 Page: {title}
@@ -743,19 +734,17 @@ Required diagrams: {required_diagrams}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive component documentation following this mandatory outline:
+Write component documentation. Use these sections where they have something specific to say:
 
 # {title}
 
 ## Overview
 What this component is, why it exists, and its role in the system. \
 One paragraph, precise.
-
-## Files Covered
-Include a summary table of all source files in this component. Columns: \
-File Path, Role, Key Symbols, and Responsibility (one line). Skip if fewer than 3 files.
 
 ## Design & Purpose
 Include a **Mermaid diagram** (class, flowchart, or sequence — whichever fits best) \
@@ -787,12 +776,12 @@ Complexity, memory usage, known hotspots, optimization opportunities.
 
 ## See Also
 Related component, feature, and system pages.
-
-Reference EVERY file path. Include all required diagrams: {required_diagrams}.
 """
+)
 
 
-DATA_PIPELINE_V2 = """\
+DATA_PIPELINE_V2 = (
+    """\
 Generate **data pipeline documentation** for a specific pipeline stage or data component.
 
 Page: {title}
@@ -803,9 +792,11 @@ Required diagrams: {required_diagrams}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive pipeline documentation following this mandatory outline:
+Write pipeline documentation. Use these sections where they have something specific to say:
 
 # {title}
 
@@ -833,12 +824,12 @@ Metrics emitted, log patterns, how to debug pipeline failures.
 
 ## See Also
 Related pipeline stages, data model pages, and integration pages.
-
-Reference EVERY file path. Include all required diagrams: {required_diagrams}.
 """
+)
 
 
-RESEARCH_CONTEXT_V2 = """\
+RESEARCH_CONTEXT_V2 = (
+    """\
 Generate **research context documentation** from repository notes, READMEs, glossaries, and experiment documents.
 
 Page: {title}
@@ -849,7 +840,9 @@ Required diagrams: {required_diagrams}
 Source files and evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write a grounded documentation page using only the supplied repository context.
 
@@ -869,9 +862,8 @@ Explain which model, training, evaluation, runtime, or architecture pages this c
 
 ## See Also
 Link to related architecture, training, evaluation, or glossary pages.
-
-Reference EVERY file path. Do not invent history or experiments that are not present in the source material.
 """
+)
 
 
 START_HERE_INDEX_V2 = """
@@ -917,15 +909,13 @@ Derive only from evidence — no invented entries.
 ### How to Get Running Locally
 Reference the Setup page with a callout:
 ```
-/// info
-See [Local Setup](/local-development-setup) for the complete step-by-step guide, including all required
-environment variables and service dependencies.
-///
+> [!NOTE]
+> See [Local Setup](/local-development-setup) for the complete guide.
 ```
 
 ### Reading Order for Different Roles
-A set of `/// tab | Role` blocks with tabs for at least: Backend Developer, DevOps/Infra, and New Tech Lead.
-Each tab lists 4–6 documentation pages in the order they should be read, with brief (one-line)
+One short list per role, for at least: Backend Developer, DevOps/Infra, and New Tech Lead.
+Each list has 4–6 documentation pages in the order they should be read, with brief (one-line)
 explanations of why each page matters for that role.
 
 ### Architecture in One Diagram
@@ -1001,8 +991,7 @@ without codebase context. Skip obvious generic names.
 - Internal system names, feature flags, integration codenames
 - Fields whose meaning is only clear from business context (e.g. `exclusive_user`, `cashback_amt`)
 
-Use `/// details | Domain` blocks to group terms by domain (Orders, Users, Payments, etc.).
-Each group is one `/// details | ...` block. Inside each block write terms as:
+Group terms by domain (Orders, Users, Payments, etc.) under one `####` heading per domain. Write terms as:
 
 **`TermName`** — Plain-English definition in one sentence. Link to the most relevant page.
 
@@ -1099,7 +1088,7 @@ For each major feature area documented in evidence, describe:
 - The root cause pattern.
 - The fix.
 
-Format as a set of `/// details | Failure mode` blocks, one block per failure mode.
+One `###` heading per failure mode, at most six.
 
 ### Exception Handling Map
 For each distinct exception type handled in the codebase (from evidence):
@@ -1117,7 +1106,7 @@ If monitoring hooks (Prometheus, NewRelic, Sentry, etc.) are found in evidence:
 - Every command, path, key, and endpoint must come from evidence. Never invent.
 - If something cannot be determined from static analysis (e.g., dashboard URLs),
   say: *"Check with the team — not determinable from source."*
-- Use a `/// warning` callout for anything that could cause data loss if done wrong.
+- Use a `> [!WARNING]` callout for anything that could cause data loss if done wrong.
 - Write in imperative second person ("Run this", "Check this key", "If you see X, do Y").
 - Include at least one Mermaid sequence or flowchart diagram showing the debug flow for
   the most common production issue.
@@ -1163,7 +1152,7 @@ Exact commands for cloning, installing dependencies, and setting up the virtual 
 or node_modules. Use a numbered list with bold step titles.
 
 ### Environment Variables
-For EVERY environment variable referenced in the codebase (from .env.example, os.environ,
+For each environment variable a developer has to set, referenced in the codebase (from .env.example, os.environ,
 process.env, settings files):
 
 A table with columns: Variable | Required | Default | Description | Example Value
@@ -1187,7 +1176,7 @@ Use a numbered list with bold step titles and note expected output so the develo
 Include exact curl or browser instructions.
 
 ### Troubleshooting Common Setup Issues
-A set of `/// details | Issue` blocks with the top 5 setup failure modes and their fixes.
+Up to 5 setup problems and their fixes, one `<details>` block each.
 Derive from evidence: missing env vars, migration failures, dependency conflicts, port conflicts.
 
 ## Hard rules
@@ -1196,3 +1185,65 @@ Derive from evidence: missing env vars, migration failures, dependency conflicts
 - If an exact command is not determinable, write a placeholder and note: *"Confirm with team."*
 - All file references use backtick paths.
 """
+
+
+COMMAND_LINE_V2 = (
+    """\
+Generate **command-line documentation** for the commands this project offers.
+
+Page: {title}
+Description: {page_description}
+
+Source files:
+{source_context}
+{flow_context}
+"""
+    + CROSS_LINK_SECTION
+    + """
+
+Write command-line documentation. This is not an HTTP API: do not write about
+authentication, status codes, requests or responses unless the commands really use them.
+
+# {title}
+
+## Usage
+The most common invocations as a copyable ```bash block, with one line on each.
+
+## Commands
+One `###` heading per command. For each: what it does, its options in a table
+(Option, Default, What it does), and one example. Leave out options that only repeat --help.
+
+## Exit Codes and Output
+Only when a script calling the command would need them.
+
+## Configuration
+Environment variables and config files the commands read.
+
+## Gotchas
+Behavior that surprises people.
+"""
+)
+
+
+SUPPORTING_V2 = (
+    """\
+Generate a **short reference page** for supporting material such as tests, examples,
+tooling, CI or design notes. Few readers need it, and they need it quickly.
+
+Page: {title}
+Description: {page_description}
+
+Source files:
+{source_context}
+{flow_context}
+"""
+    + CROSS_LINK_SECTION
+    + """
+
+# {title}
+
+Say what is here and how to run or use it, with the exact commands. Then list where
+things live, one line per directory or important file. Do not describe individual test
+cases, fixtures or workflow steps. No diagram.
+"""
+)

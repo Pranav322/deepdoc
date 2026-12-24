@@ -13,7 +13,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "description": "",
     "output_dir": "deepdoc-docs",
     "site_dir": "deepdoc-site",
-    "max_pages": 0,  # 0 = no cap, let LLM decide; set a number to limit
+    "max_pages": 0,  # 0 = in proportion to the code (7-40); set a number to change it
+    "include_supporting_pages": True,  # one short page each for tests, examples, CI, tools
     # ── Generation mode ──────────────────────────────────────────────────
     "generation_mode": "feature_buckets",  # "feature_buckets" (v2) | "file_centric" (v1 legacy)
     # ── Giant file thresholds ────────────────────────────────────────────

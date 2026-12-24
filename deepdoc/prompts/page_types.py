@@ -2,7 +2,8 @@
 
 from .system import CROSS_LINK_SECTION
 
-OVERVIEW_V2 = """\
+OVERVIEW_V2 = (
+    """\
 Generate the **project overview and system guide** page.
 
 Page: {title}
@@ -17,104 +18,44 @@ Coverage targets: {coverage_targets}
 Repository-wide architecture and source evidence:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write the single best starting page for a new internal developer. This page must explain
-the system from start to finish, not just introduce it. It should help someone understand:
-- what the system does
-- how requests and background work flow through it
-- which major subsystems own which responsibilities
-- which integrations matter
-- where data lives
-- how to get productive quickly
-- which pages to read next for deeper detail
-
-Assume this is the first page most people will read.
-Use "Internal Docs Context" only as supporting architectural/onboarding context. If repo docs
-and code differ, follow the code and say the docs appear outdated rather than picking one silently.
+Write the first page people read. In a few minutes it should tell someone what this
+project is, let them try it, and send them to the right page for the rest.
+Use "Internal Docs Context" only as supporting context. If the README and the code
+differ, follow the code.
 
 # {title}
 
-Short tagline (1 sentence) describing what the project does.
+Two or three sentences: what the project does, who it is for, and what problem it solves.
 
-## What This Does
-2-3 specific sentences on the system's purpose, scope, and who/what it serves.
+## Quick Start
+The shortest path to a working result, as copyable commands: how to install it
+(the published package name if there is one, from the package manifest or README), then
+the smallest real use, in code or on the command line. Link to the setup page for the rest.
 
-## Architecture Overview
-Include a **Mermaid flowchart** showing the high-level architecture:
-- Major components/services
-- How they communicate
-- External dependencies (databases, APIs, queues)
+## How It Works
+One small **Mermaid flowchart** of the main parts and how work moves between them,
+then a short paragraph or numbered list that follows one typical request or run.
 
-Link to each component's dedicated documentation page from the sitemap above \
-wherever you describe it.
+## Main Parts
+A table: Part, What it does, Where it lives, Read more. Link each part to its page
+from the sitemap. Include only parts that exist in the sitemap or the source.
 
-## End-to-End Runtime Flow
-Explain the main request or processing lifecycle from entry point to completion.
-If the system has multiple major flows, cover the most important 2-4 flows.
-Include a **Mermaid sequence diagram** or flowchart for the primary flow.
-Tie each step back to the actual files and related pages.
+## Good to Know
+Up to five things that surprise newcomers. Skip it if there are none.
 
-## Major Subsystems
-Describe the major internal areas of the system as a map:
-- what each subsystem owns
-- which files or modules anchor it
-- which integrations or data models it depends on
-- which page to read for the deep dive
-
-## Key Files To Know First
-Include a table of the 8-15 most important files a new developer should be aware of. \
-For each file, show: file path, role (e.g. entry point, router, core service, config), \
-and a one-line summary of what it does. Sort by importance, not alphabetically. \
-This table should help someone know where to look first when debugging or extending the system.
-
-## Tech Stack
-List the actual technologies, frameworks, runtime model, storage, messaging, and deployment
-tools where detectable. If a framework is clearly central, say how it shapes the architecture.
-
-## Project Structure
-Map the directory layout to what each part does. Reference actual directories. \
-For each major section, link to its documentation page from the sitemap.
-
-## Data, State, And Integrations
-Summarize:
-- the key models or persistent state
-- important caches, queues, or scheduled jobs
-- background workers, cron tasks, or async job processors and when they run
-- external systems and what role they play
-
-Link to the relevant database, integration, and operations pages from the sitemap.
-
-## Key Concepts And Gotchas
-The 3-7 most important things a new dev must understand. For each:
-- Reference the actual files that implement it
-- Link to the relevant documentation page from the sitemap
-- Mention non-obvious behavior or operational gotchas where relevant
-
-## Getting Started
-Use a numbered list with bold step titles (e.g. `1. **Install dependencies** — ...`) for the \
-installation and run steps. Infer from config files. Link to the Setup page from the sitemap if it exists.
-
-## How To Read This Docs Set
-Tell a new joiner which pages to read next, in order, depending on their goal:
-- understanding architecture
-- working on runtime/API behavior
-- working on integrations
-- working on data models
-- local setup and debugging
-
-## Explore the Docs
-End the page with a Material grid-cards block (a `<div class="grid cards" markdown>` wrapping a \
-markdown list) that links to the most important pages from the sitemap. Each list item must be a \
-bold markdown link to the page `/slug` followed by a 1-sentence description, e.g. \
-`- **[Authentication](/auth)** — JWT-based auth with refresh token rotation.`
-
-Be detailed and specific. Reference actual file paths everywhere. \
-This overview is the entry point and must feel substantial, architectural, and actionable.
+## Where to Go Next
+Three to six links from the sitemap, each with the goal it serves, such as
+"Change how pages are planned" or "Add a provider".
 """
+)
 
 
-ARCHITECTURE_V2 = """\
+ARCHITECTURE_V2 = (
+    """\
 Generate an **architecture deep-dive** page.
 
 Page: {title}
@@ -123,7 +64,9 @@ Description: {page_description}
 Source files and their symbols:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write detailed architecture documentation:
 
@@ -152,12 +95,12 @@ Notable patterns, trade-offs, or architectural choices. Why things are structure
 ## Error Handling Strategy
 How errors propagate through the system. Reference error handling files.
 
-Reference file paths for EVERY function, class, and module mentioned. \
-Link to related pages throughout.
 """
+)
 
 
-GUIDE_V2 = """\
+GUIDE_V2 = (
+    """\
 Generate a **developer guide** page.
 
 Page: {title}
@@ -166,7 +109,9 @@ Description: {page_description}
 Source files and their symbols:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write a detailed guide:
 
@@ -185,7 +130,6 @@ For each important function/class:
 - What it does
 - Parameters / inputs
 - Return values / outputs
-- File location (always!)
 - Code example
 - Links to related pages where this component is used or depends on
 
@@ -203,11 +147,12 @@ Things that might trip up a developer. Non-obvious behavior, limitations.
 ## See Also
 List 3-5 related pages from the sitemap with one-line descriptions of how they relate.
 
-Be thorough and reference every file path. Link generously throughout.
 """
+)
 
 
-MODULE_V2 = """\
+MODULE_V2 = (
+    """\
 Generate **module documentation** for a group of related files.
 
 Page: {title}
@@ -216,7 +161,9 @@ Description: {page_description}
 Source files and their contents:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write module documentation:
 
@@ -255,11 +202,12 @@ How to test this module. Reference test files if they exist.
 ## See Also
 Related pages from the sitemap that a developer reading this page should visit next.
 
-Every function and class MUST include its file path. Link to dependency pages throughout.
 """
+)
 
 
-API_REFERENCE_V2 = """\
+API_REFERENCE_V2 = (
+    """\
 Generate **API reference documentation** for a group of endpoints.
 
 Page: {title}
@@ -274,9 +222,11 @@ Handler source code:
 {flow_context}
 
 {openapi_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
-Write comprehensive API documentation:
+Write API documentation:
 
 # {title}
 
@@ -339,9 +289,11 @@ Link to related API pages and module pages from the sitemap.
 
 Be specific. Use the actual handler code to infer request/response shapes.
 """
+)
 
 
-SETUP_V2 = """\
+SETUP_V2 = (
+    """\
 Generate a **setup and installation guide**.
 
 Page: {title}
@@ -350,7 +302,9 @@ Description: {page_description}
 Config and setup files:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write a practical setup guide:
 
@@ -386,9 +340,11 @@ After setup, link to 3-4 key pages from the sitemap a developer should read firs
 
 Reference every config file by its path.
 """
+)
 
 
-DEPLOYMENT_V2 = """\
+DEPLOYMENT_V2 = (
+    """\
 Generate **deployment documentation**.
 
 Page: {title}
@@ -397,7 +353,9 @@ Description: {page_description}
 Source files:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write deployment docs:
 
@@ -432,9 +390,11 @@ Link to Setup, Architecture, and any other relevant pages from the sitemap.
 
 Reference all config and deployment file paths.
 """
+)
 
 
-INTEGRATION_V2 = """\
+INTEGRATION_V2 = (
+    """\
 Generate **integration documentation** for external service connections.
 
 Page: {title}
@@ -443,7 +403,9 @@ Description: {page_description}
 Source files:
 {source_context}
 {flow_context}
-""" + CROSS_LINK_SECTION + """
+"""
+    + CROSS_LINK_SECTION
+    + """
 
 Write integration docs:
 
@@ -471,8 +433,8 @@ How to test this integration (mocks, test environments).
 ## See Also
 Link to related pages from the sitemap.
 
-Reference every file path. Link to relevant pages throughout.
 """
+)
 
 
 PAGE_TYPE_PROMPTS = {

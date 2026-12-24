@@ -14,6 +14,7 @@ from .common import (
 )
 from ..llm import ModelCapabilityError, fit_prompt_sections
 from ..source_metadata import LOW_TRUST_KINDS
+from .page_budget import page_budget
 from .unit_boundaries import local_call_edges
 
 
@@ -436,7 +437,9 @@ def _should_decompose(bucket: DocBucket, scan: RepoScan, threshold: int) -> bool
     hints = bucket.generation_hints or {}
     if hints.get("is_endpoint_ref") or hints.get("is_endpoint_family"):
         return False
-    if hints.get("is_introduction_page"):
+    if hints.get("is_introduction_page") or hints.get("always_generate"):
+        return False
+    if "glossary" in bucket.slug:
         return False
 
     file_count = len(bucket.owned_files)
@@ -575,6 +578,18 @@ def _decompose_buckets(
             new_buckets.append(bucket)
         else:
             candidates.append(bucket)
+
+    # Splitting turns one page into about three, so split the largest while they fit.
+    room = max(0, page_budget(scan, cfg) - len(plan.buckets)) // 2
+    if len(candidates) > room:
+        candidates.sort(
+            key=lambda b: (
+                -sum(scan.file_line_counts.get(f, 0) for f in b.owned_files),
+                b.slug,
+            )
+        )
+        new_buckets.extend(candidates[room:])
+        candidates = candidates[:room]
 
     if not candidates:
         return plan

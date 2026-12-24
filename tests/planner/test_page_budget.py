@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import pytest
+
+from deepdoc.planner.engine import _rename_folder_pages
+from deepdoc.planner.local_steps import _page_limit
+from deepdoc.planner.page_budget import MAX_PAGES, fit_page_budget, page_budget
+from deepdoc.planner.plan_edits import (
+    fold_bucket,
+    keep_single_introduction,
+    unique_proposal_slugs,
+)
+from tests.conftest import make_bucket, make_plan
+from tests.planner.builders import _make_scan
+
+
+def _scan(lines: dict[str, int]):
+    return _make_scan(file_summaries=dict.fromkeys(lines, "s"), file_line_counts=lines)
+
+
+def _intro():
+    hints = {"is_introduction_page": True}
+    return make_bucket("Overview", "overview", [], generation_hints=hints)
+
+
+def _slugs(plan) -> list[str]:
+    return [bucket.slug for bucket in plan.buckets]
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"), [(1_100, 8), (19_000, 17), (500_000, MAX_PAGES)]
+)
+def test_budget_follows_product_code(lines, expected) -> None:
+    scan = _scan({"app/main.py": lines, "tests/test_app.py": 90_000, "README.md": 9000})
+    assert page_budget(scan, {}) == expected
+    assert page_budget(scan, {"max_pages": 3}) == 3
+
+
+def test_plan_over_budget_loses_pages_but_no_files() -> None:
+    lines = {f"app/{area}/{i}.py": 100 + i for area in "abc" for i in range(8)}
+    pages = [
+        make_bucket(f"{f}", f.replace("/", "-")[:-3], [f], section=f.split("/")[1])
+        for f in lines
+    ]
+    plan = fit_page_budget(
+        make_plan([_intro(), *pages]), _scan(lines), {"max_pages": 6}
+    )
+    assert len(plan.buckets) == 6
+    assert {f for b in plan.buckets for f in b.owned_files} == set(lines)
+    # Pages are joined with their neighbors, not with whatever is smallest.
+    for bucket in plan.buckets[1:]:
+        assert len({f.split("/")[1] for f in bucket.owned_files}) == 1
+
+
+def test_api_reference_pages_do_not_use_up_the_budget() -> None:
+    lines = {f"app/{i}.py": 200 for i in range(12)}
+    hints = {"is_endpoint_family": True}
+    pages = [
+        make_bucket(f"API {i}", f"api-{i}", [f], generation_hints=dict(hints))
+        for i, f in enumerate(lines)
+    ]
+    plan = fit_page_budget(
+        make_plan([_intro(), *pages]), _scan(lines), {"max_pages": 2}
+    )
+    assert len(plan.buckets) == 13
+
+
+def test_supporting_pages_become_one_per_area() -> None:
+    files = [f"tests/test_{i}.py" for i in range(6)]
+    core = make_bucket("Orders", "orders", ["app/orders.py"], section="Core")
+    tests = [
+        make_bucket(f"Tests {i}", f"tests-{i}", [f], section="Testing")
+        for i, f in enumerate(files)
+    ]
+    for bucket in tests:
+        bucket.publication_tier = "supporting"
+    scan = _scan({"app/orders.py": 900, **dict.fromkeys(files, 400)})
+
+    plan = fit_page_budget(make_plan([_intro(), core, *tests]), scan, {})
+
+    assert _slugs(plan) == ["overview", "orders", "tests-0"]
+    assert plan.buckets[2].title == "Testing"
+    assert plan.buckets[2].owned_files == files
+    assert plan.buckets[2].generation_hints["prompt_style"] == "supporting"
+
+
+def test_supporting_pages_can_be_left_out() -> None:
+    core = make_bucket("Orders", "orders", ["app/orders.py"])
+    tests = make_bucket("Tests", "tests", ["tests/test_a.py"], section="Testing")
+    tests.publication_tier = "supporting"
+    scan = _scan({"app/orders.py": 900, "tests/test_a.py": 400})
+    plan = make_plan([_intro(), core, tests])
+    plan.nav_structure = {"Testing": ["tests"], "Core": ["orders"]}
+
+    plan = fit_page_budget(plan, scan, {"include_supporting_pages": False})
+
+    assert _slugs(plan) == ["overview", "orders"]
+    assert plan.skipped_files == ["tests/test_a.py"]
+    assert plan.nav_structure == {"Core": ["orders"]}
+
+
+def test_page_without_enough_code_joins_another_one() -> None:
+    lines = {"app/orders.py": 900, "app/py.typed": 0, "LICENSE": 21}
+    plan = make_plan(
+        [
+            _intro(),
+            make_bucket("Orders", "orders", ["app/orders.py"]),
+            make_bucket("License", "license", ["LICENSE"]),
+            make_bucket("Typing Marker", "typing", ["app/py.typed"]),
+        ]
+    )
+    assert _slugs(fit_page_budget(plan, _scan(lines), {})) == ["overview", "orders"]
+
+
+def test_glossary_pages_are_joined() -> None:
+    lines = {f"app/{i}.py": 300 for i in range(3)}
+    pages = [
+        make_bucket("Terms", "status-glossary", ["app/0.py"]),
+        make_bucket("Domain Glossary", "domain-glossary", ["app/1.py"]),
+        make_bucket("Orders", "orders", ["app/2.py"]),
+    ]
+    plan = fit_page_budget(make_plan([_intro(), *pages]), _scan(lines), {})
+    assert _slugs(plan) == ["overview", "domain-glossary", "orders"]
+
+
+def test_small_services_share_a_page() -> None:
+    lines = {"svc/big/a.py": 5000, "svc/mail/a.py": 80, "svc/ping/a.py": 70}
+    units = {name: {f"svc/{name}/a.py"} for name in ("big", "mail", "ping")}
+    pages = [
+        make_bucket(name.title(), f"{name}/{name}", sorted(files))
+        for name, files in units.items()
+    ]
+    plan = fit_page_budget(make_plan([_intro(), *pages]), _scan(lines), {}, units=units)
+    assert _slugs(plan) == ["overview", "big/big", "supporting-services"]
+    assert plan.buckets[2].owned_files == ["svc/mail/a.py", "svc/ping/a.py"]
+
+
+def test_folding_a_page_keeps_references_valid() -> None:
+    parent = make_bucket("Orders", "orders", ["a.py"])
+    child = make_bucket("Refunds", "refunds", ["b.py"])
+    other = make_bucket("Mail", "mail", ["c.py"])
+    child.parent_slug = "orders"
+    other.depends_on = ["orders", "refunds"]
+    plan = make_plan([parent, child, other])
+    entry = {"parent_slug": "orders", "display_title": "Orders", "children": ["mail"]}
+    plan.nav_structure = {"Core": [entry, "refunds"]}
+
+    fold_bucket(plan, parent, child)
+
+    assert child.parent_slug is None
+    assert child.owned_files == ["b.py", "a.py"]
+    assert other.depends_on == ["refunds"]
+    assert plan.nav_structure == {"Core": ["mail", "refunds"]}
+
+
+def test_extra_introductions_are_folded_into_the_first() -> None:
+    second = _intro()
+    second.slug, second.owned_files = "welcome", ["README.md"]
+    plan = keep_single_introduction(make_plan([_intro(), second]))
+    assert _slugs(plan) == ["overview"]
+    assert plan.buckets[0].owned_files == ["README.md"]
+
+
+def test_repeated_slugs_get_a_suffix_before_files_are_assigned() -> None:
+    pages = [{"slug": "auth", "title": t, "section": "S"} for t in ("A", "B", "C")]
+    proposal = unique_proposal_slugs({"buckets": [*pages, {"slug": "auth-2"}]})
+    assert [b["slug"] for b in proposal["buckets"]] == [
+        "auth",
+        "auth-3",
+        "auth-4",
+        "auth-2",
+    ]
+
+
+def test_sections_are_not_named_after_folders() -> None:
+    pages = [
+        make_bucket("Orders", "orders", ["src/a.py"], section="Src"),
+        make_bucket("Checks", "checks", ["scripts/a.py"], section="scripts > Checks"),
+    ]
+    _rename_folder_pages(make_plan(pages))
+    assert [b.section for b in pages] == ["Codebase", "Internal Tools > Checks"]
+
+
+def test_planner_is_always_given_a_limit() -> None:
+    assert "at most 8 buckets" in _page_limit(8)

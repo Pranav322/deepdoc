@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import time
 from contextlib import nullcontext
@@ -19,6 +20,7 @@ from ..llm import LLMClient, PromptBudget, is_retryable_llm_error
 from ..openapi import parse_openapi_spec, spec_to_context_string
 from ..plan_contract import bucket_output_path
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
+from ..prompts import SYSTEM_V2, length_range, word_limit
 from .claims import ClaimExtractor, ClaimValidation, ClaimValidator
 from .evidence import AssembledEvidence, EvidenceAssembler
 from .page_prompt import PageGenerator
@@ -26,6 +28,7 @@ from .post_processors import (
     build_internal_doc_link_maps,
     fix_bare_language_markers,
     fix_bare_mermaid_fences,
+    fix_diagram_paths,
     fix_file_references,
     fix_frontmatter_description,
     fix_mermaid_diagrams,
@@ -119,6 +122,25 @@ def _merge_frontmatter_fields(content: str, fields: dict[str, Any]) -> str:
     return prefix + "\n".join(merged) + "\n\n" + body
 
 
+def _published_body(doc_path: Path) -> str:
+    """The published page without what DeepDoc adds around the model's text."""
+    if not _holds_a_page(doc_path):
+        return ""
+    text = doc_path.read_text(encoding="utf-8", errors="replace")
+    text = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
+    text = re.sub(
+        r"<details>\s*<summary>Relevant source files</summary>.*?</details>\n*",
+        "",
+        text,
+        count=1,
+        flags=re.DOTALL,
+    )
+    # Citation links are added again for the new commit.
+    return re.sub(
+        r"\[(`[^`\n]+`)\]\(https://github\.com/[^)\s]+/blob/[^)\s]+\)", r"\1", text
+    ).strip()
+
+
 def _holds_a_page(doc_path: Path) -> bool:
     """True when a real page, rather than a stub, is already published there."""
     try:
@@ -150,6 +172,8 @@ class PageWorker:
         self.scan = scan
         self.plan = plan
         self.output_dir = output_dir
+        # Updates edit the published page. Full runs write every page from scratch.
+        self.revise_published = False
         budget = getattr(llm, "prompt_budget", None)
         self.assembler = EvidenceAssembler(
             repo_root,
@@ -289,31 +313,27 @@ class PageWorker:
                 openapi_context = self._openapi_context
 
             # Step 3: Generate with retry
+            source_lines = sum(
+                self.scan.file_line_counts.get(path, 0) for path in bucket.owned_files
+            )
+            page_options = {
+                "source_lines": source_lines,
+                "previous_page": (
+                    _published_body(self.output_dir / bucket_output_path(bucket))
+                    if self.revise_published
+                    else ""
+                ),
+            }
             content = self._call_with_retry(
-                evidence, sitemap_context, dependency_links, openapi_context
+                evidence,
+                sitemap_context,
+                dependency_links,
+                openapi_context,
+                page_options=page_options,
             )
 
             # Step 4: Post-process
-            content = fix_mermaid_diagrams(content)
-            content = fix_file_references(
-                content,
-                self.repo_root,
-                self._repo_file_paths,
-                bucket.owned_files,
-            )
-            content = normalize_html_code_blocks(content)
-            content = repair_unbalanced_code_fences(content)
-            content = normalize_explanatory_lines_outside_fences(content)
-            content = repair_dangling_plain_fences(content)
-            content = fix_frontmatter_description(content)
-            content = fix_bare_language_markers(content)
-            content = fix_bare_mermaid_fences(content)
-            content = repair_internal_doc_links(
-                content,
-                self._valid_doc_urls,
-                self._doc_title_to_url,
-                self._doc_alias_map,
-            )
+            content = self._clean(content, bucket)
 
             # Step 5: Validate
             validation_span = (
@@ -325,6 +345,20 @@ class PageWorker:
                 validation, claim_validation = self._validate_page(
                     content, bucket, evidence
                 )
+
+            # Step 5.5: One rewrite of a page that is far longer than it should be.
+            limit = word_limit(bucket, source_lines)
+            words = len(content.split())
+            if (
+                validation.is_valid
+                and words > limit
+                and not page_options["previous_page"]
+            ):
+                shorter = self._shorten(
+                    content, words, bucket, evidence, sitemap_context, source_lines
+                )
+                if shorter is not None:
+                    content, validation, claim_validation = shorter
 
             # Step 6: Retry once on weak quality before degrading.
             if not validation.is_valid:
@@ -340,26 +374,9 @@ class PageWorker:
                         dependency_links,
                         openapi_context,
                         quality_feedback=quality_feedback,
+                        page_options=page_options,
                     )
-                    content = fix_mermaid_diagrams(content)
-                    content = fix_file_references(
-                        content,
-                        self.repo_root,
-                        self._repo_file_paths,
-                        bucket.owned_files,
-                    )
-                    content = normalize_html_code_blocks(content)
-                    content = repair_unbalanced_code_fences(content)
-                    content = normalize_explanatory_lines_outside_fences(content)
-                    content = repair_dangling_plain_fences(content)
-                    content = fix_frontmatter_description(content)
-                    content = fix_bare_mermaid_fences(content)
-                    content = repair_internal_doc_links(
-                        content,
-                        self._valid_doc_urls,
-                        self._doc_title_to_url,
-                        self._doc_alias_map,
-                    )
+                    content = self._clean(content, bucket)
                     validation_span = (
                         telemetry.span("generation.validation")
                         if telemetry is not None
@@ -389,26 +406,9 @@ class PageWorker:
                         dependency_links,
                         openapi_context,
                         failure_prefix=failure_prefix,
+                        page_options=page_options,
                     )
-                    content = fix_mermaid_diagrams(content)
-                    content = fix_file_references(
-                        content,
-                        self.repo_root,
-                        self._repo_file_paths,
-                        bucket.owned_files,
-                    )
-                    content = normalize_html_code_blocks(content)
-                    content = repair_unbalanced_code_fences(content)
-                    content = normalize_explanatory_lines_outside_fences(content)
-                    content = repair_dangling_plain_fences(content)
-                    content = fix_frontmatter_description(content)
-                    content = fix_bare_mermaid_fences(content)
-                    content = repair_internal_doc_links(
-                        content,
-                        self._valid_doc_urls,
-                        self._doc_title_to_url,
-                        self._doc_alias_map,
-                    )
+                    content = self._clean(content, bucket)
                     validation_span = (
                         telemetry.span("generation.validation")
                         if telemetry is not None
@@ -504,6 +504,57 @@ class PageWorker:
                 elapsed_seconds=elapsed,
             )
 
+    def _clean(self, content: str, bucket: DocBucket) -> str:
+        """Repair Markdown, paths and links in a draft."""
+        content = fix_mermaid_diagrams(content)
+        content = fix_diagram_paths(content, self.repo_root, self._repo_file_paths)
+        content = fix_file_references(
+            content, self.repo_root, self._repo_file_paths, bucket.owned_files
+        )
+        content = normalize_html_code_blocks(content)
+        content = repair_unbalanced_code_fences(content)
+        content = normalize_explanatory_lines_outside_fences(content)
+        content = repair_dangling_plain_fences(content)
+        content = fix_frontmatter_description(content)
+        content = fix_bare_language_markers(content)
+        content = fix_bare_mermaid_fences(content)
+        return repair_internal_doc_links(
+            content, self._valid_doc_urls, self._doc_title_to_url, self._doc_alias_map
+        )
+
+    def _shorten(
+        self,
+        content: str,
+        words: int,
+        bucket: DocBucket,
+        evidence: AssembledEvidence,
+        sitemap_context: str,
+        source_lines: int,
+    ) -> tuple[str, ValidationResult, Any] | None:
+        """Edit a valid but overlong page down. Return None to keep the original."""
+        low, high = length_range(bucket, source_lines)
+        console.print(
+            f"  [dim]↺ {bucket.title}: shortening {words} words to {high}...[/dim]"
+        )
+        prompt = (
+            f"This page has {words} words. Edit it down to {low}-{high} words and return "
+            "the whole page as Markdown.\n\n"
+            "Keep what most readers came for: what it is, how to use it, and the "
+            "behavior that would surprise them. Remove repetition, internals that "
+            "matter only to someone changing that exact code, tables that restate the "
+            "text, and sections with little to say. Add no new facts. Keep the exact "
+            "file paths, links and code of everything that stays.\n\n"
+            f"<page>\n{content}\n</page>"
+        )
+        try:
+            shorter = self._clean(self.llm.complete(SYSTEM_V2, prompt), bucket)
+            validation, claims = self._validate_page(shorter, bucket, evidence)
+        except Exception:
+            return None
+        if not validation.is_valid or len(shorter.split()) >= words:
+            return None
+        return shorter, validation, claims
+
     def _call_with_retry(
         self,
         evidence: AssembledEvidence,
@@ -512,6 +563,7 @@ class PageWorker:
         openapi_context: str,
         quality_feedback: str = "",
         failure_prefix: str = "",
+        page_options: dict[str, Any] | None = None,
     ) -> str:
         """Call LLM with exponential backoff + jitter on transient errors."""
         import random
@@ -525,6 +577,7 @@ class PageWorker:
                     openapi_context,
                     quality_feedback=quality_feedback,
                     failure_prefix=failure_prefix,
+                    **(page_options or {}),
                 )
             except Exception as e:
                 is_last = attempt == MAX_RETRIES - 1
@@ -577,15 +630,18 @@ class PageWorker:
         """
         # Fix 1: Remove hallucinated file paths (replace with just path, no line num)
         for path in validation.hallucinated_paths:
-            content = content.replace(f"`{path}", "`[path-not-found]")
+            # Drop "(`path:12`)" and leave the bare file name anywhere else.
+            escaped = re.escape(path)
+            content = re.sub(rf" ?\(`{escaped}(?::\d+)?`\)", "", content)
+            content = re.sub(
+                rf"`{escaped}(?::\d+)?`", f"`{path.rsplit('/', 1)[-1]}`", content
+            )
 
         # Fix 2: Add a notice for very short pages
         if validation.word_count < 100:
             notice = (
-                "\n\n/// warning\n"
-                "This page was auto-generated with limited evidence. "
-                "Some sections may be incomplete.\n"
-                "///\n"
+                "\n\n> [!WARNING]\n"
+                "> Little source was available for this page, so it may be incomplete.\n\n"
             )
             content = notice + content
 

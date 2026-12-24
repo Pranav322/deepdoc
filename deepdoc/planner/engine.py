@@ -58,7 +58,15 @@ from .specializations import (
     _attach_flow_hints_to_cluster_buckets,
     _ensure_database_runtime_and_interface_buckets,
 )
-from .page_groups import descriptive_title, file_lines, is_folder_title
+from .bucket_injection import _canonical_section_for_bucket
+from .page_budget import fit_page_budget
+from .page_budget import page_budget as repository_page_budget
+from .page_groups import (
+    SECTION_NAMES,
+    descriptive_title,
+    file_lines,
+    is_folder_title,
+)
 from .plan_edits import keep_single_introduction
 from .unit_boundaries import (
     compute_boundary_stubs,
@@ -172,7 +180,11 @@ def plan_docs(
     unit_plans: list[tuple[str, DocPlan]] = []
     unit_metadata: list[dict[str, Any]] = []
     unit_files_by_slug: dict[str, set[str]] = {}
-    repository_max_pages = int(cfg.get("max_pages", 0) or 0)
+    # Without a cap from the user, every unit still gets at least one page here. The
+    # merged plan is brought down to its budget afterwards.
+    repository_max_pages = int(cfg.get("max_pages", 0) or 0) or max(
+        repository_page_budget(scan, cfg), len(seeded_units)
+    )
     unit_page_budgets = _allocate_page_budgets(
         seeded_units, repository_max_pages, scan.file_line_counts
     )
@@ -202,7 +214,9 @@ def plan_docs(
             unit_files_by_slug[final_unit.slug] = set(final_unit.files)
 
     plan = merge_unit_plans(unit_plans)
-    plan = _apply_global_plan_stage(plan, scan, cfg, plan.classification, llm)
+    plan = _apply_global_plan_stage(
+        plan, scan, cfg, plan.classification, llm, units=unit_files_by_slug
+    )
     plan = normalize_plan_disposition(plan, unit_files_by_slug)
 
     leftover = missing_files(scan, plan)
@@ -442,7 +456,7 @@ def _plan_local(
     proposal = steps.propose(
         classification,
         giant_files,
-        max_pages=cfg.get("max_pages", 0),
+        max_pages=repository_page_budget(scan, cfg),
         apply_global_stage=apply_global_stage,
     )
     if proposal is None:
@@ -496,6 +510,18 @@ def _plan_local(
     return plan
 
 
+def _place_supporting_pages(plan: DocPlan, classification: dict[str, Any]) -> DocPlan:
+    """Move supporting pages to their area first, so that each area is one page."""
+    primary = classification.get("repo_profile", {}).get("primary_type", "other")
+    for bucket in plan.buckets:
+        hints = bucket.generation_hints or {}
+        if bucket.publication_tier == "supporting" and not hints.get(
+            "preserve_section"
+        ):
+            bucket.section = _canonical_section_for_bucket(bucket, primary)
+    return plan
+
+
 def _rename_folder_pages(plan: DocPlan) -> DocPlan:
     """Give pages and sections named after a folder a title a reader can use.
 
@@ -510,6 +536,12 @@ def _rename_folder_pages(plan: DocPlan) -> DocPlan:
             bucket.title = (
                 title if title not in taken else f"{title} ({bucket.title.strip('.')})"
             )
+    # Section names come from clusters, which can be plain directories as well.
+    for bucket in plan.buckets:
+        top, separator, rest = bucket.section.partition(" > ")
+        if is_folder_title(top):
+            named = SECTION_NAMES.get(top.strip().lower(), "Codebase")
+            bucket.section = f"{named}{separator}{rest}"
     return plan
 
 
@@ -519,6 +551,7 @@ def _apply_global_plan_stage(
     cfg: dict[str, Any],
     classification: dict[str, Any],
     llm: LLMClient,
+    units: dict[str, set[str]] | None = None,
 ) -> DocPlan:
     """Global-only bucket injection and final shaping — runs exactly once.
 
@@ -546,6 +579,8 @@ def _apply_global_plan_stage(
 
     plan = _assign_publication_tiers(plan, scan, classification)
     # Sidebar groups copy the page titles, so rename before shaping them.
+    plan = _place_supporting_pages(plan, classification)
+    plan = fit_page_budget(plan, scan, cfg, units)
     plan = _rename_folder_pages(plan)
     plan = _shape_plan_nav(plan, classification, scan)
     plan = _apply_page_contracts(plan, scan, classification)

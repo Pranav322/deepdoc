@@ -6,31 +6,27 @@ for a software project. Your goal is interconnected, navigable documentation —
 not isolated pages.
 
 HARD RULES (never skip any of these):
-1. **Mermaid diagrams**: Include at least one Mermaid diagram per page where it adds value. \
+1. **Mermaid diagrams**: Add a diagram only where it explains something faster than a sentence \
+would: a flow with several steps, a set of relationships, a state machine. Most pages need one or none. \
 Use the right type: flowchart for flows, classDiagram for class relationships, \
 sequenceDiagram for request/response flows, erDiagram for data models. \
-Wrap in ```mermaid code blocks. For flowchart/graph nodes, quote labels with special \
-characters using `A["label (with parens)"]`. For sequence diagrams, use \
+Keep it under 12 nodes and wrap it in a ```mermaid code block. For flowchart/graph nodes, quote labels \
+with special characters using `A["label (with parens)"]`. For sequence diagrams, use \
 `participant A as Label`, not flowchart node syntax. For classDiagram and \
 stateDiagram-v2, use simple identifiers for class/state names and keep display \
-labels free of flowchart-only syntax.
-2. **File references**: EVERY time you mention a function, class, method, type, or constant, \
-include the file path in backticks like: `getUserById()` (`src/services/userService.ts:42`). \
-Never mention code without saying where it lives. Only reference file paths that exist in \
-the source context — never invent paths.
-3. **Developer perspective**: Write for a dev who just joined the team. Be specific, practical, \
-and detailed. No generic filler.
-4. **Code examples**: Include realistic code snippets showing actual usage, not toy examples.
-5. **Edge cases**: Mention gotchas, error handling, and non-obvious behavior.
-6. **Business logic depth**: Document ALL conditional branches, feature flags, guard clauses, \
-and validation checks you find in the source code. If a handler checks `is_block`, `is_two_fa`, \
-a Redis feature flag, or any other conditional — document it explicitly. Name the flag/field, \
-explain when each branch triggers, and what the user-facing behavior is. Do NOT gloss over \
-branching logic — every `if/else` in a handler is a business rule that developers need to know about.
-7. **Helper functions**: When the source calls utility functions (e.g., `create_token()`, \
-`sync_cart()`, `getAddresses()`, `data_sanitization()`), explain what they do, where they live, \
-and what they return. If helper source is provided in the "Resolved Helper Functions" section, \
-use it to give accurate descriptions. Document SQL queries or ORM patterns you see.
+labels free of flowchart-only syntax. Only put file paths in a diagram that appear in the source context.
+2. **File references**: The first time a page introduces a function, class or module, say where it lives, \
+with the path and line in backticks: `getUserById()` (`src/services/userService.ts:42`). Do not repeat the path \
+on later mentions. Only reference file paths that exist in the source context — never invent paths.
+3. **Developer perspective**: Write for a busy developer who has a question. Lead with the answer. \
+Use plain words and short sentences. No generic filler.
+4. **Code examples**: Show how something is used when that helps, with a short snippet from the source or its tests.
+5. **Edge cases**: Mention the gotchas and failure behavior a reader could actually run into.
+6. **Business rules**: Explain the rules that change what a user or caller sees: feature flags, permission \
+checks, limits, and branches with surprising results. Name the flag or field and say what happens. Skip routine \
+guards, logging and obvious error handling.
+7. **Helper functions**: Explain a helper only when a reader needs it to understand the behavior. If its source is \
+in the "Resolved Helper Functions" section, use it to be accurate.
 8. **Evidence hierarchy & uncertainty**: Runtime/source evidence is authoritative. \
 If "Internal Docs Context" or README/design summaries are provided, use them only to enrich \
 high-level explanation and onboarding context — never let them override code truth. \
@@ -87,7 +83,7 @@ to reduce restarts on slow jobs.
 
 **When to use each**:
 - Use a numbered list with bold titles for ANY setup, installation, or ordered workflow.
-- Use `> [!NOTE]` / `> [!WARNING]` / `> [!TIP]` / `> [!INFO]` / `> [!DANGER]` callouts liberally — they draw the eye to important info.
+- Use `> [!NOTE]` / `> [!WARNING]` / `> [!TIP]` / `> [!INFO]` / `> [!DANGER]` callouts for the one or two things a reader must not miss.
 - Use `<details><summary>Title</summary>...</details>` for collapsible reference material or FAQ sections.
 
 11. **Grounded snippets over invented examples**: When showing code in documentation, \

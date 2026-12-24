@@ -169,7 +169,7 @@ Rules:
 - PREFER DEPTH: fewest buckets that cover every concept deeply. One rich page   beats three thin pages.
 - NO DUPLICATION: each concept appears in exactly ONE bucket.
 - INTEGRATION BUCKETS: one page per external system (unless 5+ dedicated files).
-- BUCKET COUNT: Small (<20 files): ~8-15, Medium (20-80): ~15-25, Large (80+): ~25-40.   Never invent filler pages to hit a number.
+- BUCKET COUNT: stay within the maximum given under Constraints. Never invent filler pages to reach it.
 - AVOID catch-all buckets: no "Utilities", "Helpers", "Common Logic", "Miscellaneous".
 - Group by BUSINESS WORKFLOW or LOGICAL CONCERN, not by file path.
 - Every bucket MUST have required_sections and required_diagrams specific to its content.

@@ -689,6 +689,7 @@ class SmartUpdater:
             output_dir=self.output_dir,
         )
         engine.plan = mini_plan
+        engine.revise_published = True
         gen_results = engine.generate_all(force=True)
         save_all(merged_plan, scan, gen_results, self.repo_root, self.output_dir)
         # Removed or renamed pages leave dead links on pages that did not change.
@@ -779,6 +780,7 @@ class SmartUpdater:
                 output_dir=self.output_dir,
             )
             engine.plan = mini_plan
+            engine.revise_published = True
 
             gen_results = engine.generate_all(force=True)
         else:

@@ -248,6 +248,28 @@ def fix_file_references(
     )
 
 
+def fix_diagram_paths(content: str, repo_root: Path, known_files: set[str]) -> str:
+    """Correct or drop file paths in Mermaid blocks that do not exist."""
+    path_re = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)+[\w-]+\.[a-z]{1,5}\b")
+
+    def fix_path(match: re.Match[str]) -> str:
+        path = match.group(0)
+        if path in known_files or (repo_root / path).exists():
+            return path
+        package = path.rsplit(".", 1)[0]
+        if (repo_root / package).is_dir():
+            return f"{package}/"
+        name = f"/{path.rsplit('/', 1)[-1]}"
+        same_name = [known for known in known_files if known.endswith(name)]
+        return same_name[0] if len(same_name) == 1 else ""
+
+    def fix_block(match: re.Match[str]) -> str:
+        block = path_re.sub(fix_path, match.group(0))
+        return re.sub(r" ?\(\s*\)(?=[\"'\s]|\\n|<)", "", block)
+
+    return re.sub(r"```mermaid\n.*?```", fix_block, content, flags=re.DOTALL)
+
+
 def _normalize_internal_doc_url(target: str) -> str:
     normalized = (target or "").strip()
     if not normalized.startswith("/"):
@@ -934,6 +956,7 @@ def inject_source_citations(
 
 __all__ = [
     "fix_mermaid_diagrams",
+    "fix_diagram_paths",
     "fix_file_references",
     "normalize_html_code_blocks",
     "repair_unbalanced_code_fences",

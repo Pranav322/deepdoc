@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..llm import LLMClient, fit_prompt_sections
-from ..prompts import SYSTEM_V2, get_prompt_for_bucket
+from ..prompts import SYSTEM_V2, get_prompt_for_bucket, length_instruction
 from .evidence import AssembledEvidence
 
 
@@ -27,12 +27,16 @@ class PageGenerator:
         openapi_context: str = "",
         quality_feedback: str = "",
         failure_prefix: str = "",
+        previous_page: str = "",
+        source_lines: int = 0,
     ) -> str:
         """Generate the complete page from evidence. Returns markdown string."""
         bucket = evidence.bucket
 
         # Select prompt template via generation_hints.prompt_style
-        prompt_template = get_prompt_for_bucket(bucket)
+        prompt_template = get_prompt_for_bucket(
+            bucket, has_endpoints=bool(evidence.endpoints_detail)
+        )
 
         # Keep source proof mandatory; supplemental categories are fitted later.
         full_source = evidence.source_context
@@ -111,15 +115,11 @@ class PageGenerator:
         if not is_intro and bucket.owned_files:
             checkable = [f for f in bucket.owned_files if f not in compressed]
             if checkable:
-                cite_lines = "\n".join(f"  - `{f}`" for f in checkable[:20])
-                if len(checkable) > 20:
-                    cite_lines += f"\n  - ... and {len(checkable) - 20} more"
+                cite_lines = "\n".join(f"  - `{f}`" for f in checkable[:8])
                 full_source += (
-                    "\n\n## Files You Must Cite by Path\n"
-                    "Rule 2 of the system prompt requires file paths on every code mention. "
-                    "These files are in your evidence and must appear at least once with their "
-                    "exact path in backticks:\n"
-                    f"{cite_lines}"
+                    "\n\n## Main Files of This Page\n"
+                    "Cite the ones that matter to a reader once, with the exact path in "
+                    f"backticks:\n{cite_lines}"
                 )
 
         # Resource group for endpoint pages
@@ -149,6 +149,17 @@ class PageGenerator:
                 sitemap_context=sections["sitemap_context"],
                 dependency_links=sections["dependency_links"],
             )
+            user_prompt += length_instruction(bucket, source_lines)
+            if sections.get("previous_page"):
+                user_prompt += (
+                    "\n\n## Published Version of This Page\n"
+                    "The source changed since this version was written. Return the whole "
+                    "page again, and change only what the source above makes wrong, "
+                    "incomplete or out of date. Keep every other sentence, heading and "
+                    "example exactly as it is, in the same order. This version is not a "
+                    "source of facts.\n\n"
+                    f"<published_page>\n{sections['previous_page']}\n</published_page>\n"
+                )
             if sections["failure_prefix"]:
                 user_prompt = sections["failure_prefix"] + "\n\n" + user_prompt
             if sections["quality_feedback"]:
@@ -174,7 +185,11 @@ class PageGenerator:
                 "quality_feedback": quality_feedback or "",
             },
             optional_sections=[
-                (name, [value] if value else []) for name, value in optional_contexts
+                ("previous_page", [previous_page] if previous_page else []),
+                *(
+                    (name, [value] if value else [])
+                    for name, value in optional_contexts
+                ),
             ],
             output_reserve_tokens=self.llm.output_reserve_tokens,
             step_name=f"page generation for {bucket.slug}",

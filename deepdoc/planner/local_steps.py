@@ -431,14 +431,9 @@ def _artifacts(scan: RepoScan) -> str:
 
 
 def _page_limit(max_pages: int) -> str:
-    if max_pages and max_pages > 0:
-        return f"- Maximum total buckets: {max_pages}"
-    else:
-        return (
-            "- No hard limit. Generate a dedicated page for each meaningfully distinct "
-            "subsystem, feature domain, or integration. If a subsystem has a complex "
-            "internal architecture (e.g., multiple layers, a unique algorithm, or its own "
-            "config surface), give it its own page rather than merging it. "
-            "Typical range: 25-45 pages for a medium-large repo. "
-            "Never merge unrelated topics just to reduce page count."
-        )
+    return (
+        f"- Propose at most {max_pages} buckets, and fewer when they cover the code. "
+        "A reader should find a topic on one page instead of piecing it together from "
+        "several. Do not give a page to a license, a marker file, a single constant or "
+        "a small helper."
+    )

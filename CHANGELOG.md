@@ -37,6 +37,7 @@ The automated release workflow reads the section that matches the version in
 - The functions that the best matches call come with them, also from another file. An answer could assume that such a function changes nothing.
 - Tests and examples come a little later than product code, but stay in the results, because some behaviour is only visible in a test. A question with a word like "special" or "latest" no longer counts as one about specs or tests.
 - A short follow-up such as "and what happens then?" searches with the previous question.
+- Page summaries, pages and other documents take turns in the results, and the best keyword matches among them are kept. A command that is written in one document only is found.
 - All words of a long question are searched. Only the first eight in alphabetical order were.
 
 ### Chatbot answers

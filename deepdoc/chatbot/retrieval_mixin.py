@@ -45,6 +45,45 @@ _REFERS_BACK = {
     "then",
 }
 
+_SELF = {"self", "cls", "this", "static"}
+_CALL = re.compile(r"(?<![\w$])(\w+)\s*\(")
+_OWNER = re.compile(r"(?:(\w+)\s*|[)\]\"'`?]\s*)(?:\.|->|::)\s*$")
+_WEB = {"javascript", "typescript", "tsx", "jsx", "vue"}
+
+
+def _calls_in(text: str) -> list[tuple[str, str]]:
+    """Calls as (owner, name). Calls on the result of an expression are left out."""
+    calls: dict[tuple[str, str], None] = {}
+    for match in _CALL.finditer(text):
+        before = text[max(0, match.start() - 80) : match.start()]
+        if re.search(r"\b(?:def|function|func|class|new)\s+$", before):
+            if not before.rstrip().endswith("new"):
+                continue
+        owner = _OWNER.search(before)
+        if owner and not owner[1]:
+            continue
+        calls[(owner[1] if owner else "", match[1])] = None
+    return list(calls)
+
+
+def _symbol_kind(record: Any) -> str:
+    return str((record.metadata or {}).get("symbol_kind", ""))
+
+
+def _module_names(path: str) -> set[str]:
+    """``tax`` for "shop/tax.py", and ``shop`` for "shop/__init__.py"."""
+    file = Path(path)
+    names = {file.stem}
+    if file.stem in {"__init__", "index", "mod"}:
+        names.add(file.parent.name)
+    return names
+
+
+def _same_language(left: Any, right: Any) -> bool:
+    if not left.language or not right.language:
+        return Path(left.file_path).suffix == Path(right.file_path).suffix
+    return left.language == right.language or {left.language, right.language} <= _WEB
+
 
 class RetrievalMixin:
     """Mixin providing retrieval and search methods for ChatbotQueryService."""
@@ -417,13 +456,12 @@ class RetrievalMixin:
             lexical_artifact_hits,
             limit=candidate_top_k_artifact,
         )
-        doc_hits = ranking.fuse_hits(
-            semantic_doc_summary_hits,
-            semantic_doc_full_hits,
-            semantic_repo_doc_hits,
-            lexical_doc_summary_hits,
-            lexical_doc_full_hits,
-            lexical_repo_doc_hits,
+        doc_hits = ranking.fuse_documents(
+            [
+                (semantic_doc_summary_hits, lexical_doc_summary_hits),
+                (semantic_doc_full_hits, lexical_doc_full_hits),
+                (semantic_repo_doc_hits, lexical_repo_doc_hits),
+            ],
             limit=max(candidate_top_k_docs * 2, retrieval_cfg["top_k_docs"]),
         )
         semantic_relationship_hits = self._multi_query_search(
@@ -1164,11 +1202,8 @@ class RetrievalMixin:
         for place, hit in enumerate(hits):
             if ranking.is_low_trust(hit.record):
                 continue
-            calls = re.findall(
-                r"(?:(\w+)\s*(?:\.|->|::)\s*)?(\w+)\s*\(", hit.record.text
-            )
-            for order, (owner, name) in enumerate(dict.fromkeys(calls)):
-                index = self._definition_of(owner, name)
+            for order, (owner, name) in enumerate(_calls_in(hit.record.text)):
+                index = self._definition_of(owner, name, hit.record)
                 if index is None or index in found:
                     continue
                 record = self.symbol_records[index]
@@ -1190,24 +1225,50 @@ class RetrievalMixin:
             for index in best
         ]
 
-    def _definition_of(self, owner: str, name: str) -> int | None:
+    def _definition_of(self, owner: str, name: str, caller: Any) -> int | None:
+        """The one definition that a call can mean, or None when that is not certain.
+
+        ``owner`` is what stands before the dot. It has to be the class, the module or
+        the object itself, because "client.get()" can be any "get".
+        """
         if self._definitions is None:
             self._definitions = {}
             for index, record in enumerate(self.symbol_records):
                 if record.symbol_names and not ranking.is_low_trust(record):
                     symbol = record.symbol_names[0]
                     self._definitions.setdefault(symbol, []).append(index)
-        found = self._definitions.get(name, [])
-        if len(found) > 1 and owner:
-            classes = self._definitions.get(owner, [])
+        records = self.symbol_records
+        found = [
+            index
+            for index in self._definitions.get(name, [])
+            if _same_language(records[index], caller)
+        ]
+        if not owner:
+            # A bare call is never a method.
+            found = [i for i in found if _symbol_kind(records[i]) != "method"]
+        elif owner in _SELF:
+            found = [i for i in found if records[i].file_path == caller.file_path]
+        else:
+            plain = owner.replace("_", "").lower()
+            classes = [
+                records[i]
+                for symbol, indexes in self._definitions.items()
+                if symbol.replace("_", "").lower() == plain
+                for i in indexes
+                if _symbol_kind(records[i]) not in {"method", "function"}
+            ]
             found = [
                 i
                 for i in found
-                for c in classes
-                if self.symbol_records[c].file_path == self.symbol_records[i].file_path
-                and self.symbol_records[c].start_line
-                <= self.symbol_records[i].start_line
-                <= self.symbol_records[c].end_line
+                if any(
+                    c.file_path == records[i].file_path
+                    and c.start_line < records[i].start_line <= c.end_line
+                    for c in classes
+                )
+                or (
+                    _symbol_kind(records[i]) != "method"
+                    and owner in _module_names(records[i].file_path)
+                )
             ]
         return found[0] if len(found) == 1 else None
 

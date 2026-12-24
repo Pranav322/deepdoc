@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import zip_longest
 from typing import Any, Callable
 
 from ..llm import ModelCapabilityError
@@ -101,12 +102,29 @@ def fuse_hits(
     return [best[i] for i in sorted(best, key=lambda i: -places[i])][:limit]
 
 
+def fuse_documents(
+    kinds: list[tuple[list[RetrievedChunk], list[RetrievedChunk]]], limit: int
+) -> list[RetrievedChunk]:
+    """Combine similarity and keyword results of page summaries, pages and other docs.
+
+    Kinds take turns, so that one does not fill the list. An exact command is often in
+    one document only and similar to nothing, so the two best keyword matches are kept.
+    """
+    keyword = [hit for _, lexical in kinds for hit in lexical]
+    best = sorted(keyword, key=lambda hit: hit.score, reverse=True)[:2]
+    fused = [fuse_hits(semantic, lexical) for semantic, lexical in kinds]
+    turns = [hit for row in zip_longest(*fused) for hit in row if hit is not None]
+    return append_hits(append_hits([], best), turns, limit)
+
+
 def append_hits(
     hits: list[RetrievedChunk], more: list[RetrievedChunk], limit: int | None = None
 ) -> list[RetrievedChunk]:
     """Add hits that were found through others. They never come before a match."""
-    seen = {hit.record.chunk_id for hit in hits}
-    return [*hits, *(h for h in more if h.record.chunk_id not in seen)][:limit]
+    unique: dict[str, RetrievedChunk] = {}
+    for hit in [*hits, *more]:
+        unique.setdefault(hit.record.chunk_id, hit)
+    return list(unique.values())[:limit]
 
 
 def order_code(

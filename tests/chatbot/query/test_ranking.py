@@ -9,6 +9,7 @@ import pytest
 
 from deepdoc.chatbot import ranking
 from deepdoc.chatbot.persistence import save_corpus, save_source_archive
+from deepdoc.chatbot.retrieval_mixin import _calls_in
 from deepdoc.chatbot.service import ChatbotQueryService
 from deepdoc.chatbot.types import ChunkRecord, RetrievedChunk
 
@@ -62,6 +63,14 @@ def _record(key, text):
         start_line=start,
         end_line=start + text.count("\n"),
         symbol_names=[name],
+        language="python",
+        metadata={
+            "symbol_kind": "class"
+            if text.startswith("class")
+            else "method"
+            if path == "shop/guards.py"
+            else "function"
+        },
     )
 
 
@@ -122,8 +131,34 @@ def test_called_functions_are_added_by_qualified_name(service) -> None:
         "shop/price.py:build_price",
         "shop/guards.py:check",
     ]
-    assert service._definition_of("", "check") is None
-    assert service._definition_of("", "post") is None
+
+
+@pytest.mark.parametrize(
+    ("call", "path"),
+    [
+        ("PriceGuard.check(1)", "shop/guards.py"),
+        ("price_guard.check(1)", "shop/guards.py"),
+        ("check(item)", "shop/stock.py"),  # a bare call is never the method
+        ("stock.check(item)", "shop/stock.py"),
+        ("mail.send_mail(order)", "shop/mail.py"),
+        ("client.check(item)", None),
+        ("client.send_mail(order)", None),
+        ("load().send_mail(order)", None),
+        ("self.send_mail(order)", None),
+        ("post(order)", None),
+        ("def send_mail(order)", None),
+    ],
+)
+def test_a_call_is_followed_only_when_certain(service, call, path) -> None:
+    caller = service.symbol_records[0]
+    found = [service._definition_of(*c, caller) for c in _calls_in(call)]
+    paths = [service.symbol_records[i].file_path for i in found if i is not None]
+    assert paths == ([path] if path else [])
+
+
+def test_a_call_stays_in_its_language(service) -> None:
+    caller = _hit("x", path="web/app.ts").record
+    assert service._definition_of("", "send_mail", caller) is None
 
 
 def test_a_short_follow_up_searches_the_previous_topic(service) -> None:
@@ -186,6 +221,18 @@ def test_one_file_does_not_fill_the_list() -> None:
         "a3",
         "a4",
     ]
+
+
+def test_the_only_document_with_a_command_is_kept() -> None:
+    def many(name, count):
+        return [_hit(f"{name}{n}", 0.4) for n in range(count)]
+
+    # Summaries and guides are in both of their lists, the command in one.
+    pages = [*many("page", 5), _hit("command", 1.4)]
+    kinds = [(many("sum", 12),) * 2, (many("other", 12), pages), (many("doc", 12),) * 2]
+    ids = _ids(ranking.fuse_documents(kinds, 24))
+    assert ids[0] == "command" and len(ids) == 24
+    assert {"sum0", "page0", "other0", "doc0"} <= set(ids[:8])
 
 
 def test_every_word_of_a_long_question_is_searched(service) -> None:

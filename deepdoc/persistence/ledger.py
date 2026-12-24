@@ -217,15 +217,10 @@ def _sources_changed(bucket: Any, record: dict[str, Any], repo_root: Path) -> bo
 
 
 def finished_pages(plan: DocPlan, repo_root: Path, output_dir: Path) -> set[str]:
-    """Pages on disk that were written from the current contents of their files."""
-    ledger = load_generation_ledger(repo_root)
-    pending = set(pending_pages(plan, repo_root, output_dir))
-    return {
-        bucket.slug
-        for bucket in plan.buckets
-        if bucket.slug not in pending
-        and not _sources_changed(bucket, ledger[bucket.slug], repo_root)
-    }
+    """Valid pages on disk that were written from the current contents of their files."""
+    stale = set(find_stale_buckets(plan, repo_root, output_dir=output_dir))
+    stale.update(pending_pages(plan, repo_root, output_dir))
+    return {bucket.slug for bucket in plan.buckets} - stale
 
 
 def find_stale_buckets(

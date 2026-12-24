@@ -48,6 +48,7 @@ from .persistence_v2 import (
     load_generation_ledger,
     load_plan,
     load_scan_cache,
+    load_sync_receipt,
     load_sync_state,
     pending_pages,
     prune_generation_ledger,
@@ -434,7 +435,7 @@ class SmartUpdater:
             and sync_state.get("last_attempted_commit") == target_commit
             and since == sync_state.get("last_synced_commit")
         ):
-            self._keep_finished_pages(plan, change_set)
+            self._keep_finished_pages(plan, change_set, target_commit)
         strategy = change_set.strategy
         chatbot_recovery_needed = (
             chatbot_enabled(self.cfg)
@@ -458,7 +459,9 @@ class SmartUpdater:
             force_replan=force_replan,
         )
 
-    def _keep_finished_pages(self, plan: DocPlan, change_set: ChangeSet) -> None:
+    def _keep_finished_pages(
+        self, plan: DocPlan, change_set: ChangeSet, target_commit: str
+    ) -> None:
         """Leave out what the failed update of this same commit already wrote.
 
         The baseline stays behind until every page is written, so the diff still
@@ -469,8 +472,11 @@ class SmartUpdater:
         change_set.stale_bucket_slugs = [
             slug for slug in change_set.stale_bucket_slugs if slug not in finished
         ]
-        # The first attempt planned these already.
-        change_set.new_integration_signals = []
+        receipt = load_sync_receipt(self.repo_root) or {}
+        if receipt.get("replanned") and receipt.get("target_commit") == target_commit:
+            # The failed attempt planned these. When planning itself failed, it fell
+            # back to an incremental update, and they still need a page.
+            change_set.new_integration_signals = []
         if repeated:
             console.print(
                 f"[dim]Keeping {len(repeated)} page(s) that the last update already "

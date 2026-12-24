@@ -57,6 +57,7 @@ def _init(*args: str, answers: str | None = None, monkeypatch=None):
             "GROQ_API_KEY",
         ),
         (["--model", "ollama/llama3.2"], "ollama", None, ""),
+        (["--model", "ollama_chat/llama3.2"], "ollama_chat", None, ""),
         (
             ["--provider", "azure", "--model", "my-docs"],
             "azure",
@@ -140,6 +141,19 @@ def test_azure_deployment_of_a_reasoning_model_sends_no_temperature() -> None:
     Path(".deepdoc.yaml").unlink()
     _, llm = _init("--model", "azure/my-docs", "--base-model", "gpt-4o")
     assert llm["temperature"] == 0.2
+
+
+@pytest.mark.parametrize(
+    ("model", "temperature"),
+    [("o3", None), ("openai/o3", None), ("gpt-4o", 0.2), ("ollama/llama3.2", 0.2)],
+)
+def test_temperature_is_only_saved_for_models_that_accept_it(
+    model, temperature
+) -> None:
+    result, llm = _init("--model", model)
+    assert result.exit_code == 0, result.output
+    assert llm["temperature"] == temperature
+    assert "OLLAMA_API_BASE" not in result.output
 
 
 def test_unknown_model_asks_for_its_size(monkeypatch) -> None:

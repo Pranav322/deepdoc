@@ -113,7 +113,7 @@ def qualify_model(model: str, provider: str = "") -> tuple[str, str]:
 
 def credentials(provider: str, model: str) -> tuple[str, list[str]]:
     """Return (API key variable, all variables that are still missing)."""
-    if provider == "ollama":
+    if is_ollama_model(model):
         return "", []
     missing = list(
         prepare_litellm().validate_environment(model).get("missing_keys") or []
@@ -190,8 +190,9 @@ def resolve_settings(
     else:
         settings.known_window = context_window_tokens or known.context_window_tokens
     settings.context_window_tokens = context_window_tokens
-    if settings.base_model:
-        settings.temperature_supported = _supports_temperature(settings.base_model)
+    settings.temperature_supported = _supports_temperature(
+        settings.base_model or settings.model
+    )
     return settings
 
 
@@ -212,7 +213,7 @@ def _supports_temperature(model: str) -> bool:
 
     try:
         get_optional_params(
-            model=model,
+            model=model.removeprefix(f"{provider}/"),
             custom_llm_provider=provider,
             temperature=0.2,
             drop_params=False,

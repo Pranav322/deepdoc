@@ -16,7 +16,9 @@ from deepdoc.cli import main
 from deepdoc.cli_workflows import deployment_quality_issues
 from deepdoc.generator.consistency import CONSISTENCY_SYSTEM
 from deepdoc.llm import LLMClient
-from deepdoc.persistence_v2 import load_plan, load_sync_state
+from deepdoc.config import load_config
+from deepdoc.persistence_v2 import finished_pages, load_plan, load_sync_state
+from deepdoc.smart_update_v2 import ChangeSet, SmartUpdater
 from deepdoc.planner.common import ASSIGN_SYSTEM, CLASSIFY_SYSTEM, PROPOSE_SYSTEM
 from deepdoc.planner.plan_edits import is_introduction
 
@@ -514,3 +516,29 @@ def test_update_after_a_failed_page_does_not_pay_for_the_others(project) -> None
     # A new commit is documented on every page again.
     project.ok("update")
     assert project.calls.count("page") >= 2
+
+
+@pytest.mark.parametrize("replanned", [True, False])
+def test_retry_plans_integrations_only_if_the_first_attempt_did_not(
+    project, replanned
+) -> None:
+    project.ok("generate")
+    updater = SmartUpdater(project.root, load_config(project.root / ".deepdoc.yaml"))
+    receipt_path = project.root / ".deepdoc/sync_receipt.json"
+    receipt_path.write_text(
+        json.dumps({"replanned": replanned, "target_commit": "abc"})
+    )
+    changes = ChangeSet(new_integration_signals=["stripe"])
+    updater._keep_finished_pages(load_plan(project.root), changes, "abc")
+    assert changes.new_integration_signals == ([] if replanned else ["stripe"])
+
+
+def test_retry_writes_invalid_pages_again(project) -> None:
+    project.ok("generate")
+    plan = load_plan(project.root)
+    ledger_path = project.root / ".deepdoc/ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    assert "workflow" in finished_pages(plan, project.root, project.docs)
+    ledger["workflow"]["validation"] = {"is_valid": False}
+    ledger_path.write_text(json.dumps(ledger))
+    assert "workflow" not in finished_pages(plan, project.root, project.docs)

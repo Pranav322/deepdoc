@@ -31,7 +31,7 @@ class _SymbolResearchChatClient:
             return "PAYMENTS_HOST is defined in `src/payments.py`."
         if "synthesising research findings" in system:
             return "PAYMENTS_HOST is defined in `src/payments.py`."
-        return "Grounded answer"
+        return "Grounded answer [E1]"
 
 
 def test_code_deep_ood_gate_respects_symbol_context(tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ def test_deep_research_uses_live_repo_fallback_when_index_is_empty(
             if "synthesising research findings" in system:
                 assert "src/payments.py" in user
                 return "Deep answer grounded in `src/payments.py`."
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {
@@ -255,7 +255,7 @@ def test_deep_research_handles_invalid_read_file_arguments(tmp_path: Path) -> No
                 return "PAYMENTS_HOST is used in `src/payments.py`."
             if "synthesising research findings" in system:
                 return "Deep answer grounded in `src/payments.py`."
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {
@@ -325,7 +325,7 @@ def test_deep_research_does_not_cite_missing_read_file_target(tmp_path: Path) ->
                 return "No evidence found in retrieved context."
             if "synthesising research findings" in system:
                 return "Could not find schema definitions from current evidence."
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {
@@ -395,7 +395,7 @@ def test_deep_research_grep_adds_matched_files_to_sources(tmp_path: Path) -> Non
                 return "PAYMENTS_HOST is defined in `src/payments.py`."
             if "synthesising research findings" in system:
                 return "Deep answer grounded in `src/payments.py`."
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {
@@ -471,8 +471,8 @@ def test_deep_research_uses_extended_chunk_evidence(tmp_path: Path) -> None:
                 assert "IMPORTANT_MARKER_AFTER_2200" in user
                 return "Step answer"
             if "synthesising research findings" in system:
-                return "Final answer"
-            return "Grounded answer"
+                return "Final answer [E1]"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {
@@ -499,7 +499,7 @@ def test_deep_research_uses_extended_chunk_evidence(tmp_path: Path) -> None:
         service = ChatbotQueryService(repo_root, cfg)
         result = service.deep("How does payments work?", max_rounds=1)
 
-    assert result["answer"] == "Final answer"
+    assert result["answer"] == "Final answer [E1]"
 
 
 def test_deep_research_schema_question_uses_original_question_retrieval(
@@ -553,7 +553,7 @@ def test_deep_research_schema_question_uses_original_question_retrieval(
                 return "Schemas include `src/models.py` with a `User` model."
             if "synthesising research findings" in system:
                 return "Schema is defined in `src/models.py`."
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {

@@ -54,7 +54,7 @@ def test_rerank_reorders_chunks_by_llm_score(tmp_path: Path) -> None:
                 return "func0 implementation"
             if "relevance scorer" in system.lower() or "Rate each chunk" in user:
                 return "3\n9\n6"  # middle chunk scores highest
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {
@@ -113,7 +113,7 @@ def test_rerank_balances_code_doc_and_relationship_candidates(tmp_path: Path) ->
             if "relevance scorer" in system.lower() or "Rate each chunk" in user:
                 self.prompts.append(user)
                 return "4\n8\n9"
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {

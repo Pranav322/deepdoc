@@ -98,7 +98,7 @@ def test_query_service_returns_code_and_artifact_citations(tmp_path: Path) -> No
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert result["code_citations"][0]["file_path"] == "src/auth.py"
     assert result["artifact_citations"][0]["file_path"] == "package.json"
     assert result["doc_links"][0]["url"] == "/auth"

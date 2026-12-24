@@ -20,7 +20,7 @@ class _FakeChatClient:
                 if line.strip() and line.strip()[0].isdigit()
             ]
             return "\n".join("8" for _ in lines) if lines else "8"
-        return "Grounded answer"
+        return "Grounded answer [E1]"
 
 
 class _UnexpectedChatClient:
@@ -43,4 +43,4 @@ class _CodeDeepChatClient:
             return "Auth flows through `src/auth.py` and `src/auth_middleware.py`."
         if "synthesising research findings" in system:
             return "Final code-aware answer from `src/auth.py` and `src/auth_middleware.py`."
-        return "Grounded answer"
+        return "Grounded answer [E1]"

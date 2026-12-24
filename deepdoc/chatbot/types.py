@@ -98,6 +98,8 @@ class ReferenceItem:
     path: str
     title: str = ""
     url: str = ""
+    # "D1" when the document was shown to the model, so that an answer can name it.
+    id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

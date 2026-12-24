@@ -62,7 +62,7 @@ class _CapturingChatClient:
             ]
             return "\n".join("8" for _ in lines) if lines else "8"
         self.prompts.append(user)
-        return "Grounded answer"
+        return "Grounded answer [E1]"
 
 
 def _repo_scan_for_framework(framework: str) -> tuple[RepoScan, list[str], str]:
@@ -413,7 +413,7 @@ def _prompt_for_scan(tmp_path: Path, scan: RepoScan, question: str) -> str:
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query(question)
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert chat_client.prompts
     return chat_client.prompts[-1]
 

@@ -43,7 +43,7 @@
       "chunk_id": "auth.py:symbols:1f865e13",
       "kind": "relationship",
       "source_key": "auth.py",
-      "text": "File: auth.py\nLanguage: python\nType: symbol_index\n\nauth.py defines 1 symbols:\n  - function: login \u2014 def login(): return token() (lines 2-2)",
+      "text": "File: auth.py\nLanguage: python\nType: symbol_index\n\nauth.py defines 1 symbols:\n  - function: login — def login(): return token() (lines 2-2)",
       "chunk_hash": "1f865e13fe689421",
       "title": "auth.py :: symbol index",
       "file_path": "auth.py",
@@ -98,6 +98,6 @@
     "metadata": {},
     "score": 0.5
   },
-  "prompt": "Question: Where is login?\n\nConversation:\nUser: Explain auth\n\nSource/config evidence blocks. Use these IDs for implementation claims; do not cite docs as source proof:\n[E1] auth.py:2-2\nkind=source role=entrypoint\ndef login(): return token()\n\nFile relationships (imports & symbols):\n\nFile: auth.py\nLanguage: python\nType: import_graph\n\nauth.py imports:\n  - from tokens import token\n\nFile: auth.py\nLanguage: python\nType: symbol_index\n\nauth.py defines 1 symbols:\n  - function: login \u2014 def login(): return token() (lines 2-2)\n\nCode context:\n\ndef login(): return token()",
+  "prompt": "Question: Where is login?\n\nConversation:\nUser: Explain auth\n\nSource/config evidence blocks. Use these IDs for implementation claims; do not cite docs as source proof:\n[E1] auth.py:2-2\nkind=source role=entrypoint\ndef login(): return token()\n\nFile relationships (imports & symbols):\n\nFile: auth.py\nLanguage: python\nType: import_graph\n\nauth.py imports:\n  - from tokens import token\n\nFile: auth.py\nLanguage: python\nType: symbol_index\n\nauth.py defines 1 symbols:\n  - function: login — def login(): return token() (lines 2-2)",
   "tight_prompt": "Question: Where is login?\n\nConversation:\nUser: Explain auth\n\nSource/config evidence blocks. Use these IDs for implementation claims; do not cite docs as source proof:\n[E1] auth.py:2-2\nkind=source role=entrypoint\ndef login(): return token()"
 }

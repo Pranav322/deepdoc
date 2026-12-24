@@ -436,7 +436,7 @@ def test_relationship_prompt_section_included(tmp_path: Path) -> None:
             if "relevance scorer" in system.lower() or "Rate each chunk" in user:
                 return "8"
             prompts_seen.append(user)
-            return "Answer"
+            return "Answer [E1]"
 
     cfg = {
         "chatbot": {

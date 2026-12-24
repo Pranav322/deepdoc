@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from .grounding import explain
@@ -10,6 +11,27 @@ from .types import EvidenceItem, RetrievedChunk
 
 # These always have to fit. The others are added while there is room.
 _REQUIRED_EVIDENCE = 8
+
+
+# Models that write the result first guess it, and then explain another one.
+_STEPS_FIRST = (
+    "How to answer: the question gives input values, so work the result out. Start with a "
+    "heading `## Steps` and go through the code in order. In each step write the "
+    "expression with the actual values and what it gives. After the last step write "
+    "`## Result`. Do not state or hint at a result before that heading."
+)
+
+
+def asks_for_result(question: str) -> bool:
+    """True for "what does total(3, 20) return", not for "how does total work"."""
+    values = re.findall(r"(?<![\w.:/-])\d+(?:\.\d+)?(?![\w:/-])", question)
+    asked = re.search(
+        r"\b(?:returns?|results?|outputs?|gives?|get|values?|prices?|total|calculate|"
+        r"compute|how (?:much|many))\b",
+        question,
+        re.IGNORECASE,
+    )
+    return bool(asked) and (len(values) > 1 or bool(values) and "return" in question)
 
 
 def evidence_header(item: EvidenceItem) -> str:
@@ -51,6 +73,8 @@ def build_prompt(
             history_lines.append(f"{role.title()}: {content}")
 
     required_sections = [f"Question: {question}"]
+    if asks_for_result(question):
+        required_sections.append(_STEPS_FIRST)
     if history_lines:
         required_sections.append("Conversation:\n" + "\n".join(history_lines))
 

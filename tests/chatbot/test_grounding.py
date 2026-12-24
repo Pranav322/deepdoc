@@ -9,6 +9,7 @@ import pytest
 
 from deepdoc.chatbot import grounding
 from deepdoc.chatbot.answer_mixin import AnswerMixin
+from deepdoc.chatbot.answer_prompts import asks_for_result
 from deepdoc.chatbot.chunker import is_artifact_file_path
 from deepdoc.chatbot.persistence import save_corpus, save_source_archive
 from deepdoc.chatbot.service import ChatbotQueryService
@@ -287,3 +288,18 @@ def test_deep_mode_shows_what_the_research_read(tmp_path) -> None:
     cited = next(item for item in result["evidence"] if item["id"] == "E2")
     assert (cited["file_path"], cited["snippet"]) == ("shop/tax.py", "RATE = 19")
     assert result["diagnostics"]["validation_errors"] == []
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("With price 100 and discount 20, what total comes back?", True),
+        ("What does total(3) return?", True),
+        ("How does total work?", False),
+        ("Which port does the API use?", False),
+        ("What does shop/cart.py:10-20 return?", False),
+        ("What does the v2 endpoint return?", False),
+    ],
+)
+def test_results_are_worked_out_before_they_are_stated(question, expected) -> None:
+    assert asks_for_result(question) is expected

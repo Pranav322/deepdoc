@@ -40,7 +40,7 @@ The automated release workflow reads the section that matches the version in
 - Deep mode shows the passages its research read. It showed the results of a second, separate search. It no longer refuses answers over small citation mistakes, and is faster.
 - `Dockerfile` and variants such as `Dockerfile_worker` count as sources, and config files keep their place next to many code results.
 - An answer that says the sources do not cover a question comes without source cards.
-- The model is told not to give an exact result when the code of a function it depends on is missing.
+- For a question with input values, the answer works through the code step by step before it states the result. When the code of a function in between is missing, it says so and gives no exact value.
 
 **To get these:** run `pip install -U "deepdoc[chatbot]"` and `deepdoc update`, then restart the chatbot and rebuild the site.
 

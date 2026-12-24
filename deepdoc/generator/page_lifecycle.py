@@ -18,7 +18,7 @@ from rich.console import Console
 from .. import __version__ as DEEPDOC_VERSION
 from ..llm import LLMClient, PromptBudget, is_retryable_llm_error
 from ..openapi import parse_openapi_spec, spec_to_context_string
-from ..plan_contract import bucket_output_path
+from ..plan_contract import bucket_output_path, page_status
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..prompts import SYSTEM_V2, length_range, word_limit
 from .claims import ClaimExtractor, ClaimValidation, ClaimValidator
@@ -144,10 +144,10 @@ def _published_body(doc_path: Path) -> str:
 def _holds_a_page(doc_path: Path) -> bool:
     """True when a real page, rather than a stub, is already published there."""
     try:
-        header = doc_path.read_text(encoding="utf-8", errors="replace")[:20_000]
+        text = doc_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return "stub: true" not in header and 'deepdoc_status: "stub"' not in header
+    return page_status(text) != "stub"
 
 
 class PageWorker:

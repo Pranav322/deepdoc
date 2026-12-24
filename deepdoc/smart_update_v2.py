@@ -650,9 +650,7 @@ class SmartUpdater:
         avoid_handwritten_pages(
             merged_plan,
             self.output_dir,
-            inspect_output_root(
-                self.repo_root, self.output_dir, kind="output"
-            ).foreign_files,
+            self._foreign_pages(),
         )
         added = [b for b in merged_plan.buckets if id(b) in added_buckets]
 
@@ -744,6 +742,11 @@ class SmartUpdater:
             deleted_doc_paths=list(change_set.deleted_doc_paths),
         )
 
+    def _foreign_pages(self) -> set[Path]:
+        return inspect_output_root(
+            self.repo_root, self.output_dir, kind="output"
+        ).foreign_files
+
     def _incremental_update(
         self, plan: DocPlan, change_set: ChangeSet
     ) -> UpdateRunResult:
@@ -765,6 +768,8 @@ class SmartUpdater:
         gen_results = []
         if stale_slugs:
             stale_buckets = [b for b in plan.buckets if b.slug in stale_slugs]
+            # A page that was planned but never written may have been taken since.
+            avoid_handwritten_pages(plan, self.output_dir, self._foreign_pages())
             mini_plan = DocPlan(
                 buckets=stale_buckets,
                 nav_structure=plan.nav_structure,

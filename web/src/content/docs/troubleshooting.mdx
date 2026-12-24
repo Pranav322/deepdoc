@@ -35,7 +35,9 @@ description: Common DeepDoc failures and what they actually mean, covering model
   </Accordion>
   <Accordion title="deploy refuses: unresolved quality issues">
     `deepdoc deploy` refuses while a page could not be generated; the error lists
-    those pages. Run `deepdoc generate` to write only the missing ones. A failed
+    those pages. Run `deepdoc generate` to write only the missing ones. With
+    `quality.strict: true` it also refuses pages marked invalid; use
+    `deepdoc generate --force` to write those again. A failed
     chatbot sync alone does not block deploy.
   </Accordion>
   <Accordion title="update says there is no sync baseline">

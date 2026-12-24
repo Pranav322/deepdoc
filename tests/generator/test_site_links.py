@@ -174,7 +174,7 @@ def test_dead_links_in_handwritten_pages_are_reported(tmp_path) -> None:
     docs, _ = _site(tmp_path, "")
     (docs / "guide.md").write_text(
         "[ok](/billing) [md](billing.md) [web](https://a.dev)\n"
-        "```md\n[x](/gone)\n```\n[bad](/old-page)\n"
+        "````md\n```\n[x](/gone)\n```\n[y](/gone)\n````\n[bad](/old-page)\n"
     )
     generated = {docs / "index.md", docs / "billing.md", docs / "api/orders.md"}
     assert dead_links_in_handwritten_pages(docs, generated) == {

@@ -26,7 +26,7 @@ This release makes `generate`, `update` and `deploy` safe to run in any order, a
 
 ### Page count and length
 
-- The number of pages follows the amount of code: 7 to 40 product pages, plus at most one page each for setup, glossary, debugging, tests, examples, CI and tooling. `max_pages` sets a different limit, and now covers the whole plan.
+- The number of pages follows the amount of code: 7 to 40 product pages, plus at most one page each for setup, glossary, debugging, tests, examples, CI and tooling. `max_pages` sets a different limit for all of them. API, database and runtime reference pages come on top.
 - `include_supporting_pages: false` leaves out tests, examples, CI, tooling and design notes.
 - Files such as a license or an empty marker no longer get their own page. Very small services share one.
 - Pages have a target length for their kind, start with what the thing is and when you need it, and leave out sections with nothing to say. A page far over its target is shortened once.

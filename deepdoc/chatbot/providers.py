@@ -330,6 +330,8 @@ def build_chat_client(cfg: dict[str, Any]) -> LiteLLMChatClient:
                 "base_model": answer_cfg.get("base_model") or llm_cfg.get("base_model"),
                 "context_window_tokens": answer_cfg.get("context_window_tokens")
                 or llm_cfg.get("context_window_tokens"),
+                "request_timeout_seconds": answer_cfg.get("request_timeout_seconds")
+                or llm_cfg.get("request_timeout_seconds"),
                 "output_reserve_tokens": answer_cfg.get("output_reserve_tokens")
                 or llm_cfg.get("output_reserve_tokens"),
             }

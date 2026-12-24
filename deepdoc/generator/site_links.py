@@ -6,7 +6,7 @@ the introduction after other pages already linked to it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 import posixpath
 import re
@@ -140,6 +140,25 @@ def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> list[
     return changed
 
 
+def _prose_lines(lines: list[str]) -> Iterator[int]:
+    """Yield the indexes of lines outside fenced code blocks."""
+    fence = ""
+    for index, line in enumerate(lines):
+        marker = _FENCE_RE.match(line)
+        if fence:
+            # Only a bare marker of the same kind, at least as long, ends a block.
+            if (
+                marker
+                and marker["marks"].startswith(fence)
+                and not marker["info"].strip()
+            ):
+                fence = ""
+        elif marker:
+            fence = marker["marks"]
+        else:
+            yield index
+
+
 def dead_links_in_handwritten_pages(
     output_dir: Path, generated: set[Path]
 ) -> dict[str, list[str]]:
@@ -150,23 +169,17 @@ def dead_links_in_handwritten_pages(
         relative = path.relative_to(output_dir)
         if any(p.startswith(".") or p == "node_modules" for p in relative.parts):
             continue
-        fence = ""
-        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
-            marker = _FENCE_RE.match(line)
-            if marker:
-                fence = "" if fence else marker["marks"]
-            elif not fence:
-                for match in _LINK_RE.finditer(line):
-                    target = match.group("target")
-                    if (
-                        target
-                        and not _is_external(target)
-                        and _is_page_link(target)
-                        and not _published_page(
-                            target, relative.as_posix(), published, {}
-                        )
-                    ):
-                        dead.setdefault(relative.as_posix(), []).append(target)
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        for index in _prose_lines(lines):
+            for match in _LINK_RE.finditer(lines[index]):
+                target = match.group("target")
+                if (
+                    target
+                    and not _is_external(target)
+                    and _is_page_link(target)
+                    and not _published_page(target, relative.as_posix(), published, {})
+                ):
+                    dead.setdefault(relative.as_posix(), []).append(target)
     return dead
 
 
@@ -203,21 +216,8 @@ def repair_page_links(
         return next((link for link in ordered if link), label)
 
     lines = content.split("\n")
-    fence = ""
-    for index, line in enumerate(lines):
-        marker = _FENCE_RE.match(line)
-        if fence:
-            # Only a bare marker of the same kind, at least as long, ends a block.
-            if (
-                marker
-                and marker["marks"].startswith(fence)
-                and not marker["info"].strip()
-            ):
-                fence = ""
-        elif marker:
-            fence = marker["marks"]
-        else:
-            lines[index] = _LINK_RE.sub(replace, line)
+    for index in _prose_lines(lines):
+        lines[index] = _LINK_RE.sub(replace, lines[index])
     return "\n".join(lines)
 
 

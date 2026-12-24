@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from deepdoc.chatbot.providers import LiteLLMChatClient
+from deepdoc.chatbot.providers import LiteLLMChatClient, build_chat_client
 from deepdoc.llm import LLMClient, LLMOutputTruncatedError
 
 
@@ -169,3 +169,8 @@ def test_every_request_has_a_timeout(provider, monkeypatch) -> None:
         LLMClient({"llm": config}).complete("system", "user")
         LiteLLMChatClient(config).complete("system", "user")
     assert seen == [600.0, 600.0, 45.0, 45.0]
+
+    # Without its own answer settings, the chatbot uses those of `llm`.
+    inherited = {"llm": {**service, "request_timeout_seconds": 45}, "chatbot": {}}
+    build_chat_client(inherited).complete("system", "user")
+    assert seen[-1] == 45.0

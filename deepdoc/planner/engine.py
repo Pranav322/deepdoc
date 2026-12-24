@@ -444,13 +444,16 @@ def _plan_local(
 
     phase_start = time.perf_counter()
 
+    # The no-model plan returns before the budget is applied to the whole plan.
+    fallback_cfg = {**cfg, "max_pages": repository_page_budget(scan, cfg)}
+
     # Keep the model and prompt-fitting entry points shared across all attempts.
     steps = LocalPlanningSteps(
         scan, current_unit, llm, fit_prompt=fit_prompt_sections, llm_step=_llm_step
     )
     classification = steps.classify(cfg.get("giant_file_lines", 2000))
     if classification is None:
-        return _fallback_plan(scan, cfg)
+        return _fallback_plan(scan, fallback_cfg)
 
     giant_files = format_giant_files(scan, classification)
     proposal = steps.propose(
@@ -460,11 +463,11 @@ def _plan_local(
         apply_global_stage=apply_global_stage,
     )
     if proposal is None:
-        return _fallback_plan(scan, cfg)
+        return _fallback_plan(scan, fallback_cfg)
 
     assignment = steps.assign(proposal, giant_files)
     if assignment is None:
-        return _fallback_plan(scan, cfg)
+        return _fallback_plan(scan, fallback_cfg)
 
     # ── Merge proposal + assignment into final plan ──────────────────────
     plan = _merge_plan(proposal, assignment, classification, scan)

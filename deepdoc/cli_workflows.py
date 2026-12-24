@@ -19,7 +19,7 @@ from .persistence_v2 import (
     pending_pages,
     unfinished_commit,
 )
-from .plan_contract import bucket_output_path
+from .plan_contract import bucket_output_path, page_status
 from .output_safety import (
     clean_owned_outputs,
     inspect_output_root,
@@ -210,7 +210,7 @@ def wipe_deepdoc_output(
 
 
 def _is_stub(page: Path) -> bool:
-    return "stub: true" in page.read_text(encoding="utf-8", errors="replace")[:20_000]
+    return page_status(page.read_text(encoding="utf-8", errors="replace")) == "stub"
 
 
 def deployment_quality_issues(
@@ -252,9 +252,10 @@ def deployment_quality_issues(
                 content = doc_path.read_text(encoding="utf-8")
             except Exception:
                 continue
-            if 'deepdoc_status: "invalid"' in content:
+            status = page_status(content)
+            if status == "invalid":
                 invalid_pages.append(doc_path.stem)
-            if "stub: true" in content:
+            if status == "stub":
                 stub_pages.append(doc_path.stem)
         if invalid_pages:
             soft.append("invalid docs present: " + ", ".join(invalid_pages[:8]))

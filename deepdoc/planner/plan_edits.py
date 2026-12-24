@@ -47,6 +47,12 @@ def _map_nav(plan: DocPlan, change: Callable[[str], str | None]) -> None:
     plan.nav_structure = nav
 
 
+def _refresh_identities(plan: DocPlan) -> None:
+    """Owned files and parents are part of the identity later runs match pages by."""
+    for bucket in plan.buckets:
+        bucket.semantic_id = build_bucket_semantic_id(bucket)
+
+
 def remove_from_nav(plan: DocPlan, slugs: set[str]) -> None:
     """Drop navigation entries of pages that are not part of the plan."""
     if slugs:
@@ -61,13 +67,19 @@ def rename_slug(plan: DocPlan, bucket: DocBucket, slug: str) -> None:
         other.depends_on = [slug if item == old else item for item in other.depends_on]
         if other.parent_slug == old:
             other.parent_slug = slug
-    bucket.semantic_id = build_bucket_semantic_id(bucket)
+    _refresh_identities(plan)
     _map_nav(plan, lambda item: slug if item == old else item)
 
 
 def fold_bucket(plan: DocPlan, bucket: DocBucket, target: DocBucket) -> None:
     """Remove a page and give its files and references to another page."""
-    for name in ("owned_files", "owned_symbols", "artifact_refs", "coverage_targets"):
+    for name in (
+        "owned_files",
+        "owned_symbols",
+        "artifact_refs",
+        "coverage_targets",
+        "depends_on",
+    ):
         merged = dict.fromkeys([*getattr(target, name), *getattr(bucket, name)])
         setattr(target, name, list(merged))
     if bucket.description and bucket.description not in target.description:
@@ -78,6 +90,7 @@ def fold_bucket(plan: DocPlan, bucket: DocBucket, target: DocBucket) -> None:
         other.depends_on = [d for d in dict.fromkeys(depends) if d != other.slug]
         if other.parent_slug == bucket.slug:
             other.parent_slug = None if other is target else target.slug
+    _refresh_identities(plan)
     _map_nav(plan, lambda item: None if item == bucket.slug else item)
 
 

@@ -72,7 +72,7 @@ def _corrected_style(bucket, style: str) -> str:
     name = (
         f"{kind} {getattr(bucket, 'slug', '')} {getattr(bucket, 'title', '')}".lower()
     )
-    if "glossary" in name:
+    if "glossary" in name and style not in {"endpoint", "endpoint_ref"}:
         return "domain_glossary"
     if style in {"training", "general", "system", "feature"} and (
         kind in {"setup", "start_here_setup"} or "getting-started" in name

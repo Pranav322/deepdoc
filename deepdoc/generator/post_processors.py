@@ -250,7 +250,11 @@ def fix_file_references(
 
 def fix_diagram_paths(content: str, repo_root: Path, known_files: set[str]) -> str:
     """Correct or drop file paths in Mermaid blocks that do not exist."""
-    path_re = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)+[\w-]+\.[a-z]{1,5}\b")
+    path_re = re.compile(
+        r"(?<![\w/.-])(?:[\w.-]+/)+[\w.-]*[\w-]\.[A-Za-z]{1,5}(?![\w-]|\.\w)"
+    )
+
+    removed = "\x00"
 
     def fix_path(match: re.Match[str]) -> str:
         path = match.group(0)
@@ -261,11 +265,12 @@ def fix_diagram_paths(content: str, repo_root: Path, known_files: set[str]) -> s
             return f"{package}/"
         name = f"/{path.rsplit('/', 1)[-1]}"
         same_name = [known for known in known_files if known.endswith(name)]
-        return same_name[0] if len(same_name) == 1 else ""
+        return same_name[0] if len(same_name) == 1 else removed
 
     def fix_block(match: re.Match[str]) -> str:
         block = path_re.sub(fix_path, match.group(0))
-        return re.sub(r" ?\(\s*\)(?=[\"'\s]|\\n|<)", "", block)
+        # Only parentheses that held a removed path go with it, never a call's "()".
+        return re.sub(rf" ?\(\s*{removed}\s*\)", "", block).replace(removed, "")
 
     return re.sub(r"```mermaid\n.*?```", fix_block, content, flags=re.DOTALL)
 

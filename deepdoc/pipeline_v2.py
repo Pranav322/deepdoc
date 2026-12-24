@@ -41,6 +41,7 @@ from .output_safety import (
     generated_output_files,
     inspect_output_root,
     record_output_ownership,
+    record_written_pages,
     resolve_output_paths,
 )
 from .planner.plan_edits import avoid_handwritten_pages
@@ -345,6 +346,9 @@ class PipelineV2:
         if reconcile:
             self._reconcile_stale_pages(plan, previous_ledger, stats)
         repair_site_links(self.repo_root, self.output_dir, plan)
+        record_written_pages(
+            self.repo_root, self.output_dir, generated_output_files(self.output_dir)
+        )
         openapi_ready = self._stage_api_reference(scan, plan, phase_timings)
         stats["playground"] = int(bool(openapi_ready))
 

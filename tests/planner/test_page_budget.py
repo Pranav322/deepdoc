@@ -12,6 +12,7 @@ from deepdoc.planner.plan_edits import (
     unique_proposal_slugs,
 )
 from deepdoc.source_metadata import classify_source_kind
+from deepdoc.v2_models import build_bucket_semantic_id
 from tests.conftest import make_bucket, make_plan
 from tests.planner.builders import _make_scan
 
@@ -298,3 +299,34 @@ def test_added_page_names_say_which_package(path, title) -> None:
 def test_source_folder_named_site_is_product_code() -> None:
     assert classify_source_kind("app/site/builder.py") == "product"
     assert classify_source_kind("site/out/index.html") == "generated"
+
+
+def test_product_page_is_not_folded_into_a_glossary(capsys) -> None:
+    pages = [
+        make_bucket("Orders", "orders", ["app/orders.py"]),
+        make_bucket("Domain Glossary", "domain-glossary", ["app/orders.py"]),
+        make_bucket("Setup", "getting-started", ["Makefile"], "setup"),
+    ]
+    scan = _scan({"app/orders.py": 200, "Makefile": 20})
+    plan = fit_page_budget(make_plan([_intro(), *pages]), scan, {"max_pages": 2})
+    assert "orders" in _slugs(plan)
+    assert "max_pages=2 is too low" in " ".join(capsys.readouterr().out.split())
+
+
+def test_folder_named_commands_is_not_a_command_line() -> None:
+    lines = {"app/orders.py": 900, "commands/create_order.py": 700}
+    orders = make_bucket("Orders", "orders", ["app/orders.py"])
+    plan = fit_page_budget(make_plan([_intro(), orders]), _scan(lines), {})
+    assert plan.buckets[-1].generation_hints["prompt_style"] == "feature"
+
+
+def test_folding_keeps_dependencies_and_updates_identity() -> None:
+    first = make_bucket("A", "a", ["a.py"])
+    second = make_bucket("B", "b", ["b.py"])
+    first.depends_on = ["c", "b"]
+    plan = make_plan([first, second, make_bucket("C", "c", ["c.py"])])
+    second.semantic_id = build_bucket_semantic_id(second)
+    before = second.semantic_id
+    fold_bucket(plan, first, second)
+    assert second.depends_on == ["c"]
+    assert second.semantic_id == build_bucket_semantic_id(second) != before

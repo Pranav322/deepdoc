@@ -7,6 +7,8 @@ from math import ceil
 from pathlib import PurePosixPath
 import re
 
+from rich.console import Console
+
 from ..source_metadata import (
     LOW_TRUST_KINDS,
     SOURCE_KIND_CORE,
@@ -26,6 +28,8 @@ from .plan_edits import (
     remove_from_nav,
     rename_slug,
 )
+
+console = Console()
 
 MIN_PAGES = 7
 MAX_PAGES = 40
@@ -140,6 +144,12 @@ def fit_page_budget(
                 fold_bucket(plan, bucket, target)
                 break
         else:
+            if capped and guides > budget:
+                console.print(
+                    f"[yellow]⚠ max_pages={budget} is too low for this repository: "
+                    f"{guides} pages are the minimum. Setup, glossary and tests cannot "
+                    "share a page with the product.[/yellow]"
+                )
             return plan
 
 
@@ -156,7 +166,8 @@ def _nearest(bucket, candidates, unit_slugs, size) -> DocBucket | None:
         if other is not bucket
         # Files of one service stay with the pages of that service.
         and _unit_of(other, unit_slugs) == unit
-        and _is_onboarding(other) == _is_onboarding(bucket)
+        # A product page folded into a glossary or setup page would disappear.
+        and _is_extra(other) == _is_extra(bucket)
         and (other.publication_tier == "supporting")
         == (bucket.publication_tier == "supporting")
     ]
@@ -194,7 +205,7 @@ def cover_product_code(
     """
     topics = [b for b in plan.buckets if not is_introduction(b) and not _is_extra(b)]
     covered = {path for bucket in topics for path in bucket.owned_files}
-    missing: dict[tuple[str, str], list[str]] = defaultdict(list)
+    missing: dict[tuple[str, str, bool], list[str]] = defaultdict(list)
     for path in sorted(scan.file_summaries):
         kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
         if (
@@ -205,10 +216,10 @@ def cover_product_code(
             continue
         unit = next((u for u, files in (units or {}).items() if path in files), "")
         is_command = PurePosixPath(path).stem.lower() in _COMMAND_FILES
-        folder = "commands" if is_command else str(PurePosixPath(path).parent)
-        missing[(unit, folder)].append(path)
+        folder = "" if is_command else str(PurePosixPath(path).parent)
+        missing[(unit, folder, is_command)].append(path)
 
-    for (unit, folder), files in missing.items():
+    for (unit, folder, commands), files in missing.items():
         plan.skipped_files = [f for f in plan.skipped_files if f not in files]
         plan.orphaned_files = [f for f in plan.orphaned_files if f not in files]
         lines = sum(file_lines(f, scan.file_line_counts) for f in files)
@@ -222,11 +233,10 @@ def cover_product_code(
         if nearest is not None and shared and lines < _OWN_PAGE_LINES:
             nearest.owned_files = [*nearest.owned_files, *files]
             continue
-        topics.append(_page_for(plan, unit, folder, files, scan))
+        topics.append(_page_for(plan, unit, folder, files, scan, commands))
 
 
-def _page_for(plan, unit, folder, files, scan) -> DocBucket:
-    commands = folder == "commands"
+def _page_for(plan, unit, folder, files, scan, commands) -> DocBucket:
     files = sorted(files, key=lambda f: (-file_lines(f, scan.file_line_counts), f))
     if commands:
         title = "Command Line"
@@ -290,12 +300,9 @@ def _section_near(plan: DocPlan, folder: str) -> str:
         and not _is_reference(b)
     ]
     while folder not in {"", "."}:
-        counts = Counter(
-            {
-                b.section: sum(f.startswith(f"{folder}/") for f in b.owned_files)
-                for b in pages
-            }
-        )
+        counts: Counter[str] = Counter()
+        for b in pages:
+            counts[b.section] += sum(f.startswith(f"{folder}/") for f in b.owned_files)
         if counts and counts.most_common(1)[0][1]:
             return counts.most_common(1)[0][0].split(" > ")[0]
         folder = str(PurePosixPath(folder).parent)

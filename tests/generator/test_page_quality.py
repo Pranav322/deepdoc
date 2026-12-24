@@ -7,6 +7,7 @@ import pytest
 from deepdoc.generator.generation import BucketGenerationEngine
 from deepdoc.generator.page_lifecycle import _published_body
 from deepdoc.generator.post_processors import fix_diagram_paths
+from deepdoc.plan_contract import page_status
 from deepdoc.planner import RepoScan
 from deepdoc.prompts import (
     get_prompt_for_bucket,
@@ -155,3 +156,25 @@ def test_styles_chosen_by_association_are_corrected(
 
     prompt = get_prompt_for_bucket(_bucket(title, style, bucket_type))
     assert prompt == PROMPT_STYLE_TEMPLATES[expected]
+
+
+def test_page_status_ignores_examples_in_the_body() -> None:
+    body = "\n# Page\n\n```yaml\nstub: true\n```\n"
+    assert page_status('---\ndeepdoc_status: "valid"\n---\n' + body) == ""
+    assert page_status(body) == ""
+    assert page_status("---\nstub: true\n---\n# Page\n") == "stub"
+    assert page_status('---\ndeepdoc_status: "invalid"\n---\n') == "invalid"
+
+
+def test_diagram_cleanup_keeps_calls_and_dotted_names(tmp_path) -> None:
+    diagram = (
+        "```mermaid\nsequenceDiagram\n  A->>B: run()\n"
+        '  N["Types (src/index.d.ts)"] --> T["src/app.test.ts"]\n```'
+    )
+    known = {"src/index.d.ts", "src/app.test.ts"}
+    assert fix_diagram_paths(diagram, tmp_path, known) == diagram
+
+
+def test_endpoint_family_about_a_glossary_stays_api_reference() -> None:
+    bucket = _bucket("Glossary API Endpoints", "endpoint")
+    assert "## Authentication" in get_prompt_for_bucket(bucket, has_endpoints=True)

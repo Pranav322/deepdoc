@@ -22,6 +22,7 @@ from rich.progress import (
 
 from ..llm import LLMClient
 from ..plan_contract import bucket_output_path, validate_plan_contract
+from ..output_safety import record_written_pages
 from ..persistence.ledger import save_generation_ledger
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..scanner import _build_import_lookup, _normalize_import
@@ -215,6 +216,11 @@ class BucketGenerationEngine(PageWorker):
                     try:
                         result = future.result()
                         results_by_slug[bucket.slug] = result
+                        if result.content is not None:
+                            page = self.output_dir / bucket_output_path(bucket)
+                            record_written_pages(
+                                self.repo_root, self.output_dir, {page}
+                            )
 
                         if result.error:
                             failed_count += 1

@@ -155,7 +155,10 @@ def inspect_output_root(
             inspection.owned_files.add(path)
         else:
             inspection.unmanaged_files.add(path)
-            if has_ownership_record:
+            if has_ownership_record or (
+                kind == "site" and _is_template_path(path.relative_to(root))
+            ):
+                # The site builder writes this path, so running would destroy it.
                 inspection.modified_files.add(path)
 
     tracked = _git_tracked_paths(repo_root, root)
@@ -305,6 +308,37 @@ def generated_output_files(output_dir: Path) -> set[Path]:
     return files
 
 
+def record_written_pages(repo_root: Path, output_dir: Path, pages: set[Path]) -> None:
+    """Update the records of pages that a run in progress has just written.
+
+    Without this, a run that is interrupted leaves pages that no longer match their
+    record, and the next command takes them for edits made by hand.
+    """
+    ownership = _load_ownership(repo_root)
+    root = _repo_relative(repo_root, output_dir)
+    if ownership.get("output_dir") != root:
+        ownership = {
+            "schema_version": _OWNERSHIP_SCHEMA_VERSION,
+            **{k: v for k, v in ownership.items() if k.startswith("site_")},
+            "output_dir": root,
+        }
+    hashes = dict(ownership.get("output_hashes") or {})
+    hashes.update(
+        {_repo_relative(repo_root, p): _file_hash(p) for p in pages if p.is_file()}
+    )
+    ownership["output_hashes"] = hashes
+    ownership["output_files"] = sorted({*ownership.get("output_files", []), *hashes})
+    _save_ownership(repo_root, ownership)
+
+
+def _save_ownership(repo_root: Path, payload: dict[str, Any]) -> None:
+    path = _ownership_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
 def record_output_ownership(
     repo_root: Path,
     paths: OutputPaths,
@@ -355,9 +389,7 @@ def record_output_ownership(
             **{_repo_relative(repo_root, p): _file_hash(p) for p in site_existing},
         },
     }
-    _ownership_path(repo_root).write_text(
-        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
-    )
+    _save_ownership(repo_root, payload)
 
 
 def _edited_records(
@@ -510,6 +542,12 @@ def _legacy_owned_output_paths(repo_root: Path, output_root: Path) -> set[Path]:
     return owned
 
 
+def _is_template_path(relative: Path) -> bool:
+    from .site.builder.next_builder import _TEMPLATE_DIR
+
+    return (_TEMPLATE_DIR / relative).is_file()
+
+
 def _is_legacy_deepdoc_site_file(root: Path, path: Path) -> bool:
     """Adopt known scaffold files from pre-ownership-manifest sites.
 
@@ -619,5 +657,6 @@ __all__ = [
     "inspect_output_root",
     "generated_output_files",
     "record_output_ownership",
+    "record_written_pages",
     "resolve_output_paths",
 ]

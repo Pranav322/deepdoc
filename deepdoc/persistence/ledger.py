@@ -8,7 +8,7 @@ from pathlib import Path
 import re as _re
 from typing import Any
 
-from ..plan_contract import bucket_output_path
+from ..plan_contract import bucket_output_path, page_status
 from ..v2_models import DocPlan, tracked_bucket_files
 from .io import LEDGER_FILE, _now_iso, _state_dir, atomic_write_json
 
@@ -264,13 +264,7 @@ def _doc_quality_requires_regeneration(doc_path: Path, record: dict[str, Any]) -
         content = doc_path.read_text(encoding="utf-8", errors="replace")
     except Exception:
         return True
-    invalid_markers = (
-        'deepdoc_status: "invalid"',
-        "deepdoc_status: invalid",
-        "stub: true",
-        "deepdoc_stub: true",
-    )
-    return any(marker in content for marker in invalid_markers)
+    return bool(page_status(content))
 
 
 def ledger_summary(repo_root: Path) -> dict[str, Any]:

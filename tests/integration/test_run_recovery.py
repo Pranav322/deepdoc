@@ -226,3 +226,43 @@ def test_generate_continues_after_an_interruption(project, monkeypatch) -> None:
     project.ok("generate")
     assert "plan" not in project.calls
     assert (project.docs / "workflow.md").is_file()
+
+
+def test_interrupted_refresh_is_not_taken_for_hand_edits(project, monkeypatch) -> None:
+    project.ok("generate")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "deepdoc.generator.consistency.CrossBucketConsistencyPass.run",
+            Mock(side_effect=KeyboardInterrupt),
+        )
+        assert project.run("generate", "--force").exit_code != 0
+    assert "Continuing the last run" in project.ok("generate")
+    project.ok("update")
+
+
+def test_custom_file_on_a_builder_path_stops_the_run(project) -> None:
+    project.ok("generate")
+    sitemap = project.site / "app/sitemap.ts"
+    sitemap.write_text("export default () => []\n")
+    result = project.run("generate", "--force")
+    assert result.exit_code == 1 and "app/sitemap.ts" in result.output
+    assert sitemap.read_text() == "export default () => []\n"
+
+
+def test_update_recovery_does_not_overwrite_a_handwritten_page(project) -> None:
+    project.ok("generate")
+    ledger_path = project.root / ".deepdoc/ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    del ledger["workflow"]
+    ledger_path.write_text(json.dumps(ledger))
+    ownership_path = project.root / ".deepdoc/output_ownership.json"
+    ownership = json.loads(ownership_path.read_text())
+    ownership["output_files"].remove("deepdoc-docs/workflow.md")
+    del ownership["output_hashes"]["deepdoc-docs/workflow.md"]
+    ownership_path.write_text(json.dumps(ownership))
+    (project.docs / "workflow.md").write_text("# My own workflow\n")
+
+    project.ok("update")
+
+    assert (project.docs / "workflow.md").read_text() == "# My own workflow\n"
+    assert (project.docs / "workflow-2.md").is_file()

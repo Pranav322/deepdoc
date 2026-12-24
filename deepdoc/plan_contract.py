@@ -18,7 +18,7 @@ def page_status(text: str) -> str:
 
     The body can show the same words, for example in a YAML sample.
     """
-    header = re.match(r"\A---\n(.*?)\n---\s*(?:\n|\Z)", text, re.DOTALL)
+    header = re.match(r"\A\s*---\n(.*?)\n---\s*(?:\n|\Z)", text, re.DOTALL)
     fields = header.group(1) if header else ""
     if re.search(r'^(?:deepdoc_)?stub: true$|^deepdoc_status: "?stub"?$', fields, re.M):
         return "stub"

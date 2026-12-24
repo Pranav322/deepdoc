@@ -654,6 +654,12 @@ class SmartUpdater:
         )
         remove_from_nav(merged_plan, dropped)
         added_buckets = set(map(id, added))
+        # Collision handling below can change slugs, so keep hold of the pages.
+        stale_ids = {
+            id(b)
+            for b in merged_plan.buckets
+            if b.slug in {*change_set.stale_bucket_slugs, *updated_existing_slugs}
+        } | added_buckets
         avoid_handwritten_pages(
             merged_plan,
             self.output_dir,
@@ -672,12 +678,7 @@ class SmartUpdater:
                 console.print(f"    [cyan]{b.title}[/cyan] ({b.bucket_type})")
 
         # Mark all stale + new buckets for regeneration
-        stale_slugs = (
-            set(change_set.stale_bucket_slugs)
-            | {b.slug for b in added}
-            | set(updated_existing_slugs)
-        )
-        stale_buckets = [b for b in merged_plan.buckets if b.slug in stale_slugs]
+        stale_buckets = [b for b in merged_plan.buckets if id(b) in stale_ids]
 
         mini_plan = DocPlan(
             buckets=stale_buckets,
@@ -1662,7 +1663,8 @@ class SmartUpdater:
         record_output_ownership(
             self.repo_root,
             resolve_output_paths(self.repo_root, self.cfg),
-            output_files=generated_output_files(self.output_dir) | repaired,
+            output_files=generated_output_files(self.repo_root, self.output_dir)
+            | repaired,
             site_files=site_files or set(),
         )
 

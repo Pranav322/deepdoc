@@ -347,7 +347,9 @@ class PipelineV2:
             self._reconcile_stale_pages(plan, previous_ledger, stats)
         repair_site_links(self.repo_root, self.output_dir, plan)
         record_written_pages(
-            self.repo_root, self.output_dir, generated_output_files(self.output_dir)
+            self.repo_root,
+            self.output_dir,
+            generated_output_files(self.repo_root, self.output_dir),
         )
         openapi_ready = self._stage_api_reference(scan, plan, phase_timings)
         stats["playground"] = int(bool(openapi_ready))
@@ -942,7 +944,7 @@ class PipelineV2:
             return
 
         rewritten = 0
-        for md_path in sorted(generated_output_files(self.output_dir)):
+        for md_path in sorted(generated_output_files(self.repo_root, self.output_dir)):
             # Hand-written pages are never edited.
             if md_path.suffix != ".md" or md_path.name in {
                 "domain-glossary.md",
@@ -1248,7 +1250,7 @@ class PipelineV2:
         record_output_ownership(
             self.repo_root,
             self.output_paths,
-            output_files=generated_output_files(self.output_dir),
+            output_files=generated_output_files(self.repo_root, self.output_dir),
             site_files=site_files,
         )
         console.print("[green]✓[/green] Next.js site scaffold written")

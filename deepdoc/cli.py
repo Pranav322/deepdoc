@@ -1330,7 +1330,7 @@ def _deploy(allow_invalid):
         from .generator.site_links import dead_links_in_handwritten_pages
 
         for page, targets in dead_links_in_handwritten_pages(
-            output_dir, generated_output_files(output_dir)
+            output_dir, generated_output_files(repo_root, output_dir)
         ).items():
             console.print(
                 f"[yellow]⚠ {page} links to pages that do not exist: "

@@ -6,9 +6,13 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from rich.console import Console
+
 from ..llm import LLMClient, fit_prompt_sections
 from ..prompts import SYSTEM_V2, get_prompt_for_bucket, length_instruction
 from .evidence import AssembledEvidence
+
+console = Console()
 
 
 class PageGenerator:
@@ -211,6 +215,13 @@ class PageGenerator:
         evidence.prompt_input_tokens = fitted.input_tokens
         evidence.prompt_tokens_estimated = fitted.tokens_estimated
         evidence.prompt_omitted_contexts = sorted(fitted.omitted_records)
+
+        if "previous_page" in fitted.omitted_records:
+            # Keeping the outdated page forever would be worse than rewriting it.
+            console.print(
+                f"  [yellow]⚠ {bucket.title}: the published page does not fit next to "
+                "its source, so the page is written again from scratch[/yellow]"
+            )
 
         telemetry = getattr(self.llm, "telemetry", None)
         if telemetry is not None:

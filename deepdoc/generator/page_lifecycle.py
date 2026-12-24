@@ -128,7 +128,7 @@ def _published_body(doc_path: Path) -> str:
     if not _holds_a_page(doc_path):
         return ""
     text = doc_path.read_text(encoding="utf-8", errors="replace")
-    text = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
+    text = re.sub(r"\A\s*---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
     text = re.sub(
         r"<details>\s*<summary>Relevant source files</summary>.*?</details>\n*",
         "",

@@ -62,7 +62,7 @@ DeepDoc tells you when this applies to you:
     `.deepdoc.yaml`, and any Markdown file you added to `deepdoc-docs/` yourself. Neither is ever overwritten.
   </Accordion>
   <Accordion title="Overwritten every run">
-    DeepDoc's own files in `deepdoc-site/`, and any page DeepDoc generated. If you edited one of those by hand, `generate` and `update` stop and name it before changing anything. `serve` and `deploy` do not check: they rebuild DeepDoc's files in `deepdoc-site/` from your config each time. Change the config or the source code instead.
+    DeepDoc's own files in `deepdoc-site/`, and any page DeepDoc generated. If you edited a generated page by hand, `generate` and `update` stop and name it before changing anything. The same goes for most site files, but not for `.env.local`, `deepdoc.config.json` and `app/globals.css`, which are always rebuilt. `serve` and `deploy` do not check: they rebuild DeepDoc's files in `deepdoc-site/` from your config each time. Change the config or the source code instead.
   </Accordion>
   <Accordion title="Removed by deepdoc clean">
     Only files DeepDoc created, tracked against its own manifest. Your hand-written pages and `chatbot_backend/` are preserved.

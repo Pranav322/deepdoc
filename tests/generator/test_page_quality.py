@@ -162,6 +162,7 @@ def test_page_status_ignores_examples_in_the_body() -> None:
     body = "\n# Page\n\n```yaml\nstub: true\n```\n"
     assert page_status('---\ndeepdoc_status: "valid"\n---\n' + body) == ""
     assert page_status(body) == ""
+    assert page_status('\n\n---\ndeepdoc_status: "invalid"\n---\n') == "invalid"
     assert page_status("---\nstub: true\n---\n# Page\n") == "stub"
     assert page_status('---\ndeepdoc_status: "invalid"\n---\n') == "invalid"
 
@@ -178,3 +179,16 @@ def test_diagram_cleanup_keeps_calls_and_dotted_names(tmp_path) -> None:
 def test_endpoint_family_about_a_glossary_stays_api_reference() -> None:
     bucket = _bucket("Glossary API Endpoints", "endpoint")
     assert "## Authentication" in get_prompt_for_bucket(bucket, has_endpoints=True)
+
+
+def test_rewriting_a_page_that_does_not_fit_is_announced(tmp_path, capsys) -> None:
+    page = "# Orders\n\n" + "Orders are priced here. " * 60
+    engine, bucket, prompts = _engine(tmp_path, [page, page])
+    engine._generate_one(bucket, ("", ""))
+    path = engine.output_dir / "orders.md"
+    path.write_text(path.read_text() + "word " * 200_000)
+    engine.revise_published = True
+    result = engine._generate_one(bucket, ("", ""))
+    assert result.error is None
+    assert "<published_page>" not in prompts[-1]
+    assert "written again from scratch" in " ".join(capsys.readouterr().out.split())

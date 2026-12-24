@@ -362,3 +362,56 @@ def test_deploy_advice_matches_the_command_that_works(project) -> None:
     assert soft == ["workflow was deleted; `deepdoc update` restores it"]
     (project.docs / "index.md").unlink()
     assert "Run `deepdoc update`" in project.run("deploy").output
+
+
+@pytest.mark.parametrize("schema", [1, 2])
+@pytest.mark.parametrize("command", [["update"], ["generate", "--clean", "--yes"]])
+def test_renaming_an_edited_page_keeps_the_edit(project, command, schema) -> None:
+    """The advice in the error message must be safe to follow, also after upgrading."""
+    project.ok("generate")
+    ownership_path = project.root / ".deepdoc/output_ownership.json"
+    ownership = json.loads(ownership_path.read_text())
+    ownership_path.write_text(json.dumps({**ownership, "schema_version": schema}))
+    page = project.docs / "workflow.md"
+    page.write_text(page.read_text() + "\nMy own words.\n")
+    assert "rename the file" in " ".join(project.run(*command).output.split())
+    mine = page.rename(project.docs / "my-workflow.md")
+    text = mine.read_text()
+
+    project.ok(*command)
+    project.ok("update")
+    project.ok("generate", "--clean", "--yes")
+
+    assert mine.read_text() == text
+    assert "My own words." not in page.read_text()
+
+
+def test_targeted_update_writes_a_page_that_had_to_move(project, monkeypatch) -> None:
+    project.ok("generate")
+    ledger_path = project.root / ".deepdoc/ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    del ledger["workflow"]
+    ledger_path.write_text(json.dumps(ledger))
+    ownership_path = project.root / ".deepdoc/output_ownership.json"
+    ownership = json.loads(ownership_path.read_text())
+    del ownership["output_hashes"]["deepdoc-docs/workflow.md"]
+    ownership["output_files"].remove("deepdoc-docs/workflow.md")
+    ownership_path.write_text(json.dumps(ownership))
+    (project.docs / "workflow.md").write_text("# Mine\n")
+    (project.root / "refunds.py").write_text("def refund():\n    return 1\n")
+    import git
+
+    git.Repo.return_value.git.diff.return_value = "A\trefunds.py"
+
+    assert "targeted" in project.ok("update")
+
+    assert (project.docs / "workflow.md").read_text() == "# Mine\n"
+    assert (project.docs / "workflow-2.md").is_file()
+
+
+def test_refusal_suggests_directories_that_are_free(project) -> None:
+    project.docs.mkdir()
+    (project.docs / "notes.md").write_text("# Mine\n")
+    output = project.run("generate").output
+    assert "output_dir deepdoc-docs-2" in output
+    assert "site_dir deepdoc-site" in output

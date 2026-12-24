@@ -119,6 +119,7 @@ def inspect_output_root(
     )
     inspection.claimed = expected_root == _repo_relative(repo_root, root)
     owned_hashes = ownership.get(f"{kind}_hashes", {}) if owned_rel else {}
+    complete = inspection.claimed and _has_complete_records(ownership)
     legacy_owned = (
         _legacy_owned_output_paths(repo_root, root) if kind == "output" else set()
     )
@@ -136,13 +137,17 @@ def inspect_output_root(
         )
         # A recorded file whose hash changed was modified after generation.
         # Do not let legacy provenance markers override that evidence.
-        if not has_ownership_record and path in legacy_owned:
+        # With complete records, an unrecorded page is a copy that someone made of a
+        # generated one, usually to keep an edit. It still carries the markers.
+        if not complete and not has_ownership_record and path in legacy_owned:
             owned = True
         if (
             not has_ownership_record
             and not owned
             and kind == "output"
             and _is_legacy_deepdoc_markdown(path)
+            # Older records can miss pages, but then the ledger lists them (above).
+            and (not inspection.claimed or path.name == "whats-changed.md")
         ):
             owned = True
         if not owned and kind == "output" and path.name == ".deepdoc_manifest.json":
@@ -250,9 +255,9 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
             "them:\n\n"
             + "\n".join(f"- {path}" for path in modified[:20])
             + (f"\n- and {len(modified) - 20} more" if len(modified) > 20 else "")
-            + "\n\nTo keep an edit, move it to a page of your own in the same folder. "
-            "To drop it, delete the file. Then run the command again. Nothing was "
-            "changed."
+            + "\n\nTo keep an edit, rename the file. It becomes a page of your own that "
+            "DeepDoc never changes. To drop it, delete the file. Then run the command "
+            "again. Nothing was changed."
         )
 
     details: list[str] = []
@@ -271,10 +276,20 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
     raise click.ClickException(
         "Refusing to write DeepDoc output into existing repository content.\n\n"
         + "\n\n".join(details)
-        + "\n\nUse dedicated paths, for example:\n"
-        + "  deepdoc config set output_dir deepdoc-docs\n"
-        + "  deepdoc config set site_dir deepdoc-site"
+        + "\n\nMove these files out for the first run and back afterwards, or use "
+        + "directories that do not exist yet, for example:\n"
+        + "  deepdoc config set output_dir "
+        + _unused_directory(repo_root, "deepdoc-docs")
+        + "\n  deepdoc config set site_dir "
+        + _unused_directory(repo_root, "deepdoc-site")
     )
+
+
+def _unused_directory(repo_root: Path, name: str) -> str:
+    candidate, count = name, 2
+    while (repo_root / candidate).exists():
+        candidate, count = f"{name}-{count}", count + 1
+    return candidate
 
 
 def output_dir_collision_reason(inspection: RootInspection) -> str:
@@ -303,11 +318,28 @@ def clean_owned_outputs(
     return removed, preserved
 
 
-def generated_output_files(output_dir: Path) -> set[Path]:
+def _has_complete_records(ownership: dict[str, Any]) -> bool:
+    return int(ownership.get("schema_version") or 0) >= _OWNERSHIP_SCHEMA_VERSION
+
+
+def generated_output_files(repo_root: Path, output_dir: Path) -> set[Path]:
     """Return the Markdown and manifest files DeepDoc itself wrote."""
+    ownership = _load_ownership(repo_root)
     files = {
         path for path in output_dir.rglob("*.md") if _is_legacy_deepdoc_markdown(path)
     }
+    if ownership.get("output_dir") == _repo_relative(repo_root, output_dir):
+        recorded = set(ownership.get("output_files", []))
+        known = (
+            set()
+            if _has_complete_records(ownership)
+            else _legacy_owned_output_paths(repo_root, output_dir)
+        )
+        files = {
+            p
+            for p in files
+            if _repo_relative(repo_root, p) in recorded or p.resolve() in known
+        }
     for name in (".deepdoc_manifest.json", "whats-changed.md"):
         if (output_dir / name).exists():
             files.add(output_dir / name)
@@ -323,6 +355,11 @@ def record_written_pages(repo_root: Path, output_dir: Path, pages: set[Path]) ->
     ownership = _load_ownership(repo_root)
     root = _repo_relative(repo_root, output_dir)
     if ownership.get("output_dir") != root:
+        # Pages from before the records existed are still DeepDoc's own.
+        pages = (
+            pages
+            | inspect_output_root(repo_root, output_dir, kind="output").owned_files
+        )
         ownership = {
             "schema_version": _OWNERSHIP_SCHEMA_VERSION,
             **{k: v for k, v in ownership.items() if k.startswith("site_")},
@@ -482,7 +519,7 @@ def _rewritten_by_update(
     every later run. The changelog names the pages, and the ledger holds the size of
     what was written, so a page that was edited afterwards stays protected.
     """
-    if int(ownership.get("schema_version") or 0) >= _OWNERSHIP_SCHEMA_VERSION:
+    if _has_complete_records(ownership):
         return set()
     state_dir = repo_root / ".deepdoc"
     try:

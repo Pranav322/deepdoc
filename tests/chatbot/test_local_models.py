@@ -173,8 +173,18 @@ def test_other_choices_and_existing_indexes_are_kept(tmp_path) -> None:
     path = _old_config(tmp_path, fastembed_model="BAAI/bge-m3")
     assert load_config(path)["chatbot"]["embeddings"]["backend"] == "fastembed"
     path = _old_config(tmp_path)
-    save_corpus(tmp_path / ".deepdoc" / "chatbot", "code", [_record("a")], [[1.0]])
+    _indexer(tmp_path, _ACCURATE)._save_records("code", [_record("a")])
     assert load_config(path)["chatbot"]["embeddings"]["backend"] == "fastembed"
+
+
+def test_old_config_stays_on_the_fast_model_after_the_first_index(tmp_path) -> None:
+    path = _old_config(tmp_path)
+    for expected in (["a"], [], []):
+        cfg = load_config(path)
+        assert cfg["chatbot"]["embeddings"]["backend"] == "model2vec"
+        indexer = _indexer(tmp_path, cfg)
+        indexer._save_records("code", [_record("a")])
+        assert indexer.embedding_client.seen == expected
 
 
 def test_interrupted_save_never_leaves_a_wrong_vector(tmp_path, monkeypatch) -> None:

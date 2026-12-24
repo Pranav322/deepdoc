@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -406,8 +407,8 @@ def _forget_old_embedding_default(user_cfg: dict[str, Any], root: Path) -> None:
 
     Every config that DeepDoc writes contains all defaults, so before 0.7.7 each one
     named fastembed, whether or not anybody chose it. Newer ones also contain
-    ``model2vec_model``, which makes fastembed in them a choice. An existing index stays
-    with the model it was built with.
+    ``model2vec_model``, which makes fastembed in them a choice. An index that fastembed
+    built stays with it.
     """
     chatbot = user_cfg.get("chatbot")
     embeddings = chatbot.get("embeddings") if isinstance(chatbot, dict) else None
@@ -421,8 +422,21 @@ def _forget_old_embedding_default(user_cfg: dict[str, Any], root: Path) -> None:
     if any(embeddings.get(key) != value for key, value in old_default.items()):
         return
     index = root / (chatbot.get("index_dir") or DEFAULT_CONFIG["chatbot"]["index_dir"])
-    if not (index / "code_chunks.jsonl").exists():
+    if not _built_with_fastembed(index):
         del embeddings["backend"]
+
+
+def _built_with_fastembed(index_dir: Path) -> bool:
+    """True when the saved index says so. That an index exists is not enough: the fast
+    model may have built it for this same config."""
+    for path in index_dir.glob("*_meta.json"):
+        try:
+            model = json.loads(path.read_text(encoding="utf-8"))["embedding_model"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if str(model).startswith("fastembed|"):
+            return True
+    return False
 
 
 def save_config(cfg: dict[str, Any], path: Path) -> None:

@@ -13,7 +13,8 @@ from deepdoc.chatbot.answer_prompts import asks_for_result
 from deepdoc.chatbot.chunker import is_artifact_file_path
 from deepdoc.chatbot.persistence import save_corpus, save_source_archive
 from deepdoc.chatbot.service import ChatbotQueryService
-from deepdoc.chatbot.types import ChunkRecord, RetrievedChunk
+from deepdoc.chatbot.research_log import ResearchLog
+from deepdoc.chatbot.types import ChunkRecord, EvidenceItem, RetrievedChunk
 
 EVIDENCE = [
     {"id": "E1", "file_path": "shop/cart.py", "start_line": 1, "end_line": 20},
@@ -312,6 +313,77 @@ def test_a_wrong_value_is_checked_however_it_is_wrapped(tmp_path, question, draf
     chat = _Chat(draft, "The limit is 1500 [E1].")
     result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query(question)
     assert result["answer"] == "The limit is 1500 [E1]."
+
+
+def test_names_in_code_are_not_citations() -> None:
+    assert grounding.cited_ids("See [E1, D2] and (E3).") == {"E1", "D2", "E3"}
+    assert (
+        grounding.cited_ids("```\nD1 = x[E2]\n[E3]\n```\nCell D1, cells[E4]") == set()
+    )
+
+
+def test_a_part_of_a_number_is_not_the_number() -> None:
+    assert grounding.unsupported_values("The limit is 15.", "LIMIT = 1500") == ["15"]
+
+
+def test_a_new_id_never_repeats_one_after_a_gap(tmp_path) -> None:
+    service = _service(tmp_path, _Chat(), [_hit("shop/cart.py")])
+    evidence = service._prompt_evidence([_hit("shop/cart.py")], [])
+    evidence[0].id = "E10"
+    response = {
+        "answer": "`shop/cart.py:1` [E10] and `shop/tax.py:1`.",
+        "prompt_evidence": evidence,
+    }
+    response.update(service._workspace_payload("q", response, mode="fast"))
+    shown = service._apply_evidence_contract(response, mode="fast")["evidence"]
+    assert [(e["id"], e["file_path"]) for e in shown] == [
+        ("E10", "shop/cart.py"),
+        ("E11", "shop/tax.py"),
+    ]
+
+
+def test_a_cited_document_keeps_its_title_and_link(tmp_path) -> None:
+    service = _service(tmp_path, _Chat())
+    items = service._reference_items(
+        {
+            "answer": "See [D1] and [D2].",
+            "document_ids": {"docs/auth.md": "D1", "README.md": "D2"},
+            "doc_links": [
+                {"doc_path": "docs/auth.md", "title": "Auth", "url": "/auth"}
+            ],
+        }
+    )
+    assert [(i.id, i.title, i.url) for i in items] == [
+        ("D1", "Auth", "/auth"),
+        ("D2", "README.md", ""),
+    ]
+
+
+def test_extra_evidence_respects_the_size_limit(tmp_path) -> None:
+    service = _service(tmp_path, _Chat())
+    evidence = [
+        EvidenceItem(f"E{n}", "source", f"a{n}.py", 1, 2, "x" * 100)
+        for n in range(1, 13)
+    ]
+    prompt = service._build_prompt(
+        "q", [], [], [], [], [], {"max_prompt_chars": 1350}, evidence
+    )
+    assert "[E8]" in prompt and "[E9]" in prompt and "[E12]" not in prompt
+
+
+def test_research_log_labels_what_it_shows() -> None:
+    log = ResearchLog(
+        {"README.md": "Run it\n", "a.py": "x = 1\ny = 2\n"},
+        lambda row: row["file_path"].endswith(".py"),
+    )
+    assert log.show_lines("README.md", 1, 1).startswith("[D1] document README.md")
+    assert log.show_lines("a.py", 1, 9) == "[E1] a.py:1-2\nx = 1\ny = 2"
+    # Not in the archive: the description in the index is not part of the file.
+    hit = _hit("shop/tax.py")
+    hit.record.text = "File: shop/tax.py\nLines: 5-7\n\na = 1\nb = 2\nc = 3"
+    hit.record.start_line, hit.record.end_line = 5, 7
+    assert log.show_hit(hit, max_chars=8) == "[E2] shop/tax.py:5-5\na = 1"
+    assert [p["evidence_id"] for p in log.passages] == ["E1", "E2"]
 
 
 def test_a_cited_no_keeps_its_sources(tmp_path) -> None:

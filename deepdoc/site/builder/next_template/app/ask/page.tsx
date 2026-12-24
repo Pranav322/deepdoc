@@ -100,7 +100,7 @@ export default function AskPage() {
       trace: [], file_inventory: [], done: false,
     }]);
 
-    const history = turns.flatMap(t => [
+    const history = turns.filter(t => !t.error).flatMap(t => [
       { role: 'user', content: t.question },
       { role: 'assistant', content: t.answer },
     ]);
@@ -208,8 +208,10 @@ export default function AskPage() {
         return next;
       });
     } finally {
-      // Also when the connection ends before the result.
-      setTurns(prev => prev.map((t, i) => (i === turnIdx ? { ...t, done: true } : t)));
+      // Without a result the text is an unchecked draft, so do not present it as an answer.
+      setTurns(prev => prev.map((t, i) => (i !== turnIdx || t.done ? t : {
+        ...t, done: true, error: 'The connection ended before the answer was checked. Please try again.',
+      })));
       setStreaming(false);
     }
   }, [turns]);

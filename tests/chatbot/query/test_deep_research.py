@@ -391,7 +391,7 @@ def test_deep_research_grep_adds_matched_files_to_sources(tmp_path: Path) -> Non
                 self.sub_question_calls += 1
                 if self.sub_question_calls == 1:
                     return '{"action": "grep", "pattern": "PAYMENTS_HOST"}'
-                assert "src/payments.py:1:" in user
+                assert "src/payments.py:1-1" in user
                 return "PAYMENTS_HOST is defined in `src/payments.py`."
             if "synthesising research findings" in system:
                 return "Deep answer grounded in `src/payments.py`."

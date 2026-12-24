@@ -20,30 +20,40 @@ _RANGES = {
     "database_group": (400, 1000),
 }
 _DEFAULT_RANGE = (400, 800)
+_MAX_API_WORDS = 2200
 # A page this far past its target is rewritten once.
 _TOLERANCE = 1.8
 
 
 def length_range(
-    bucket, source_lines: int = 0, *, has_endpoints: bool = True
+    bucket, source_lines: int = 0, *, has_endpoints: bool = True, routes: int = 0
 ) -> tuple[int, int]:
     """Target word range. Pages that cover a lot of code may be longer."""
     style = page_style(bucket, has_endpoints=has_endpoints)
     low, high = _RANGES.get(style, _DEFAULT_RANGE)
     if (low, high) == _DEFAULT_RANGE and source_lines > 3000:
         high = 1200
+    if style == "endpoint":
+        # Room for the routes that matter. The page decides which ones do.
+        high = min(_MAX_API_WORDS, high + 40 * max(0, routes - 10))
     return low, high
 
 
-def word_limit(bucket, source_lines: int = 0, *, has_endpoints: bool = True) -> int:
-    high = length_range(bucket, source_lines, has_endpoints=has_endpoints)[1]
+def word_limit(
+    bucket, source_lines: int = 0, *, has_endpoints: bool = True, routes: int = 0
+) -> int:
+    high = length_range(
+        bucket, source_lines, has_endpoints=has_endpoints, routes=routes
+    )[1]
     return int(high * _TOLERANCE)
 
 
 def length_instruction(
-    bucket, source_lines: int = 0, *, has_endpoints: bool = True
+    bucket, source_lines: int = 0, *, has_endpoints: bool = True, routes: int = 0
 ) -> str:
-    low, high = length_range(bucket, source_lines, has_endpoints=has_endpoints)
+    low, high = length_range(
+        bucket, source_lines, has_endpoints=has_endpoints, routes=routes
+    )
     return f"""
 
 ## Length and focus

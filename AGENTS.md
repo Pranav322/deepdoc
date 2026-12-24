@@ -96,6 +96,12 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   generic configuration page.
 - Database pages: `database-schema` is the overview with child buckets. Sections
   normalise to `Data Model` (database) and `Background Jobs` (runtime).
+- `planner/outline_review.py` proposes titles, sections and merges with one LLM call.
+  Its checks decide what is applied, and any failure leaves the plan unchanged.
+  It never runs in an update, because published pages keep their name and section.
+- `generator/routes.py` judges a claimed endpoint by method and path together. Cleanup
+  in `route_text.py` and `wording.py` must keep correct text: when unsure, reword or
+  keep it, and never edit code other than example requests.
 
 ### Scanning
 - Detectors **fail closed**: emit a route, runtime task or ORM fact only with
@@ -128,6 +134,8 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - `llm/retry.py::is_retryable_llm_error()` is the only retry classifier, and both
   retry loops use it. HTTP 500 is retryable; auth, bad request and invalid model
   fail immediately.
+- A page never publishes a `METHOD /path` that `RouteIndex.is_real()` rejects. Give
+  pages routes from the index; the model decides which ones to document.
 - `finish_reason="length"` is a truncation error, never a reason to fall back.
 - Evidence uses one context-derived budget (raw source ≤ 60%). Indexes are built
   once per engine and shared by bucket workers. Generation uses one persistent

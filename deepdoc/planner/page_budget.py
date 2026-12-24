@@ -42,6 +42,8 @@ _MIN_PAGE_LINES = 60
 _SUBSTANTIAL_LINES = 150
 # Uncovered files of one folder become a page of their own from this size on.
 _OWN_PAGE_LINES = 600
+# Templates and styles belong to the page about the code that uses them.
+_MARKUP_SUFFIXES = (".css", ".ejs", ".htm", ".html", ".less", ".sass", ".scss")
 _COMMAND_FILES = {"cli", "command", "commands"}
 
 SUPPORTING_TITLES = {
@@ -74,7 +76,7 @@ def page_budget(scan: RepoScan, cfg: dict) -> int:
     return min(MAX_PAGES, MIN_PAGES + ceil(lines / _LINES_PER_PAGE))
 
 
-def _is_reference(bucket: DocBucket) -> bool:
+def is_reference(bucket: DocBucket) -> bool:
     """API, database and runtime pages follow the code's own structure."""
     hints = bucket.generation_hints or {}
     return any(
@@ -91,14 +93,14 @@ def _is_reference(bucket: DocBucket) -> bool:
 
 
 def _is_fixed(bucket: DocBucket) -> bool:
-    return is_introduction(bucket) or _is_reference(bucket)
+    return is_introduction(bucket) or is_reference(bucket)
 
 
 def _is_onboarding(bucket: DocBucket) -> bool:
     return bool((bucket.generation_hints or {}).get("always_generate"))
 
 
-def _extra_kind(bucket: DocBucket) -> str:
+def extra_kind(bucket: DocBucket) -> str:
     """Name the kind of a page that a repository needs once, or "" for the product.
 
     These pages are only ever joined with their own kind. A setup guide inside a
@@ -119,7 +121,7 @@ def _extra_kind(bucket: DocBucket) -> str:
 
 
 def _is_extra(bucket: DocBucket) -> bool:
-    return bool(_extra_kind(bucket))
+    return bool(extra_kind(bucket))
 
 
 def fit_page_budget(
@@ -145,7 +147,7 @@ def fit_page_budget(
     while True:
         movable = [b for b in plan.buckets if not _is_fixed(b)]
         guides = sum(
-            not _is_reference(b) and (capped or not _is_extra(b)) for b in plan.buckets
+            not is_reference(b) and (capped or not _is_extra(b)) for b in plan.buckets
         )
         # Prefer to give up small feature pages over setup, glossary and debugging.
         for bucket in sorted(movable, key=lambda b: (_is_onboarding(b), size(b))):
@@ -170,20 +172,20 @@ def fit_page_budget(
             return plan
 
 
-def _unit_of(bucket: DocBucket, unit_slugs: list[str]) -> str:
+def unit_of(bucket: DocBucket, unit_slugs: list[str]) -> str:
     return next((u for u in unit_slugs if bucket.slug.startswith(f"{u}/")), "")
 
 
 def _nearest(bucket, candidates, unit_slugs, size) -> DocBucket | None:
     """The page a reader would look at next: parent, then sibling, then section."""
-    unit = _unit_of(bucket, unit_slugs)
+    unit = unit_of(bucket, unit_slugs)
     options = [
         other
         for other in candidates
         if other is not bucket
         # Files of one service stay with the pages of that service.
-        and _unit_of(other, unit_slugs) == unit
-        and _extra_kind(other) == _extra_kind(bucket)
+        and unit_of(other, unit_slugs) == unit
+        and extra_kind(other) == extra_kind(bucket)
     ]
     if not options:
         return None
@@ -220,11 +222,20 @@ def cover_product_code(
     topics = [b for b in plan.buckets if not is_introduction(b) and not _is_extra(b)]
     covered = {path for bucket in topics for path in bucket.owned_files}
     missing: dict[tuple[str, str, bool], list[str]] = defaultdict(list)
+    product: Counter[bool] = Counter()
+    for path in scan.file_summaries:
+        kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
+        if kind == SOURCE_KIND_CORE:
+            is_markup = path.lower().endswith(_MARKUP_SUFFIXES)
+            product[is_markup] += file_lines(path, scan.file_line_counts)
+    # In a style or template library they are the product.
+    left_out = () if product[True] > product[False] else _MARKUP_SUFFIXES
     for path in sorted(scan.file_summaries):
         kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
         if (
             path in covered
             or kind != SOURCE_KIND_CORE
+            or path.lower().endswith(left_out)
             or file_lines(path, scan.file_line_counts) < _SUBSTANTIAL_LINES
         ):
             continue
@@ -240,8 +251,8 @@ def cover_product_code(
         neighbors = [
             (sum(str(PurePosixPath(f).parent) == folder for f in b.owned_files), b)
             for b in topics
-            if not _is_reference(b)
-            and _unit_of(b, sorted(units or {}, key=len, reverse=True)) == unit
+            if not is_reference(b)
+            and unit_of(b, sorted(units or {}, key=len, reverse=True)) == unit
         ]
         shared, nearest = max(neighbors, key=lambda item: item[0], default=(0, None))
         if nearest is not None and shared and lines < _OWN_PAGE_LINES:
@@ -285,7 +296,7 @@ def _page_for(plan, unit, folder, files, scan, commands) -> DocBucket:
                 break
             if name and name not in title:
                 title = f"{name} {title}"
-    taken = {bucket.slug for bucket in plan.buckets}
+    taken = {"index", *(bucket.slug for bucket in plan.buckets)}
     slug = base = f"{unit}/{page_slug(title)}" if unit else page_slug(title)
     count = 2
     while slug in taken:
@@ -303,7 +314,11 @@ def _page_for(plan, unit, folder, files, scan, commands) -> DocBucket:
             else f"What {title} does and how it is used"
         ),
         owned_files=list(files),
-        generation_hints={"prompt_style": "command_line" if commands else "feature"},
+        generation_hints=(
+            {"prompt_style": "command_line"}
+            if commands
+            else {"prompt_style": "feature", "named_after_files": True}
+        ),
         priority=5 if commands else 12,
     )
     plan.buckets.append(page)
@@ -318,7 +333,7 @@ def _section_near(plan: DocPlan, folder: str) -> str:
         if b.publication_tier == "core"
         and not is_introduction(b)
         and not _is_extra(b)
-        and not _is_reference(b)
+        and not is_reference(b)
     ]
     while folder not in {"", "."}:
         counts: Counter[str] = Counter()
@@ -365,9 +380,8 @@ def _collapse_supporting_pages(plan: DocPlan, scan: RepoScan, *, keep: bool) -> 
     areas: dict[str, list[DocBucket]] = defaultdict(list)
     for bucket in plan.buckets:
         if (
-            bucket.publication_tier == "supporting"
-            and not _is_fixed(bucket)
-            and not _is_onboarding(bucket)
+            # A glossary or setup guide is not a testing page, whatever files it lists.
+            extra_kind(bucket) == "supporting" and not _is_fixed(bucket)
         ):
             areas[bucket.section].append(bucket)
     if not keep:

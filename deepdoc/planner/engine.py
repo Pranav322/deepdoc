@@ -59,6 +59,7 @@ from .specializations import (
     _ensure_database_runtime_and_interface_buckets,
 )
 from .bucket_injection import _canonical_section_for_bucket
+from .outline_review import review_outline
 from .page_budget import fit_page_budget
 from .page_budget import page_budget as repository_page_budget
 from .page_groups import (
@@ -66,6 +67,8 @@ from .page_groups import (
     descriptive_title,
     file_lines,
     is_folder_title,
+    path_slugs,
+    reader_section,
 )
 from .plan_edits import keep_single_introduction
 from .unit_boundaries import (
@@ -88,9 +91,16 @@ def scan_repo(
 
 
 def plan_docs(
-    scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Path = Path(".")
+    scan: RepoScan,
+    cfg: dict[str, Any],
+    llm: LLMClient,
+    repo_root: Path = Path("."),
+    review: bool = True,
 ) -> DocPlan:
     """Run the multi-step planner.
+
+    ``review`` lets the model improve the finished outline. An update turns it off,
+    because it matches new pages to published ones that must keep their names.
 
     Phase 2 scans (giant-file clustering, endpoint bundles, integration discovery)
     run once on the full repo scan. `build_planning_units()` then groups files by
@@ -150,7 +160,9 @@ def plan_docs(
 
     if len(raw_units) == 1 and unit_likely_fits_budget(scan, llm):
         try:
-            return _plan_local(scan, cfg, llm, repo_root, unit=raw_units[0])
+            return _plan_local(
+                scan, cfg, llm, repo_root, unit=raw_units[0], review=review
+            )
         except UnitNeedsSplit as exc:
             console.print(
                 f"[yellow]Preflight expected this repo to fit as one unit, but the "
@@ -215,7 +227,13 @@ def plan_docs(
 
     plan = merge_unit_plans(unit_plans)
     plan = _apply_global_plan_stage(
-        plan, scan, cfg, plan.classification, llm, units=unit_files_by_slug
+        plan,
+        scan,
+        cfg,
+        plan.classification,
+        llm,
+        units=unit_files_by_slug,
+        review=review,
     )
     plan = normalize_plan_disposition(plan, unit_files_by_slug)
 
@@ -419,6 +437,7 @@ def _plan_local(
     *,
     apply_global_stage: bool = True,
     unit: PlanningUnit | None = None,
+    review: bool = True,
 ) -> DocPlan:
     """Run classify → propose → assign → refine for one phase-2-enriched scan.
 
@@ -498,7 +517,9 @@ def _plan_local(
     )
 
     if apply_global_stage:
-        plan = _apply_global_plan_stage(plan, scan, cfg, classification, llm)
+        plan = _apply_global_plan_stage(
+            plan, scan, cfg, classification, llm, review=review
+        )
 
     scan.planner_timings["total"] = time.perf_counter() - phase_start
     summary = ", ".join(
@@ -525,7 +546,7 @@ def _place_supporting_pages(plan: DocPlan, classification: dict[str, Any]) -> Do
     return plan
 
 
-def _rename_folder_pages(plan: DocPlan) -> DocPlan:
+def _rename_folder_pages(plan: DocPlan, scan: RepoScan) -> DocPlan:
     """Give pages and sections named after a folder a title a reader can use.
 
     Slugs stay as they are, because saved plans and links depend on them.
@@ -540,7 +561,9 @@ def _rename_folder_pages(plan: DocPlan) -> DocPlan:
                 title if title not in taken else f"{title} ({bucket.title.strip('.')})"
             )
     # Section names come from clusters, which can be plain directories as well.
+    slugs = path_slugs(scan.file_summaries)
     for bucket in plan.buckets:
+        bucket.section = reader_section(bucket.section, slugs)
         top, separator, rest = bucket.section.partition(" > ")
         if is_folder_title(top):
             named = SECTION_NAMES.get(top.strip().lower(), "Codebase")
@@ -555,6 +578,7 @@ def _apply_global_plan_stage(
     classification: dict[str, Any],
     llm: LLMClient,
     units: dict[str, set[str]] | None = None,
+    review: bool = True,
 ) -> DocPlan:
     """Global-only bucket injection and final shaping — runs exactly once.
 
@@ -584,7 +608,9 @@ def _apply_global_plan_stage(
     # Sidebar groups copy the page titles, so rename before shaping them.
     plan = _place_supporting_pages(plan, classification)
     plan = fit_page_budget(plan, scan, cfg, units)
-    plan = _rename_folder_pages(plan)
+    if review:
+        plan = review_outline(plan, scan, llm, units)
+    plan = _rename_folder_pages(plan, scan)
     plan = _shape_plan_nav(plan, classification, scan)
     plan = _apply_page_contracts(plan, scan, classification)
 

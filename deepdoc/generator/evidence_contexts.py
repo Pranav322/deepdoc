@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from ..parser.registry import language_for_extension
 from ..planner import DocBucket, DocPlan, RepoScan
 from .evidence_sources import product_paths
+from .routes import Route
 
 _EP_TITLE_RE = re.compile(
     r"^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)\s+(/\S*)",
@@ -16,7 +18,25 @@ _EP_TITLE_RE = re.compile(
 )
 
 
-def endpoints_detail(scan: RepoScan, bucket: DocBucket) -> str:
+_SIGNALS = "Handler size and the number of files that use a path show how prominent a route is."
+
+
+def routes_context(routes: list[Route], limit: int = 40) -> str:
+    """Real routes for a page that explains a feature rather than an API."""
+    if not routes:
+        return ""
+    lines = [route.describe() for route in routes[:limit]]
+    if len(routes) > limit:
+        lines.append(f"- ... and {len(routes) - limit} smaller ones in the same files")
+    return "\n".join([_SIGNALS, *lines])
+
+
+def endpoints_detail(
+    scan: RepoScan,
+    bucket: DocBucket,
+    routes: list[Route] | None = None,
+    near: Callable[[DocBucket, str], bool] | None = None,
+) -> str:
     """Build endpoint listing relevant to this bucket.
 
     For endpoint buckets: use endpoint_bundles matched by family or handler file.
@@ -94,6 +114,9 @@ def endpoints_detail(scan: RepoScan, bucket: DocBucket) -> str:
                     )
         return "\n".join(lines) if lines else ""
 
+    if hints.get("is_endpoint_family") and routes:
+        return "\n".join([_SIGNALS, *(route.describe() for route in routes)])
+
     # ── endpoint / feature: family-level evidence ─────────────────────
     # Check endpoint bundles first (richer evidence)
     if scan.endpoint_bundles:
@@ -114,8 +137,9 @@ def endpoints_detail(scan: RepoScan, bucket: DocBucket) -> str:
             else:
                 family_aliases.add(f"{family}s")
             # Match if handler is in our files or family matches slug
-            if bundle.handler_file in page_files or bool(
+            if bundle.handler_file in page_files or (
                 bucket_tokens & family_aliases
+                and (near is None or near(bucket, bundle.handler_file))
             ):
                 lines.append(f"\n**Endpoint Family: {bundle.endpoint_family}**")
                 for mp in bundle.methods_paths:

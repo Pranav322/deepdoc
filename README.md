@@ -31,7 +31,7 @@ No install? [cloud.deepdoc.tech](https://cloud.deepdoc.tech) runs the same gener
 
 ## What you get
 
-- **Docs organised the way readers look.** Architecture, endpoints, integrations and schemas grouped by domain, not one noisy page per file.
+- **Docs organised the way readers look.** Architecture, endpoints, integrations and schemas grouped by domain, not one noisy page per file. Endpoints are checked against the routes in your code.
 - **Answers that cite real files.** An optional chatbot ships with the site. Every answer points to a file path and line range, in a fast mode or a deeper research mode.
 - **Updates that touch only what changed.** `deepdoc update` diffs against the last synced commit and regenerates only the affected pages.
 - **Theming that costs nothing.** Colours, logo, fonts, layout and navigation are re-applied from your saved plan on `deepdoc serve`, with no regeneration and no LLM calls.

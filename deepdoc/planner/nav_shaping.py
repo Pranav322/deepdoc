@@ -141,7 +141,7 @@ def _shape_plan_nav(
 
     plan.nav_structure = {
         section: _build_nav_items(
-            nav[section], slug_to_bucket, section_depth, section_order
+            nav[section], slug_to_bucket, section_depth, section_order, section
         )
         for section in ordered_sections
         if nav.get(section)
@@ -178,6 +178,7 @@ def _build_nav_items(
     slug_to_bucket: dict[str, DocBucket],
     section_depth: dict[str, int],
     section_order: dict[str, int],
+    section: str = "",
 ) -> list:
     """Build hierarchical nav items from a flat slug list.
 
@@ -206,7 +207,11 @@ def _build_nav_items(
         if slug in seen or slug in is_child:
             continue
         children = parent_of.get(slug, [])
-        if children:
+        if children and _same_name(display_titles[slug], _section_leaf(section)):
+            # The section already says it. Listing the pages directly is enough.
+            seen.update([slug, *children])
+            items.extend([slug, *children])
+        elif children:
             seen.add(slug)
             seen.update(children)
             items.append(
@@ -380,6 +385,16 @@ def _append_nav_slug(nav: dict[str, list[str]], section: str, slug: str) -> None
     section_list = nav.setdefault(section, [])
     if slug not in section_list:
         section_list.append(slug)
+
+
+def _section_leaf(section: str) -> str:
+    return section.split(" > ")[-1].strip()
+
+
+def _same_name(left: str, right: str) -> bool:
+    return left.lower().removesuffix(" overview") == right.lower().removesuffix(
+        " overview"
+    )
 
 
 def _section_top(section: str) -> str:

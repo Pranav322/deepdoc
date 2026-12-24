@@ -147,7 +147,7 @@ def test_folder_titles_are_renamed_without_changing_slugs() -> None:
         ]
     )
 
-    _rename_folder_pages(plan)
+    _rename_folder_pages(plan, _make_scan())
 
     titles = [b.title for b in plan.buckets]
     assert not any(is_folder_title(title) for title in titles)

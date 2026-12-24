@@ -211,7 +211,7 @@ def test_sections_are_not_named_after_folders() -> None:
         make_bucket("Orders", "orders", ["src/a.py"], section="Src"),
         make_bucket("Checks", "checks", ["scripts/a.py"], section="scripts > Checks"),
     ]
-    _rename_folder_pages(make_plan(pages))
+    _rename_folder_pages(make_plan(pages), _scan({}))
     assert [b.section for b in pages] == ["Codebase", "Internal Tools > Checks"]
 
 
@@ -418,3 +418,38 @@ def test_added_pages_have_different_titles() -> None:
     titles = [b.title for b in plan.buckets]
     assert len(set(titles)) == len(titles)
     assert "Client" in titles and "Gcp Client" in titles
+
+
+def test_core_page_with_many_tests_stays_about_the_product() -> None:
+    tests = {f"tests/test_{n}.py": 300 for n in range(9)}
+    lines = {"src/core.py": 3000, "examples/demo.py": 40, **tests}
+    page = make_bucket("Command Runtime", "runtime", list(lines), section="Runtime")
+    plan = _assign_publication_tiers(make_plan([_intro(), page]), _scan(lines), {})
+    pages = {bucket.section: bucket for bucket in plan.buckets}
+    runtime, testing, examples = (
+        pages[name] for name in ("Runtime", "Testing", "Examples")
+    )
+    assert runtime.publication_tier == "core"
+    assert runtime.owned_files == ["src/core.py"]
+    assert testing.owned_files == list(tests)
+    assert examples.publication_tier == "supporting"
+
+
+def test_page_about_tests_stays_a_testing_page() -> None:
+    lines = {f"tests/test_{n}.py": 300 for n in range(9)} | {"src/helper.py": 200}
+    page = make_bucket("Quality Gates", "quality", list(lines))
+    plan = _assign_publication_tiers(make_plan([page]), _scan(lines), {})
+    assert [b.publication_tier for b in plan.buckets] == ["supporting"]
+
+
+def test_glossary_never_becomes_the_testing_page() -> None:
+    tests = {f"tests/test_{n}.py": 300 for n in range(6)}
+    lines = {"src/core.py": 3000, **tests}
+    glossary = make_bucket("Domain Glossary", "domain-glossary", list(tests)[:3])
+    page = make_bucket("Command Runtime", "runtime", ["src/core.py", *list(tests)[3:]])
+    plan = _assign_publication_tiers(make_plan([glossary, page]), _scan(lines), {})
+    fit_page_budget(plan, _scan(lines), {})
+    titles = {bucket.slug: bucket.title for bucket in plan.buckets}
+    assert titles["domain-glossary"] == "Domain Glossary"
+    assert plan.buckets[0].owned_files == list(tests)[:3]
+    assert "Testing" in titles.values()

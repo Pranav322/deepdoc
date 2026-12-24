@@ -32,11 +32,11 @@ Link to the architecture page and related features from the sitemap.
 Step-by-step explanation of the primary workflows in this feature. \
 Include a **Mermaid flowchart** for the main flow. \
 For each step that involves another module or service, link to that page.
-If a workflow path is only partially evidenced, say which part is inferred vs directly grounded.
 
 ## Participating Endpoints
-List all API endpoints involved in this feature. For each:
-- Method + path
+The routes that start or serve this feature, taken only from "Registered API Routes". \
+Leave this section out when that list is not given. For each:
+- Method + path, copied exactly
 - What it does in the context of this feature
 - Link to the endpoint's API reference page from the sitemap
 
@@ -104,8 +104,7 @@ Handler source code and evidence:
     + """
 
 Ground this page in the provided route evidence and handler code only. If a path, auth mode,
-health endpoint, payload field, or side effect is not present in the evidence, state uncertainty
-instead of asserting it.
+health endpoint, payload field, or side effect is not present in the evidence, leave it out.
 
 Write endpoint family documentation:
 
@@ -124,7 +123,15 @@ What auth is required. Reference the exact middleware and link to the auth page 
 
 ## Endpoints
 
-For EACH endpoint, use this structure (repeat for every endpoint in the family):
+You decide which endpoints readers need. Judge by what each one does, how much logic its \
+handler has and how many files use its path. Document those in full, the most used first, with \
+the fields and errors its handler really has. Never write a row such as "request payload | object": \
+when you do not know the fields, the endpoint belongs in the table at the end. \
+Put endpoints that are worth knowing but simple in one table at the end (method and path, what \
+it does), and leave out the rest. When you leave some out, say in one sentence where they are \
+registered. Never write a path that is not in the list above.
+
+Use this structure for an endpoint you document in full:
 
 ### `METHOD /path/to/endpoint`
 
@@ -153,7 +160,8 @@ Use a markdown table for success response fields:
 | id | string | Unique resource ID |
 | status | string | Current status |
 
-Then show a realistic request + response example:
+Leave out a table when you do not know its fields. Show a request and response example only \
+when you know the real fields:
 ```
 ```bash
 curl https://api.example.com/v1/resource/123 \\
@@ -578,8 +586,7 @@ Handler source code and evidence:
 
 Write the page body directly — do NOT emit YAML frontmatter or interactive API JSX components.
 Only assert route shapes, auth modes, validation rules, response fields, side effects, and
-health/ops claims that are explicitly supported by the provided evidence. If evidence is partial,
-say so clearly.
+health/ops claims that are explicitly supported by the provided evidence. Leave out what you do not know.
 
 ## Overview
 One paragraph describing what this endpoint does, when to use it, and any important \

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from ..parser.base import ParsedFile, Symbol
@@ -100,6 +102,7 @@ class SourceFormatter:
         line_count: int,
         parsed: ParsedFile | None,
         owned_symbols_set: set[str],
+        handler_lines: Collection[int] = frozenset(),
     ) -> tuple[str, str]:
         # Build header block
         header = f"\n### File: `{src_file}` ({line_count} lines)\n"
@@ -136,7 +139,7 @@ class SourceFormatter:
         else:
             # Tier 3 — if giant file with clusters, focus on relevant symbols
             code = self._extract_key_sections(
-                parsed, content, src_file, owned_symbols_set
+                parsed, content, src_file, owned_symbols_set, handler_lines
             )
 
         return header, code
@@ -192,6 +195,7 @@ class SourceFormatter:
         content: str,
         file_path: str,
         owned_symbols: set[str],
+        handler_lines: Collection[int] = frozenset(),
     ) -> str:
         """Tier 3: header + key symbol bodies, prioritizing owned symbols with full bodies."""
         lines = content.splitlines()
@@ -205,17 +209,21 @@ class SourceFormatter:
                 return parsed.symbols[idx + 1].start_line - 1
             return len(lines)
 
+        # Fifty handlers called "on_post" say nothing about which one is meant.
+        names = Counter(s.name for s in parsed.symbols)
+
+        def _is_owned(symbol: Symbol) -> bool:
+            if symbol.start_line in handler_lines:
+                return True
+            unclear = bool(handler_lines) and names[symbol.name] > 1
+            return symbol.name in owned_symbols and not unclear
+
         # If we have owned_symbols AND this is a giant file with clusters,
         # prioritize showing those symbols
-        if owned_symbols:
-            priority = [
-                (i, s) for i, s in enumerate(parsed.symbols) if s.name in owned_symbols
-            ]
-            others = [
-                (i, s)
-                for i, s in enumerate(parsed.symbols)
-                if s.name not in owned_symbols
-            ]
+        if owned_symbols or handler_lines:
+            priority = [(i, s) for i, s in enumerate(parsed.symbols) if _is_owned(s)]
+            priority.sort(key=lambda item: item[1].start_line not in handler_lines)
+            others = [(i, s) for i, s in enumerate(parsed.symbols) if not _is_owned(s)]
             # Show priority symbols first, then fill with others up to 40
             indexed_symbols = priority + others[: max(0, 40 - len(priority))]
         else:
@@ -227,7 +235,7 @@ class SourceFormatter:
         for orig_idx, symbol in indexed_symbols:
             start = max(0, symbol.start_line - 1)
             sym_end = _symbol_end(orig_idx)
-            is_owned = symbol.name in owned_symbols
+            is_owned = _is_owned(symbol)
 
             if is_owned:
                 max_body = owned_excerpt_limit

@@ -241,7 +241,7 @@ Link to the auth/middleware documentation page if it exists in the sitemap.
 
 ## Endpoints
 
-For EACH endpoint:
+For each endpoint that readers need, judged by its logic and how widely it is used:
 
 ### `METHOD /path`
 **Handler**: `handlerFunction()` (`file/path.ts:line`)
@@ -360,8 +360,7 @@ Source files:
 Write deployment docs:
 
 Do not invent deployment topology, orchestrators, health endpoints, or environment-specific
-behavior that are not evidenced in the provided files. If the repo only partially documents
-deployment, say what is explicit vs uncertain.
+behavior that are not evidenced in the provided files. Leave out what you do not know.
 
 # {title}
 

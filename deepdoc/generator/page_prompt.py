@@ -47,6 +47,14 @@ class PageGenerator:
         full_source = evidence.source_context
         optional_specs = [
             (
+                "routes",
+                "\n\n## Registered API Routes\n"
+                "These are the routes the files of this page serve. When you name a route, "
+                "copy its method and path from here. A class or function name is not a "
+                "path. Name only the routes that matter to this page.\n\n",
+                evidence.routes_context,
+            ),
+            (
                 "compressed_cards",
                 "\n\n## Compressed File Coverage\n"
                 "These files were not dropped. They are represented by derived evidence "
@@ -87,7 +95,7 @@ class PageGenerator:
             sibling_links = page_contract.get("required_sibling_links", [])
             if sibling_links:
                 contract_lines.append(
-                    f"Required sibling links: {', '.join(sibling_links)}"
+                    f"Neighboring pages, link one only where it helps: {', '.join(sibling_links)}"
                 )
             forbidden = page_contract.get("forbidden_filler", [])
             if forbidden:
@@ -98,7 +106,7 @@ class PageGenerator:
 
         # Format required sections/diagrams/coverage
         required_sections = (
-            ", ".join(bucket.required_sections)
+            ", ".join(name.replace("_", " ") for name in bucket.required_sections)
             if bucket.required_sections
             else "default"
         )
@@ -155,7 +163,10 @@ class PageGenerator:
                 dependency_links=sections["dependency_links"],
             )
             user_prompt += length_instruction(
-                bucket, source_lines, has_endpoints=bool(evidence.endpoints_detail)
+                bucket,
+                source_lines,
+                has_endpoints=bool(evidence.endpoints_detail),
+                routes=len(evidence.routes),
             )
             if sections.get("previous_page"):
                 user_prompt += (

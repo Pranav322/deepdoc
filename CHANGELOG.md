@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+**After upgrading:** `deepdoc update` corrects endpoints on the pages it rewrites, and keeps the existing outline. Run `deepdoc generate --clean` to get the new outline. It regenerates every page.
+
+### API endpoints
+
+- Pages no longer name endpoints that do not exist. Pages about a feature were asked to list endpoints without being given them, so some paths were made up from class names. They now get the real routes, and an endpoint that the code does not have, by its path or its method, is corrected or removed before the page is saved. Endpoints of other products, such as Stripe, stay.
+- API pages know which endpoints matter: how much logic a handler has, and how many files in the repository use its path. The model documents the important ones in full, lists simple ones in a table and can leave out the rest.
+- Each endpoint has one API page as its reference. It could be handed to several pages, and then be missing from all of them.
+- API pages start from the code of the endpoints they document, also when a handler is written inline. On pages with many or very large files that code was missing, which left "unknown" fields and empty examples.
+- In a repository with several services, an API page only gets endpoints of its own service. It is updated when a file with one of its handlers changes.
+- API pages with many endpoints may be longer.
+
+### Outline
+
+- `deepdoc generate` looks at the whole outline once before writing: it renames pages called after a file or class, gives the sidebar a few clear sections, and joins pages that would explain the same thing.
+- Sidebar sections are never file names such as `docs-architecture-md`, and a group no longer repeats the name of its section.
+- `deepdoc update` keeps the name and section of a published page, and does not add a second page about the same files.
+- Certificates, keys, logs, HTML templates and stylesheets do not get a page of their own, unless styles or templates are most of the product.
+- A page is judged by how much product code it covers, not by how many test files it lists. In a project with many tests, pages about its core could turn into "Testing" or "Examples".
+- The glossary is never merged into the testing page.
+
+### Writing
+
+- Pages leave out what is unknown. They are no longer told to say that something is "not shown in the snippet" or "directly grounded".
+
 ## [0.7.7] - 2026-12-24
 
 ### Chatbot

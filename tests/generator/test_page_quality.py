@@ -214,3 +214,14 @@ def test_length_follows_the_corrected_template() -> None:
     assert length_range(setup) == (300, 600)
     command = _bucket("CLI Reference", "endpoint")
     assert length_range(command, has_endpoints=False) == (400, 800)
+
+
+def test_planned_section_names_become_headings(tmp_path) -> None:
+    page = "# Orders\n\n## order_history\n\n" + "Orders are priced here. " * 60
+    page += "\n\n## parse_args\n\nParses.\n"
+    engine, bucket, prompts = _engine(tmp_path, [page])
+    bucket.required_sections = ["order_history"]
+    content = engine._generate_one(bucket, ("", "")).content
+    assert "## Order history" in content
+    assert "## parse_args" in content  # a function name in someone's code
+    assert "order_history" not in prompts[0]

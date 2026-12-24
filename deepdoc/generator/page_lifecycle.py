@@ -42,7 +42,10 @@ from .post_processors import (
     repair_unbalanced_code_fences,
     strip_leaked_provenance_fields,
 )
+from .route_text import claims_in, remove_routes, without_empty_sections
+from .routes import replace_routes, shared_words
 from .validation import PageValidator, ValidationResult
+from .wording import drop_evidence_talk
 
 console = Console()
 
@@ -197,7 +200,9 @@ class PageWorker:
         except Exception:
             self._repo_model = None
         self.claim_validator = (
-            ClaimValidator(scan, self._repo_model) if self._repo_model else None
+            ClaimValidator(scan, self._repo_model, self.assembler.route_index)
+            if self._repo_model
+            else None
         )
         self._repo_file_paths = set(self.scan.file_summaries.keys())
         self._openapi_context = self._precompute_openapi_context()
@@ -339,6 +344,7 @@ class PageWorker:
 
             # Step 4: Post-process
             content = self._clean(content, bucket)
+            content = self._fix_routes(content, bucket, evidence)
 
             # Step 5: Validate
             validation_span = (
@@ -353,7 +359,10 @@ class PageWorker:
 
             # Step 5.5: One rewrite of a page that is far longer than it should be.
             limit = word_limit(
-                bucket, source_lines, has_endpoints=bool(evidence.endpoints_detail)
+                bucket,
+                source_lines,
+                has_endpoints=bool(evidence.endpoints_detail),
+                routes=len(evidence.routes),
             )
             words = len(content.split())
             if (
@@ -436,6 +445,9 @@ class PageWorker:
                 validation, claim_validation = self._validate_page(
                     content, bucket, evidence
                 )
+
+            # Step 7.5: Rewrites may have brought back endpoints that do not exist.
+            content = self._fix_routes(content, bucket, evidence)
 
             elapsed = time.time() - start
 
@@ -540,6 +552,18 @@ class PageWorker:
 
     def _clean(self, content: str, bucket: DocBucket) -> str:
         """Repair Markdown, paths and links in a draft."""
+        # The detectors' name for a handler without a name.
+        content = re.sub(r"`inline_handler(?:\(\))?`", "inline function", content)
+        content = without_empty_sections(drop_evidence_talk(content))
+        for name in bucket.required_sections:
+            # Plans name sections like "order_history", which is no heading for a reader.
+            title = name.replace("_", " ").strip().capitalize()
+            content = re.sub(
+                rf"^(#+ ){re.escape(name)}[ \t]*$",
+                rf"\g<1>{title}",
+                content,
+                flags=re.M,
+            )
         content = fix_mermaid_diagrams(content)
         content = fix_diagram_paths(content, self.repo_root, self._repo_file_paths)
         content = fix_file_references(
@@ -556,6 +580,91 @@ class PageWorker:
             content, self._valid_doc_urls, self._doc_title_to_url, self._doc_alias_map
         )
 
+    def _fix_routes(
+        self, content: str, bucket: DocBucket, evidence: AssembledEvidence
+    ) -> str:
+        """Correct routes that do not exist, and remove the ones nothing matches."""
+        index = self.assembler.route_index
+        source = "\n".join(
+            (
+                evidence.source_context,
+                evidence.integration_context,
+                evidence.helper_context,
+                self._openapi_context,
+            )
+        )
+        invented = index.invented(content, source)
+        if not invented:
+            return content
+        content = index.correct(content, invented)
+        invented = index.invented(content, source)
+        if invented:
+            mapping = self._match_routes(content, invented, evidence)
+            content = replace_routes(content, mapping)
+            invented = index.invented(content, source)
+        if invented:
+            console.print(
+                f"  [dim]{bucket.title}: removed {len(invented)} endpoint(s) that the code "
+                f"does not have: {', '.join(invented[:4])}[/dim]"
+            )
+            content = remove_routes(content, invented, bucket.title)
+        return content
+
+    def _match_routes(
+        self, content: str, invented: list[str], evidence: AssembledEvidence
+    ) -> dict[str, str]:
+        """Ask which real route each invented one stands for. May match none."""
+        routes = evidence.routes or self.assembler.route_index.routes
+        paths = {label: label.split(" ", 1)[1] for label in invented}
+        # The list is cut for the prompt, so the likely ones come first.
+        routes = sorted(
+            (r for r in routes if any(shared_words(p, r) for p in paths.values())),
+            key=lambda r: -max(shared_words(p, r) for p in paths.values()),
+        )
+        if not routes:
+            return {}
+        lines = [
+            line.strip()[:300]
+            for line in content.splitlines()
+            if any(claim.label in invented for claim in claims_in(line))
+        ]
+        prompt = (
+            "A documentation page names API routes that do not exist. Find the real route "
+            "each one stands for. Go by the handler and by what the page says about it. "
+            "Use null when no real route does the same thing. Reading, changing and "
+            "deleting something are never the same thing.\n\n"
+            "Wrong routes:\n" + "\n".join(f"- {x}" for x in invented[:40]) + "\n\n"
+            "Where the page uses them:\n" + "\n".join(lines[:60]) + "\n\n"
+            "Real routes:\n"
+            + "\n".join(route.describe() for route in routes[:200])
+            + '\n\nReturn only JSON such as {"GET /wrong": "GET /real/path", "POST /x": null}'
+        )
+        try:
+            answer = re.search(
+                r"\{.*\}", self.llm.complete(SYSTEM_V2, prompt), re.DOTALL
+            )
+            mapping = json.loads(answer[0]) if answer else {}
+        except Exception:
+            return {}
+        # Models tend to pick the closest route even when it does something else, so the
+        # real one must have every word of the wrong one: "/cache/orders" is not "/orders".
+        real = {
+            wrong: {
+                # A route without a known method keeps the one the page uses.
+                f"{wrong.split(' ', 1)[0]} {route.path}"
+                if route.method == "ANY"
+                else route.label
+                for route in routes
+                if shared_words(path, route) == 1
+            }
+            for wrong, path in paths.items()
+        }
+        return {
+            wrong: label
+            for wrong, label in mapping.items()
+            if wrong in invented and isinstance(label, str) and label in real[wrong]
+        }
+
     def _shorten(
         self,
         content: str,
@@ -567,7 +676,10 @@ class PageWorker:
     ) -> tuple[str, ValidationResult, Any] | None:
         """Edit a valid but overlong page down. Return None to keep the original."""
         low, high = length_range(
-            bucket, source_lines, has_endpoints=bool(evidence.endpoints_detail)
+            bucket,
+            source_lines,
+            has_endpoints=bool(evidence.endpoints_detail),
+            routes=len(evidence.routes),
         )
         console.print(
             f"  [dim]↺ {bucket.title}: shortening {words} words to {high}...[/dim]"

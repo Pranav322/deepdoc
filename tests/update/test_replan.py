@@ -99,3 +99,21 @@ def test_full_replan_does_not_append_second_changelog_entry(tmp_repo_with_plan):
         updater.update(since=state["last_synced_commit"])
 
     assert len(load_changelog(root)) == before
+
+
+def test_an_update_never_reviews_the_published_outline(tmp_repo_with_plan):
+    from unittest.mock import patch
+
+    from deepdoc.smart_update_v2 import ChangeSet, SmartUpdater
+
+    root, plan = tmp_repo_with_plan
+    updater = SmartUpdater.__new__(SmartUpdater)
+    updater.repo_root, updater.cfg, updater.llm = root, {}, None
+    with (
+        patch.object(updater, "_execution_scan"),
+        patch.object(updater, "_handle_deleted_files", return_value=plan),
+        patch.object(updater, "_incremental_update"),
+        patch("deepdoc.planner.plan_docs", side_effect=RuntimeError) as planner,
+    ):
+        updater._targeted_replan(plan, ChangeSet(new_files=["new.py"]))
+    assert planner.call_args.kwargs["review"] is False

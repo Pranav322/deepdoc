@@ -315,11 +315,68 @@ def test_a_wrong_value_is_checked_however_it_is_wrapped(tmp_path, question, draf
     assert result["answer"] == "The limit is 1500 [E1]."
 
 
-def test_names_in_code_are_not_citations() -> None:
-    assert grounding.cited_ids("See [E1, D2] and (E3).") == {"E1", "D2", "E3"}
-    assert (
-        grounding.cited_ids("```\nD1 = x[E2]\n[E3]\n```\nCell D1, cells[E4]") == set()
+@pytest.mark.parametrize(
+    ("text", "ids"),
+    [
+        ("It is 1500 [E1].", "E1"),
+        ("It has items[E1].", "E1"),
+        ("It is 1500[E1][E2].", "E1 E2"),
+        ("Both [E1 and E2].", "E1 E2"),
+        ("Both [E1, D2; e3].", "D2 E1 E3"),
+        ("All [E1-E3].", "E1 E2 E3"),
+        ("All [E1–E3] (E5).", "E1 E2 E3 E5"),
+        ("See [E1: shop/cart.py:1-9].", "E1"),
+        ("See [E1 `shop/cart.py:3`].", "E1"),
+        ("See [shop/cart.py:3 E1].", "E1"),
+        ("See [`E1`] and `shop/cart.py:3 [E2]`.", "E1 E2"),
+        ("Cell D1 and `D1`, `cells[E4]`, [a link](E5.html).", ""),
+        ("```\nD1 = x[E2]\n[E3]\n```", ""),
+        ("See [notes/E7.md].", ""),
+    ],
+)
+def test_ids_are_read_in_every_usual_format(text, ids) -> None:
+    assert grounding.cited_ids(text) == set(ids.split())
+
+
+@pytest.mark.parametrize(
+    ("answer", "wrong"),
+    [
+        ("5 [E1: shop/cart.py:1-9].", ""),
+        ("5 [E1 `shop/cart.py:3`] [E2].", ""),
+        ("5 [E1: shop/cart.py:3; E2: shop/tax.py:6].", ""),
+        ("`shop/tax.py` is not used [E1: shop/cart.py:3].", ""),
+        ("5 [E1: shop/tax.py:6].", "E1=shop/tax.py:6-6"),
+        ("5 [shop/tax.py:6 E1].", "E1=shop/tax.py:6-6"),
+        ("5 `shop/tax.py:6` [E1 and E3].", "E1/E3=shop/tax.py:6-6"),
+    ],
+)
+def test_a_file_inside_the_brackets_is_checked_too(answer, wrong) -> None:
+    errors = grounding.citation_errors(answer, EVIDENCE, {})
+    assert errors == ([f"answer_citation_mismatch:{wrong}"] if wrong else [])
+
+
+def test_lines_inside_the_brackets_are_corrected() -> None:
+    assert grounding.correct_line_numbers("5 [E2: shop/tax.py:300].", EVIDENCE) == (
+        "5 [E2: shop/tax.py:5-9]."
     )
+
+
+@pytest.mark.parametrize(
+    ("answer", "values"),
+    [
+        ("So `member == 90` and `special = 120`.", []),
+        ("So `price = 100 > member = 90`, with `user=None`.", []),
+        ("Then `price - 20 = 80`, since 100 - 20 is 80.", []),
+        ("So `member == 95`.", ["member == 95"]),
+        ("So `discount = 90`.", ["discount = 90"]),
+        ("100 - 20 is 75.", ["75"]),
+    ],
+)
+def test_expressions_of_known_names_and_values(answer, values) -> None:
+    shown = (
+        "price 100, special 120, member 90, 20?\ndef build(price, user, member): ..."
+    )
+    assert grounding.unsupported_values(answer, shown) == values
 
 
 def test_a_part_of_a_number_is_not_the_number() -> None:

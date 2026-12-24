@@ -81,14 +81,14 @@ def build_prompt(
     used = sum(len(section) for section in required_sections)
     more_evidence: list[str] = []
     if evidence:
-        evidence_blocks = []
-        for item in evidence:
-            block = f"{evidence_header(item)}\n{item.snippet}"
-            if len(evidence_blocks) < _REQUIRED_EVIDENCE:
-                evidence_blocks.append(block)
-            elif used + len(block) <= max_chars:
+        blocks = [f"{evidence_header(item)}\n{item.snippet}" for item in evidence]
+        evidence_blocks = blocks[:_REQUIRED_EVIDENCE]
+        room = max_chars - used - sum(map(len, evidence_blocks))
+        for block in blocks[_REQUIRED_EVIDENCE:]:
+            if len(block) <= room:
                 more_evidence.append(block)
-                used += len(block)
+                room -= len(block)
+        used += sum(map(len, more_evidence))
         evidence_text = (
             "Source/config evidence blocks. Use these IDs for implementation claims; "
             "do not cite docs as source proof:\n" + "\n\n".join(evidence_blocks)

@@ -54,9 +54,12 @@ class ResearchLog:
         if not document and row["kind"] != "relationship":
             document = path  # Prose in the code index, such as a README.
         if document:
-            label = self.documents.setdefault(document, f"D{len(self.documents) + 1}")
-            return f"[{label}] document {document}\n{text}"
+            return self._show_document(document, text)
         return f"From `{path or 'unknown'}` (no ID, so do not cite it):\n{text}"
+
+    def _show_document(self, path: str, text: str) -> str:
+        label = self.documents.setdefault(path, f"D{len(self.documents) + 1}")
+        return f"[{label}] document {path}\n{text}"
 
     def show_lines(
         self,
@@ -69,7 +72,11 @@ class ResearchLog:
         """Lines of a file with an ID that covers exactly what is shown."""
         lines = self._archive.get(path, "").splitlines()[start - 1 : end]
         if not lines:
-            lines = str((row or {}).get("text", "")).splitlines()
+            text = str((row or {}).get("text", ""))
+            if text.startswith("File: "):
+                # Indexed text starts with a description that is not in the file.
+                text = text.partition("\n\n")[2]
+            lines = text.splitlines()
         if max_chars:
             size, kept = 0, 0
             for line in lines:
@@ -78,8 +85,11 @@ class ResearchLog:
                     break
                 kept += 1
             lines = lines[:kept]
-        if row is None or path in self._archive:
-            end = start + max(len(lines), 1) - 1
+        end = start + max(len(lines), 1) - 1
+        if row is None and not self._is_source(
+            {"kind": "code", "file_path": path, "source_kind": "", "artifact_type": ""}
+        ):
+            return self._show_document(path, "\n".join(lines))
         key = (path, start, end)
         if key not in self._ids:
             self._ids[key] = f"E{len(self.passages) + 1}"

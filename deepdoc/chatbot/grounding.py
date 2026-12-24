@@ -104,7 +104,13 @@ def same_file(left: str, right: str) -> bool:
 
 
 def cited_ids(text: str) -> set[str]:
-    return {value.upper() for value in re.findall(r"\b[ED]\d+\b", text, re.IGNORECASE)}
+    """IDs in brackets, outside code blocks. A plain ``D1`` can be a name in the code."""
+    groups = re.findall(
+        r"(?<!\w)[\[(]([ED]\d+(?:\s*[,;]\s*[ED]\d+)*)[\])]",
+        _FENCE.sub("\n\n", text),
+        re.IGNORECASE,
+    )
+    return {value.upper() for ids in groups for value in re.findall(r"\w+", ids)}
 
 
 @dataclass(frozen=True)

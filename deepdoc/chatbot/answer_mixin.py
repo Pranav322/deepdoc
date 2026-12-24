@@ -648,7 +648,12 @@ class AnswerMixin:
         evidence, diagnostics = self._evidence_from_workspace_rows(
             list(response.get("code_workspace_citations", []) or []),
             mode=mode,
-            first_free_id=len(response.get("prompt_evidence") or []) + 1,
+            first_free_id=1
+            + max(
+                # Not the count: a passage that did not fit leaves a gap.
+                (int(e.id[1:]) for e in response.get("prompt_evidence") or []),
+                default=0,
+            ),
         )
         references = self._reference_items(response)
         diagnostics.evidence_count = len(evidence)
@@ -810,10 +815,6 @@ class AnswerMixin:
             )
 
         document_ids = response.get("document_ids") or {}
-        cited = grounding.cited_ids(str(response.get("answer", "") or ""))
-        for path, label in document_ids.items():
-            if label in cited:
-                add("repo_doc", path)
         for link in response.get("doc_links", []) or []:
             add(
                 "generated_doc",
@@ -839,6 +840,12 @@ class AnswerMixin:
                 str(citation.get("title", "") or ""),
                 str(citation.get("doc_url", "") or citation.get("url", "") or ""),
             )
+        # Last, because the links and citations above know the title and URL.
+        cited = grounding.cited_ids(str(response.get("answer", "") or ""))
+        known = {item.path for item in references}
+        for path, label in document_ids.items():
+            if label in cited and path not in known:
+                add("repo_doc", path)
         return references
 
     def _snippet_for_workspace_path(

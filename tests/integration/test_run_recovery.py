@@ -415,3 +415,78 @@ def test_refusal_suggests_directories_that_are_free(project) -> None:
     output = project.run("generate").output
     assert "output_dir deepdoc-docs-2" in output
     assert "site_dir deepdoc-site" in output
+
+
+def test_own_page_on_a_former_generated_address_is_not_deleted(project) -> None:
+    project.ok("generate")
+    page = project.docs / "workflow.md"
+    page.unlink()
+    # `serve` rebuilds the site and drops the record of the deleted page.
+    ownership_path = project.root / ".deepdoc/output_ownership.json"
+    ownership = json.loads(ownership_path.read_text())
+    ownership["output_files"].remove("deepdoc-docs/workflow.md")
+    del ownership["output_hashes"]["deepdoc-docs/workflow.md"]
+    ownership_path.write_text(json.dumps(ownership))
+    page.write_text("# Our workflow\n")
+
+    project.ok("generate", "--force")
+
+    assert page.read_text() == "# Our workflow\n"
+    assert (project.docs / "workflow-2.md").is_file()
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "deepdoc.pipeline_v2.PipelineV2._stage_api_reference",
+        "deepdoc.pipeline_v2.PipelineV2._persist_generation",
+        "deepdoc.pipeline_v2.PipelineV2._scaffold_site",
+        "deepdoc.pipeline_v2.repair_site_links",
+    ],
+)
+def test_stopping_after_any_step_never_blocks_the_next_run(
+    project, monkeypatch, step
+) -> None:
+    """The steps after generation change pages: glossary, "See also" and links."""
+    project.ok("generate")
+    reply = project.reply
+
+    def with_link(system: str, user: str) -> str:
+        if system == CONSISTENCY_SYSTEM:
+            link = {"from_slug": "workflow", "to_slug": "overview", "reason": "why"}
+            return json.dumps([link])
+        return reply(system, user) + "\n\nSee [gone](gone.md)."
+
+    project.reply = with_link
+    with monkeypatch.context() as patch:
+        patch.setattr(step, Mock(side_effect=KeyboardInterrupt))
+        assert project.run("generate", "--force").exit_code != 0
+    project.ok("generate")
+    project.ok("update")
+
+
+def test_stopping_an_update_never_blocks_the_next_one(project, monkeypatch) -> None:
+    project.ok("generate")
+    reply = project.reply
+    project.reply = lambda s, u: reply(s, u) + "\n\nSee [gone](gone.md)."
+    for step in ("_record_update_stats", "_rebuild_nav"):
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                f"deepdoc.smart_update_v2.SmartUpdater.{step}",
+                Mock(side_effect=KeyboardInterrupt),
+            )
+            assert project.run("update").exit_code != 0
+        project.ok("update")
+
+
+def test_generate_fails_when_the_chatbot_index_fails(project, monkeypatch) -> None:
+    config = json.loads((project.root / ".deepdoc.yaml").read_text())
+    config["chatbot"] = {"enabled": True}
+    (project.root / ".deepdoc.yaml").write_text(json.dumps(config))
+    monkeypatch.setattr(
+        "deepdoc.chatbot.indexer.ChatbotIndexer.sync_full",
+        Mock(side_effect=RuntimeError("index offline")),
+    )
+    result = project.run("generate")
+    assert result.exit_code == 1
+    assert "index offline" in result.output

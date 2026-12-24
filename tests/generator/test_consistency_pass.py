@@ -52,7 +52,9 @@ def test_consistency_pass_injects_missing_link(tmp_path):
     llm = _make_llm(llm_response)
     cfg = {}
 
-    injected = CrossBucketConsistencyPass(llm, output_dir, cfg).run(results)
+    injected = CrossBucketConsistencyPass(llm, output_dir.parent, output_dir, cfg).run(
+        results
+    )
 
     assert injected == 1
     patched = (output_dir / "order-fulfillment.md").read_text()
@@ -93,7 +95,9 @@ def test_consistency_pass_skips_existing_link(tmp_path):
     )
     llm = _make_llm(llm_response)
 
-    injected = CrossBucketConsistencyPass(llm, output_dir, {}).run(results)
+    injected = CrossBucketConsistencyPass(llm, output_dir.parent, output_dir, {}).run(
+        results
+    )
 
     assert injected == 0
     # Content unchanged
@@ -115,7 +119,9 @@ def test_consistency_pass_handles_llm_failure_gracefully(tmp_path):
 
     llm = _make_llm("not valid json at all !!!")
 
-    injected = CrossBucketConsistencyPass(llm, output_dir, {}).run(results)
+    injected = CrossBucketConsistencyPass(llm, output_dir.parent, output_dir, {}).run(
+        results
+    )
 
     assert injected == 0
     # Files untouched

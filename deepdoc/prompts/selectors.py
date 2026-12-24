@@ -83,20 +83,27 @@ def _corrected_style(bucket, style: str) -> str:
     return style
 
 
+def page_style(bucket, *, has_endpoints: bool = True) -> str:
+    """Name of the template a page really uses, after correcting the model's choice."""
+    hints = getattr(bucket, "generation_hints", {}) or {}
+    if hints.get("is_introduction_page"):
+        return "introduction"
+    style = _corrected_style(bucket, hints.get("prompt_style", "general"))
+    if style in {"endpoint", "endpoint_ref"} and not has_endpoints:
+        # Models pick this style for commands as well. Without routes, the template
+        # makes them invent authentication and status codes.
+        return "command_line" if _is_command_line(bucket) else "feature"
+    if style in {"feature", "system", "general"} and _is_command_line(bucket):
+        return "command_line"
+    return style
+
+
 def get_prompt_for_bucket(bucket, *, has_endpoints: bool = True) -> str:
     """Select writing-guidance template based on generation_hints.prompt_style.
 
     Works with DocBucket objects or anything with a generation_hints dict.
     """
-    hints = getattr(bucket, "generation_hints", {}) or {}
-    if hints.get("is_introduction_page"):
+    style = page_style(bucket, has_endpoints=has_endpoints)
+    if style == "introduction":
         return OVERVIEW_V2
-    style = hints.get("prompt_style", "general")
-    style = _corrected_style(bucket, style)
-    if style in {"endpoint", "endpoint_ref"} and not has_endpoints:
-        # Models pick this style for commands as well. Without routes, the template
-        # makes them invent authentication and status codes.
-        style = "command_line" if _is_command_line(bucket) else "feature"
-    elif style in {"feature", "system", "general"} and _is_command_line(bucket):
-        style = "command_line"
     return PROMPT_STYLE_TEMPLATES.get(style, PROMPT_STYLE_TEMPLATES["general"])

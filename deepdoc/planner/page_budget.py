@@ -24,6 +24,7 @@ from .page_groups import (
     page_slug,
 )
 from .plan_edits import (
+    drop_bucket,
     fold_bucket,
     is_introduction,
     remove_from_nav,
@@ -97,15 +98,28 @@ def _is_onboarding(bucket: DocBucket) -> bool:
     return bool((bucket.generation_hints or {}).get("always_generate"))
 
 
+def _extra_kind(bucket: DocBucket) -> str:
+    """Name the kind of a page that a repository needs once, or "" for the product.
+
+    These pages are only ever joined with their own kind. A setup guide inside a
+    glossary, or a feature inside a testing page, would be lost to readers.
+    """
+    if "glossary" in bucket.slug:
+        return "glossary"
+    if bucket.bucket_type in {"setup", "start_here_setup"} or bucket.slug in {
+        "getting-started",
+        "local-development-setup",
+    }:
+        return "setup"
+    if bucket.bucket_type in {"debug_runbook", "debugging"}:
+        return "debugging"
+    if _is_onboarding(bucket):
+        return bucket.slug
+    return "supporting" if bucket.publication_tier == "supporting" else ""
+
+
 def _is_extra(bucket: DocBucket) -> bool:
-    """Pages a repository has at most one of, whatever its size."""
-    return (
-        bucket.publication_tier == "supporting"
-        or _is_onboarding(bucket)
-        or bucket.bucket_type in {"setup", "debug_runbook", "debugging"}
-        or "glossary" in bucket.slug
-        or bucket.slug in {"getting-started", "local-development-setup"}
-    )
+    return bool(_extra_kind(bucket))
 
 
 def fit_page_budget(
@@ -150,8 +164,8 @@ def fit_page_budget(
             if capped and guides > budget:
                 console.print(
                     f"[yellow]⚠ max_pages={budget} is too low for this repository: "
-                    f"{guides} pages are the minimum. Setup, glossary and tests cannot "
-                    "share a page with the product.[/yellow]"
+                    f"{guides} pages are the minimum. Setup, glossary, debugging and tests "
+                    "each keep a page of their own.[/yellow]"
                 )
             return plan
 
@@ -169,10 +183,7 @@ def _nearest(bucket, candidates, unit_slugs, size) -> DocBucket | None:
         if other is not bucket
         # Files of one service stay with the pages of that service.
         and _unit_of(other, unit_slugs) == unit
-        # A product page folded into a glossary or setup page would disappear.
-        and _is_extra(other) == _is_extra(bucket)
-        and (other.publication_tier == "supporting")
-        == (bucket.publication_tier == "supporting")
+        and _extra_kind(other) == _extra_kind(bucket)
     ]
     if not options:
         return None
@@ -267,6 +278,13 @@ def _page_for(plan, unit, folder, files, scan, commands) -> DocBucket:
                 package = humanize(above[-1])
                 title = package if title in package else f"{package} {title}"
         title = title or "Core Functionality"
+        titles = {bucket.title for bucket in plan.buckets}
+        folders = [humanize(part) for part in reversed(PurePosixPath(folder).parts)]
+        for name in folders:
+            if title not in titles:
+                break
+            if name and name not in title:
+                title = f"{name} {title}"
     taken = {bucket.slug for bucket in plan.buckets}
     slug = base = f"{unit}/{page_slug(title)}" if unit else page_slug(title)
     count = 2
@@ -369,11 +387,7 @@ def _collapse_supporting_pages(plan: DocPlan, scan: RepoScan, *, keep: bool) -> 
             owned = {f for b in remaining for f in b.owned_files}
             files = {f for b in dropped for f in b.owned_files} - owned
             for bucket in dropped:
-                # Keeps references valid before the page goes away.
-                fold_bucket(plan, bucket, remaining[0])
-            remaining[0].owned_files = [
-                f for f in remaining[0].owned_files if f not in files
-            ]
+                drop_bucket(plan, bucket)
             plan.skipped_files = sorted({*plan.skipped_files, *files})
         return
     for section, group in areas.items():
@@ -396,7 +410,11 @@ def _share_page_between_small_services(plan, units, size) -> None:
     small: list[DocBucket] = []
     has_large_service = False
     for unit in sorted(units):
-        pages = [b for b in plan.buckets if b.slug.startswith(f"{unit}/")]
+        pages = [
+            b
+            for b in plan.buckets
+            if b.slug.startswith(f"{unit}/") and b.publication_tier != "supporting"
+        ]
         movable = [b for b in pages if not _is_fixed(b)]
         if (
             movable
@@ -415,6 +433,8 @@ def _share_page_between_small_services(plan, units, size) -> None:
     rename_slug(plan, page, _SHARED_SERVICES_SLUG)
     page.title = "Supporting Services"
     page.parent_slug = None
+    page.bucket_type = "feature"
+    page.generation_hints = {**(page.generation_hints or {}), "prompt_style": "feature"}
 
 
 __all__ = [

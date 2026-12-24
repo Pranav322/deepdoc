@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 
 from deepdoc.planner.bucket_injection import _assign_publication_tiers
 from deepdoc.planner.engine import _apply_global_plan_stage, _rename_folder_pages
 from deepdoc.planner.local_steps import _page_limit
+from deepdoc.planner.merge import normalize_plan_disposition
 from deepdoc.planner.page_budget import MAX_PAGES, fit_page_budget, page_budget
 from deepdoc.planner.plan_edits import (
     fold_bucket,
@@ -345,3 +348,73 @@ def test_unassigned_tests_stay_out_when_supporting_pages_are_off() -> None:
         )
         owned = {f for b in plan.buckets for f in b.owned_files}
         assert ("tests/test_orders.py" in owned) is keep
+
+
+def test_setup_and_debugging_are_never_folded_into_the_glossary() -> None:
+    pages = [
+        make_bucket("Orders", "orders", ["app/orders.py"]),
+        make_bucket("Domain Glossary", "domain-glossary", ["app/orders.py"]),
+        make_bucket("Getting Started", "getting-started", ["Makefile"], "setup"),
+        make_bucket("Debugging", "debugging", ["Makefile"], "debug_runbook"),
+    ]
+    for cfg in ({}, {"max_pages": 2}):
+        scan = _scan({"app/orders.py": 900, "Makefile": 5})
+        plan = fit_page_budget(make_plan([_intro(), *map(deepcopy, pages)]), scan, cfg)
+        assert _slugs(plan) == ["overview", *(p.slug for p in pages)]
+
+
+def test_small_services_page_is_about_the_product() -> None:
+    lines = {
+        "svc/big/a.py": 5000,
+        "svc/mail/a.py": 80,
+        "svc/mail/test_a.py": 90,
+        "svc/ping/a.py": 70,
+    }
+    units = {name: {f for f in lines if f"/{name}/" in f} for name in ("big", "mail")}
+    units["ping"] = {"svc/ping/a.py"}
+    tests = make_bucket(
+        "Mail Tests", "mail/tests", ["svc/mail/test_a.py"], section="Testing"
+    )
+    tests.publication_tier = "supporting"
+    pages = [make_bucket(n.title(), f"{n}/{n}", [f"svc/{n}/a.py"]) for n in units]
+    plan = fit_page_budget(
+        make_plan([_intro(), tests, *pages]), _scan(lines), {}, units=units
+    )
+    shared = next(b for b in plan.buckets if b.slug == "supporting-services")
+    assert shared.owned_files == ["svc/mail/a.py", "svc/ping/a.py"]
+    assert shared.publication_tier == "core"
+    assert shared.generation_hints["prompt_style"] == "feature"
+
+
+def test_page_for_a_file_keeps_it_when_examples_own_it_too() -> None:
+    examples = make_bucket("Examples", "examples", ["app/big.py"], section="Examples")
+    examples.publication_tier = "supporting"
+    intro = _intro()
+    intro.owned_files = ["app/big.py"]
+    plan = fit_page_budget(make_plan([intro, examples]), _scan({"app/big.py": 900}), {})
+    plan = normalize_plan_disposition(plan)
+    page = next(b for b in plan.buckets if b.title == "Big")
+    assert page.owned_files == ["app/big.py"]
+
+
+def test_left_out_pages_leave_no_trace_on_the_home_page() -> None:
+    tests = make_bucket("Tests", "tests", ["tests/test_a.py"], section="Testing")
+    tests.publication_tier = "supporting"
+    tests.description = "Every pytest case"
+    orders = make_bucket("Orders", "orders", ["app/orders.py"])
+    orders.depends_on = ["tests"]
+    scan = _scan({"app/orders.py": 900, "tests/test_a.py": 400})
+    plan = fit_page_budget(
+        make_plan([_intro(), orders, tests]), scan, {"include_supporting_pages": False}
+    )
+    assert "pytest" not in plan.buckets[0].description
+    assert orders.depends_on == []
+
+
+def test_added_pages_have_different_titles() -> None:
+    lines = {"app/orders.py": 900, "app/aws/client.py": 700, "app/gcp/client.py": 700}
+    orders = make_bucket("Orders", "orders", ["app/orders.py"])
+    plan = fit_page_budget(make_plan([_intro(), orders]), _scan(lines), {})
+    titles = [b.title for b in plan.buckets]
+    assert len(set(titles)) == len(titles)
+    assert "Client" in titles and "Gcp Client" in titles

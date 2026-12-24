@@ -285,6 +285,7 @@ class LiteLLMEmbeddingClient:
         kwargs: dict[str, Any] = {
             "model": self.service_cfg.get("model"),
             "input": batch,
+            "timeout": request_timeout(self.service_cfg),
         }
         if self.service_cfg.get("base_url"):
             kwargs["api_base"] = self.service_cfg["base_url"]

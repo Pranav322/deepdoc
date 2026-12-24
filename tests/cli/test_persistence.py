@@ -305,7 +305,11 @@ def test_output_ownership_protects_user_authored_files(
     }
 
     deleted = pv2.cleanup_stale_generated_files(
-        tmp_path, output_dir, keep_slugs=set(), previous_ledger=previous_ledger
+        tmp_path,
+        output_dir,
+        keep_slugs=set(),
+        previous_ledger=previous_ledger,
+        handwritten=set(),
     )
     assert deleted == ["guides/orders.md"]
     assert not owned_doc.exists()

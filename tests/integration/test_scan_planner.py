@@ -15,6 +15,7 @@ from click.testing import CliRunner
 from deepdoc.cli import main
 from deepdoc.generator.consistency import CONSISTENCY_SYSTEM
 from deepdoc.llm import LLMClient
+from deepdoc.output_safety import record_written_pages
 from deepdoc.persistence_v2 import load_changelog, load_plan, load_sync_receipt
 from deepdoc.plan_contract import validate_plan_contract
 from deepdoc.planner import plan_docs, scan_repo
@@ -351,6 +352,7 @@ def test_generate_then_incremental_update(tmp_path, monkeypatch):
     ledger = json.loads(ledger_path.read_text())
     ledger["old"] = {"slug": "old", "doc_path": "old.md", "success": True}
     ledger_path.write_text(json.dumps(ledger))
+    record_written_pages(tmp_path, docs, {docs / "old.md"})
     forced = runner.invoke(main, ["generate", "--force"])
     assert forced.exit_code == 0, forced.output
     assert not (docs / "old.md").exists()

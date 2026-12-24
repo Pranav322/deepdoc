@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .selectors import page_style
+
 # Words of finished page, without frontmatter.
 _RANGES = {
     "introduction": (400, 700),
@@ -22,24 +24,26 @@ _DEFAULT_RANGE = (400, 800)
 _TOLERANCE = 1.8
 
 
-def length_range(bucket, source_lines: int = 0) -> tuple[int, int]:
+def length_range(
+    bucket, source_lines: int = 0, *, has_endpoints: bool = True
+) -> tuple[int, int]:
     """Target word range. Pages that cover a lot of code may be longer."""
-    hints = getattr(bucket, "generation_hints", {}) or {}
-    style = hints.get("prompt_style", "general")
-    if hints.get("is_introduction_page"):
-        style = "introduction"
+    style = page_style(bucket, has_endpoints=has_endpoints)
     low, high = _RANGES.get(style, _DEFAULT_RANGE)
     if (low, high) == _DEFAULT_RANGE and source_lines > 3000:
         high = 1200
     return low, high
 
 
-def word_limit(bucket, source_lines: int = 0) -> int:
-    return int(length_range(bucket, source_lines)[1] * _TOLERANCE)
+def word_limit(bucket, source_lines: int = 0, *, has_endpoints: bool = True) -> int:
+    high = length_range(bucket, source_lines, has_endpoints=has_endpoints)[1]
+    return int(high * _TOLERANCE)
 
 
-def length_instruction(bucket, source_lines: int = 0) -> str:
-    low, high = length_range(bucket, source_lines)
+def length_instruction(
+    bucket, source_lines: int = 0, *, has_endpoints: bool = True
+) -> str:
+    low, high = length_range(bucket, source_lines, has_endpoints=has_endpoints)
     return f"""
 
 ## Length and focus

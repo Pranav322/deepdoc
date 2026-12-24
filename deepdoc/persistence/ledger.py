@@ -154,10 +154,14 @@ def cleanup_stale_generated_files(
     output_dir: Path,
     keep_slugs: set[str],
     previous_ledger: dict[str, Any] | None = None,
+    *,
+    handwritten: set[Path],
 ) -> list[str]:
     """Delete previously generated Markdown pages that no longer belong to the plan.
 
-    Only files tracked in the generation ledger are eligible for deletion.
+    Only files tracked in the generation ledger are eligible for deletion. The ledger
+    remembers paths, not files: someone may have put their own page where a generated
+    one used to be, so ``handwritten`` files are never deleted.
     """
     ledger = (
         previous_ledger
@@ -183,6 +187,8 @@ def cleanup_stale_generated_files(
         except Exception:
             continue
 
+        if doc_path in handwritten or resolved in handwritten:
+            continue
         if doc_path.exists() and doc_path.is_file():
             doc_path.unlink()
             deleted.append(doc_rel)

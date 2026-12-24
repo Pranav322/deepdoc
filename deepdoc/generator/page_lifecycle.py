@@ -18,6 +18,7 @@ from rich.console import Console
 from .. import __version__ as DEEPDOC_VERSION
 from ..llm import LLMClient, PromptBudget, is_retryable_llm_error
 from ..openapi import parse_openapi_spec, spec_to_context_string
+from ..output_safety import write_generated_page
 from ..plan_contract import bucket_output_path, page_status
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..prompts import SYSTEM_V2, length_range, word_limit
@@ -351,7 +352,9 @@ class PageWorker:
                 )
 
             # Step 5.5: One rewrite of a page that is far longer than it should be.
-            limit = word_limit(bucket, source_lines)
+            limit = word_limit(
+                bucket, source_lines, has_endpoints=bool(evidence.endpoints_detail)
+            )
             words = len(content.split())
             if (
                 validation.is_valid
@@ -460,8 +463,7 @@ class PageWorker:
             )
 
             doc_path = self.output_dir / bucket_output_path(bucket)
-            doc_path.parent.mkdir(parents=True, exist_ok=True)
-            doc_path.write_text(content, encoding="utf-8")
+            write_generated_page(self.repo_root, self.output_dir, doc_path, content)
             if telemetry is not None:
                 telemetry.counter(
                     "generation.page_bytes_written", len(content.encode("utf-8"))
@@ -498,8 +500,7 @@ class PageWorker:
                 None,
                 status="stub",
             )
-            doc_path.parent.mkdir(parents=True, exist_ok=True)
-            doc_path.write_text(stub, encoding="utf-8")
+            write_generated_page(self.repo_root, self.output_dir, doc_path, stub)
 
             return GenerationResult(
                 bucket=bucket,
@@ -565,7 +566,9 @@ class PageWorker:
         source_lines: int,
     ) -> tuple[str, ValidationResult, Any] | None:
         """Edit a valid but overlong page down. Return None to keep the original."""
-        low, high = length_range(bucket, source_lines)
+        low, high = length_range(
+            bucket, source_lines, has_endpoints=bool(evidence.endpoints_detail)
+        )
         console.print(
             f"  [dim]↺ {bucket.title}: shortening {words} words to {high}...[/dim]"
         )

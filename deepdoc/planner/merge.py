@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 
+from .plan_edits import is_introduction
 from ..v2_models import DocBucket, DocPlan, RepoScan, build_bucket_semantic_id
 from .heuristics import _deduplicate_bucket_slugs
 
@@ -235,8 +236,13 @@ def normalize_plan_disposition(
     # Establish normal feature ownership before processing overview buckets,
     # regardless of plan ordering. Global Start Here/glossary buckets are often
     # inserted before feature pages; they must cite files, not steal ownership.
+    # The home page and supporting pages come last: a file they share with a page
+    # about it belongs to that page, which could otherwise end up empty.
     normal_owner: dict[str, str] = {}
-    for bucket in plan.buckets:
+    for bucket in sorted(
+        plan.buckets,
+        key=lambda b: is_introduction(b) or b.publication_tier == "supporting",
+    ):
         if bucket.bucket_type in _OVERVIEW_BUCKET_TYPES:
             continue
         for file_path in bucket.owned_files:

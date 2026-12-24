@@ -561,6 +561,12 @@ def generate(
         or {}
     )
     _fail_on_failed_pages(stats, retry_command="deepdoc generate")
+    if stats.get("chatbot_error"):
+        raise click.ClickException(
+            "The pages are written, but the chatbot index failed: "
+            f"{stats['chatbot_error']}\n"
+            "Fix the issue and run `deepdoc generate` again. It keeps the pages."
+        )
     if cfg.get("quality", {}).get("strict"):
         blockers = _quality_stats_blockers(stats) + _deployment_quality_blockers(
             repo_root, output_dir

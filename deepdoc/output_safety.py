@@ -14,12 +14,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import threading
 from typing import Any
 
 import click
 
+from .persistence.io import atomic_write_text
+
 
 OWNERSHIP_FILE = "output_ownership.json"
+_RECORDS_LOCK = threading.Lock()
 # Version 1 records were not refreshed by `deepdoc update`; see _rewritten_by_update.
 _OWNERSHIP_SCHEMA_VERSION = 2
 
@@ -352,26 +356,41 @@ def record_written_pages(repo_root: Path, output_dir: Path, pages: set[Path]) ->
     Without this, a run that is interrupted leaves pages that no longer match their
     record, and the next command takes them for edits made by hand.
     """
-    ownership = _load_ownership(repo_root)
-    root = _repo_relative(repo_root, output_dir)
-    if ownership.get("output_dir") != root:
-        # Pages from before the records existed are still DeepDoc's own.
-        pages = (
-            pages
-            | inspect_output_root(repo_root, output_dir, kind="output").owned_files
+    with _RECORDS_LOCK:  # Pages are written by several threads.
+        ownership = _load_ownership(repo_root)
+        root = _repo_relative(repo_root, output_dir)
+        if ownership.get("output_dir") != root:
+            # Pages from before the records existed are still DeepDoc's own.
+            pages = (
+                pages
+                | inspect_output_root(repo_root, output_dir, kind="output").owned_files
+            )
+            ownership = {
+                "schema_version": _OWNERSHIP_SCHEMA_VERSION,
+                **{k: v for k, v in ownership.items() if k.startswith("site_")},
+                "output_dir": root,
+            }
+        hashes = dict(ownership.get("output_hashes") or {})
+        hashes.update(
+            {_repo_relative(repo_root, p): _file_hash(p) for p in pages if p.is_file()}
         )
-        ownership = {
-            "schema_version": _OWNERSHIP_SCHEMA_VERSION,
-            **{k: v for k, v in ownership.items() if k.startswith("site_")},
-            "output_dir": root,
-        }
-    hashes = dict(ownership.get("output_hashes") or {})
-    hashes.update(
-        {_repo_relative(repo_root, p): _file_hash(p) for p in pages if p.is_file()}
-    )
-    ownership["output_hashes"] = hashes
-    ownership["output_files"] = sorted({*ownership.get("output_files", []), *hashes})
-    _save_ownership(repo_root, ownership)
+        ownership["output_hashes"] = hashes
+        ownership["output_files"] = sorted(
+            {*ownership.get("output_files", []), *hashes}
+        )
+        _save_ownership(repo_root, ownership)
+
+
+def write_generated_page(
+    repo_root: Path, output_dir: Path, path: Path, content: str
+) -> None:
+    """Write a page and record it at once.
+
+    Every step that changes a published page goes through here. A run that stops in
+    between must not leave pages that look edited by hand.
+    """
+    atomic_write_text(path, content)
+    record_written_pages(repo_root, output_dir, {path})
 
 
 def _save_ownership(repo_root: Path, payload: dict[str, Any]) -> None:
@@ -701,5 +720,6 @@ __all__ = [
     "generated_output_files",
     "record_output_ownership",
     "record_written_pages",
+    "write_generated_page",
     "resolve_output_paths",
 ]

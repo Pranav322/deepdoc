@@ -127,7 +127,7 @@ def test_diagram_paths_must_exist(tmp_path) -> None:
     )
     fixed = fix_diagram_paths(diagram, tmp_path, known)
     assert '"CLI (app/cli.py)"' in fixed
-    assert '"Site (app/site/)"' in fixed
+    assert '"Site (app/site)"' in fixed
     assert '"Engine (app/deep/engine.py)"' in fixed
     assert '"Ghost"' in fixed
     assert fixed.endswith("Outside app/ghost.py stays.")
@@ -192,3 +192,25 @@ def test_rewriting_a_page_that_does_not_fit_is_announced(tmp_path, capsys) -> No
     assert result.error is None
     assert "<published_page>" not in prompts[-1]
     assert "written again from scratch" in " ".join(capsys.readouterr().out.split())
+
+
+def test_diagram_labels_are_never_emptied(tmp_path) -> None:
+    known = {"src/a.py", "api/views.py"}
+    diagram = (
+        "```mermaid\nflowchart LR\n"
+        "  A[src/missing/x.py] -->|src/gone/y.py| B((src/no/z.py))\n"
+        '  B --> C["GET api/v1/users.json"] --> D["Load (src/no/z.py)"]\n'
+        '  D --> E["lib/other.js"]\n```'
+    )
+    fixed = fix_diagram_paths(diagram, tmp_path, known)
+    assert "A[x.py] -->|y.py| B((z.py))" in fixed
+    assert '"GET api/v1/users.json"' in fixed
+    assert 'D["Load"]' in fixed
+    assert '"lib/other.js"' in fixed
+
+
+def test_length_follows_the_corrected_template() -> None:
+    setup = _bucket("Getting Started", "training", "setup")
+    assert length_range(setup) == (300, 600)
+    command = _bucket("CLI Reference", "endpoint")
+    assert length_range(command, has_endpoints=False) == (400, 800)

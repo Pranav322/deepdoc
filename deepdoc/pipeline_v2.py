@@ -41,7 +41,7 @@ from .output_safety import (
     generated_output_files,
     inspect_output_root,
     record_output_ownership,
-    record_written_pages,
+    write_generated_page,
     resolve_output_paths,
 )
 from .planner.plan_edits import avoid_handwritten_pages
@@ -346,11 +346,6 @@ class PipelineV2:
         if reconcile:
             self._reconcile_stale_pages(plan, previous_ledger, stats)
         repair_site_links(self.repo_root, self.output_dir, plan)
-        record_written_pages(
-            self.repo_root,
-            self.output_dir,
-            generated_output_files(self.repo_root, self.output_dir),
-        )
         openapi_ready = self._stage_api_reference(scan, plan, phase_timings)
         stats["playground"] = int(bool(openapi_ready))
 
@@ -487,6 +482,7 @@ class PipelineV2:
         with self.telemetry.span("pipeline.consistency"):
             injected = CrossBucketConsistencyPass(
                 self.llm,
+                self.repo_root,
                 self.output_dir,
                 self.cfg,
             ).run(gen_results)
@@ -732,6 +728,9 @@ class PipelineV2:
                 self.output_dir,
                 keep_slugs,
                 previous_ledger=previous_ledger,
+                handwritten=inspect_output_root(
+                    self.repo_root, self.output_dir, kind="output"
+                ).foreign_files,
             )
             prune_generation_ledger(self.repo_root, keep_slugs)
         stats["stale_pages_removed"] = len(deleted)
@@ -957,7 +956,7 @@ class PipelineV2:
                 continue
             updated = link_glossary_terms(original, terms)
             if updated != original:
-                atomic_write_text(md_path, updated)
+                write_generated_page(self.repo_root, self.output_dir, md_path, updated)
                 rewritten += 1
         if rewritten:
             console.print(

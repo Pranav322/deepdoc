@@ -255,7 +255,7 @@ def _allocate_page_budgets(
     if total_pages < len(units):
         raise click.ClickException(
             f"max_pages={total_pages} cannot cover {len(units)} planning units; "
-            "increase max_pages or use 0 for unlimited"
+            "increase max_pages, or use 0 to size the docs by the amount of code"
         )
 
     budgets: list[int] = [1] * len(units)

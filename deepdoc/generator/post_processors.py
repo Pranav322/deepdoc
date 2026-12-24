@@ -249,28 +249,37 @@ def fix_file_references(
 
 
 def fix_diagram_paths(content: str, repo_root: Path, known_files: set[str]) -> str:
-    """Correct or drop file paths in Mermaid blocks that do not exist."""
+    """Correct file paths in Mermaid blocks that do not exist in the repository.
+
+    A label is never emptied, because an empty label breaks the whole diagram.
+    """
     path_re = re.compile(
         r"(?<![\w/.-])(?:[\w.-]+/)+[\w.-]*[\w-]\.[A-Za-z]{1,5}(?![\w-]|\.\w)"
     )
-
-    removed = "\x00"
+    folders = {known.split("/", 1)[0] for known in known_files if "/" in known}
+    mark = "\x00"
 
     def fix_path(match: re.Match[str]) -> str:
         path = match.group(0)
         if path in known_files or (repo_root / path).exists():
             return path
+        before = match.string[: match.start()].rstrip()
+        if path.split("/", 1)[0] not in folders or re.search(
+            r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$", before
+        ):
+            return path  # A URL path or an import, not a file of this repository.
         package = path.rsplit(".", 1)[0]
         if (repo_root / package).is_dir():
-            return f"{package}/"
-        name = f"/{path.rsplit('/', 1)[-1]}"
-        same_name = [known for known in known_files if known.endswith(name)]
-        return same_name[0] if len(same_name) == 1 else removed
+            return package
+        name = path.rsplit("/", 1)[-1]
+        same_name = [known for known in known_files if known.endswith(f"/{name}")]
+        return same_name[0] if len(same_name) == 1 else f"{mark}{name}{mark}"
 
     def fix_block(match: re.Match[str]) -> str:
         block = path_re.sub(fix_path, match.group(0))
-        # Only parentheses that held a removed path go with it, never a call's "()".
-        return re.sub(rf" ?\(\s*{removed}\s*\)", "", block).replace(removed, "")
+        # "CLI (src/x.py)" becomes "CLI". Elsewhere the bare file name stays.
+        block = re.sub(rf"(?<=\S)[ \t]+\({mark}[^{mark}]*{mark}\)", "", block)
+        return block.replace(mark, "")
 
     return re.sub(r"```mermaid\n.*?```", fix_block, content, flags=re.DOTALL)
 

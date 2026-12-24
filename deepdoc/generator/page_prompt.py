@@ -154,7 +154,9 @@ class PageGenerator:
                 sitemap_context=sections["sitemap_context"],
                 dependency_links=sections["dependency_links"],
             )
-            user_prompt += length_instruction(bucket, source_lines)
+            user_prompt += length_instruction(
+                bucket, source_lines, has_endpoints=bool(evidence.endpoints_detail)
+            )
             if sections.get("previous_page"):
                 user_prompt += (
                     "\n\n## Published Version of This Page\n"

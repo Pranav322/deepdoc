@@ -569,7 +569,10 @@ class SmartUpdater:
         if removed_slugs:
             keep_slugs = {b.slug for b in updated_buckets}
             deleted_paths = cleanup_stale_generated_files(
-                self.repo_root, self.output_dir, keep_slugs
+                self.repo_root,
+                self.output_dir,
+                keep_slugs,
+                handwritten=self._foreign_pages(),
             )
             change_set.deleted_doc_paths = deleted_paths
             prune_generation_ledger(self.repo_root, keep_slugs)

@@ -19,7 +19,7 @@ This release makes `generate`, `update` and `deploy` safe to run in any order, a
 - If you edited a generated page, the run stops, names the file and changes nothing.
 - A generated page that you delete comes back at the same address with the next `update`, and does not stop a deploy.
 - An interrupted run, or one with failed pages, continues when you run `deepdoc generate` again. The plan and the finished pages are reused, so you do not pay for them twice.
-- `generate` and `update` exit with an error when pages fail, and name them. They reported success before, even when every page had failed.
+- `generate` and `update` exit with an error when pages or the chatbot index fail, and name them. They reported success before, even when every page had failed.
 - When a page cannot be refreshed, its published version stays. It was replaced by a stub.
 - `deepdoc deploy` works again once `update` has repaired a failed page.
 - Two introductions or repeated page names in the model's plan no longer crash the run or drop a page.

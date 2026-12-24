@@ -13,7 +13,7 @@ import re
 import subprocess
 from urllib.parse import quote, unquote
 
-from ..persistence_v2 import atomic_write_text
+from ..output_safety import write_generated_page
 from ..plan_contract import bucket_output_path, bucket_site_path, published_urls
 from ..v2_models import DocPlan
 from .post_processors import build_internal_doc_link_maps, github_source_base
@@ -135,7 +135,7 @@ def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> list[
             original, relative, published, titles, aliases, link_source
         )
         if updated != original:
-            atomic_write_text(path, updated)
+            write_generated_page(repo_root, output_dir, path, updated)
             changed.append(bucket.slug)
     return changed
 

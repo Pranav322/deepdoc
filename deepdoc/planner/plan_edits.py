@@ -71,6 +71,17 @@ def rename_slug(plan: DocPlan, bucket: DocBucket, slug: str) -> None:
     _map_nav(plan, lambda item: slug if item == old else item)
 
 
+def drop_bucket(plan: DocPlan, bucket: DocBucket) -> None:
+    """Remove a page without passing anything on to another one."""
+    plan.buckets = [item for item in plan.buckets if item is not bucket]
+    for other in plan.buckets:
+        other.depends_on = [d for d in other.depends_on if d != bucket.slug]
+        if other.parent_slug == bucket.slug:
+            other.parent_slug = None
+    _refresh_identities(plan)
+    remove_from_nav(plan, {bucket.slug})
+
+
 def fold_bucket(plan: DocPlan, bucket: DocBucket, target: DocBucket) -> None:
     """Remove a page and give its files and references to another page."""
     for name in (
@@ -148,6 +159,7 @@ def avoid_handwritten_pages(
 
 __all__ = [
     "avoid_handwritten_pages",
+    "drop_bucket",
     "fold_bucket",
     "is_introduction",
     "keep_single_introduction",

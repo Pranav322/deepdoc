@@ -49,6 +49,10 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - A failed page keeps its published version. Only a page that never existed gets a stub.
 - Only edited generated files block a run. Files that people or build tools add to the
   output directories never do, and are never written to.
+- Write docs pages only with `output_safety.write_generated_page()`. A page written any
+  other way looks edited by hand if the run stops before it ends.
+- Before deleting a page, check that it is not in `foreign_files`. The ledger remembers
+  paths, and a user may have put their own page there.
 - `update` must call `record_output_ownership()` after its last write. Otherwise the
   next run sees changed hashes and refuses to start.
 - **Call order**: stale-page cleanup, then `repair_site_links()`, then the chatbot sync

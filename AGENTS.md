@@ -14,7 +14,7 @@ you can read straight from the code do not belong here.
 - The worktree may be dirty. Never revert changes you didn't make.
 
 ## What this repo is
-- `deepdoc` (v0.7.3): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
+- `deepdoc` (v0.7.4): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
   scans a codebase, plans a set of doc pages with an LLM, generates them, and
   builds a static Next.js + Fumadocs site with an optional chatbot.
 - Output goes to `deepdoc-docs/` (Markdown) and `deepdoc-site/` (site; `next build`
@@ -44,7 +44,10 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - A missing tracked path counts as deleted only if it had a recorded generation
   hash. Manifest ownership is per page and resets when the source hash changes.
 - `SmartUpdater._handle_deleted_files` is the only place orphaned buckets are removed.
-- **Call order**: `_append_changelog()` before `_rebuild_nav()` (smart update);
+- `update` must call `record_output_ownership()` after its last write. Otherwise the
+  next run sees changed hashes and refuses to start.
+- **Call order**: stale-page cleanup, then `repair_site_links()`, then the chatbot sync
+  and the site build. `_append_changelog()` before `_rebuild_nav()` (smart update);
   `_record_changelog()` before `_build_site()` (pipeline);
   `CrossBucketConsistencyPass.run()` after `generate_all()` and before
   `summarize_generation_results()`. Every `generate` and non-noop `update`
@@ -61,6 +64,10 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - Prompts are fitted with `fit_prompt_sections()`. Required inventories are never
   sliced. If they don't fit, the unit splits (`UnitNeedsSplit`) or the run fails
   before the LLM call. Never fall back to a partial plan.
+- `_llm_step` retries a failed or unparseable planning response, in JSON mode when the
+  provider supports it: models repeat the same JSON mistake on long plans. If it still fails,
+  `_fallback_plan` sizes pages by code through `page_groups.py`. Never go back to one
+  page per folder, and never title a page after a dot-folder or generic folder.
 - `PlanningUnit.unclaimed` is the only marker for the catch-all `core` unit. Never
   infer it from the slug.
 - `unit_boundaries.py` is deterministic and conservative. It moves an unclaimed
@@ -137,6 +144,11 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - `site.url` drives canonical, OG, sitemap and robots. With no URL set none of
   it is emitted, and a URL is never guessed. Sitemap and robots routes stay
   `force-static`. Search is a static index capped by `MAX_INDEXED_CHARS`.
+- Pages can live in subfolders (`unit/page.md`). `getAllSlugs()` in `lib/docs.ts` and
+  `published_urls()` in `plan_contract.py` must list the same pages: the static export
+  drops anything `getAllSlugs()` misses.
+- Generated Markdown links to other pages by site URL (`/slug`), never `slug.md`.
+  `generator/site_links.py` repairs links after the glossary pass. It never edits hand-written pages.
 - Nav overrides warn and skip stale entries; they must never raise.
 - `node_modules` reuse is keyed on a content hash (`.deepdoc-pkg-sha`), not mtime.
 

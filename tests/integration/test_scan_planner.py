@@ -229,7 +229,7 @@ def test_assignment_uses_local_ownership_without_a_model_answer(
     source = tmp_path / task
     source.parent.mkdir(parents=True)
     # A call edge gives the scanner a topology cluster. Without it the
-    # candidate must go through ASSIGN, then survive a malformed answer.
+    # candidate must go through ASSIGN, then survive malformed answers.
     source.write_text(
         "def dispatch():\n    pass\n"
         if needs_assignment
@@ -249,7 +249,7 @@ def test_assignment_uses_local_ownership_without_a_model_answer(
     plan = plan_docs(scan, {}, llm, repo_root=tmp_path)
     validate_plan_contract(plan)
     assert calls == [CLASSIFY_SYSTEM, PROPOSE_SYSTEM] + (
-        [ASSIGN_SYSTEM] if needs_assignment else []
+        [ASSIGN_SYSTEM] * 3 if needs_assignment else []
     )
     assert [b.owned_files for b in plan.buckets if b.slug == "workflow"] == [[task]]
 
@@ -273,6 +273,7 @@ def test_generate_then_incremental_update(tmp_path, monkeypatch):
             page_prompts.append(user)
             return "# Orders\n\n## Overview\n\n" + (
                 "The price function in `orders.py` returns the order price. " * 25
+                + "See [the old page](old.md)."
             )
         if system == CONSISTENCY_SYSTEM:
             return "[]"
@@ -302,6 +303,8 @@ def test_generate_then_incremental_update(tmp_path, monkeypatch):
     assert (tmp_path / "deepdoc-docs/index.md").is_file()
     assert any("return 10" in p for p in page_prompts)
     page_prompts.clear()
+    ownership = tmp_path / ".deepdoc/output_ownership.json"
+    generated_ownership = json.loads(ownership.read_text())
     baseline = head.hexsha
     source.write_text("def price():\n    return 12\n")
     head.hexsha = "b" * 40
@@ -321,3 +324,34 @@ def test_generate_then_incremental_update(tmp_path, monkeypatch):
         "incremental",
         "full_generate",
     ]
+    # An update rewrites pages. It must record them, or the next run takes them for
+    # hand-edited files and refuses to start.
+    source.write_text("def price():\n    return 14\n")
+    head.hexsha = "c" * 40
+    again = runner.invoke(main, ["update"])
+    assert again.exit_code == 0, again.output
+    # DeepDoc 0.7.3 left the records of the last full run behind after an update.
+    # Upgrading must unblock such a project without giving up on hand edits.
+    ownership.write_text(json.dumps({**generated_ownership, "schema_version": 1}))
+    source.write_text("def price():\n    return 16\n")
+    head.hexsha = "d" * 40
+    page = tmp_path / "deepdoc-docs/workflow.md"
+    written = page.read_text()
+    page.write_text(written + "\nA note added by hand.\n")
+    edited = runner.invoke(main, ["update"])
+    assert edited.exit_code != 0 and "workflow.md" in edited.output
+    page.write_text(written)
+    upgraded = runner.invoke(main, ["update"])
+    assert upgraded.exit_code == 0, upgraded.output
+    assert json.loads(ownership.read_text())["schema_version"] == 2
+    # A page dropped by a full run must not stay linked from the pages that remain.
+    docs = tmp_path / "deepdoc-docs"
+    (docs / "old.md").write_text('---\ndeepdoc_generated_version: "0"\n---\n# Old\n')
+    ledger_path = tmp_path / ".deepdoc/ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    ledger["old"] = {"slug": "old", "doc_path": "old.md", "success": True}
+    ledger_path.write_text(json.dumps(ledger))
+    forced = runner.invoke(main, ["generate", "--force"])
+    assert forced.exit_code == 0, forced.output
+    assert not (docs / "old.md").exists()
+    assert "/old)" not in "".join(p.read_text() for p in docs.glob("*.md"))

@@ -1,4 +1,5 @@
 from contextlib import nullcontext
+import time
 
 from .common import (
     Any,
@@ -14,8 +15,10 @@ from .common import (
     endpoint_owned_files,
     json,
 )
+from ..llm import is_retryable_llm_error
 from ..v2_models import build_bucket_semantic_id
 from .bucket_refinement import (
+    _central_files,
     _proposal_bucket_tokens,
     _is_low_value_utility_bucket,
     _is_incidental_http_bucket,
@@ -35,6 +38,7 @@ from .bucket_refinement import (
 )
 from .bucket_injection import (
     _inject_start_here_and_debug_buckets,
+    _is_high_trust_path,
     _inject_research_context_buckets,
     _assign_publication_tiers,
     _canonical_section_for_bucket,
@@ -48,6 +52,7 @@ from .nav_shaping import (
     _section_top,
     _default_section_for_primary as _nav_default_section,
 )
+from .page_groups import group_files_into_pages, page_slug
 from .endpoint_refs import _auto_generate_endpoint_refs, _stable_specialized_slug
 
 
@@ -91,42 +96,57 @@ def _normalize_repo_profile(
     return classification
 
 
+# A failed planning step costs the whole site its structure, so it is worth retrying.
+_PLANNER_ATTEMPTS = 3
+_PLANNER_RETRY_SECONDS = 3.0
+
+
 def _llm_step(llm: LLMClient, system: str, prompt: str, step_name: str) -> dict | None:
-    """Execute a single LLM planning step with error handling."""
-    response = None
-    try:
+    """Run one planning step, retrying transient errors and unusable responses.
+
+    Long plans tend to repeat the same JSON mistake, so a malformed answer is retried
+    in the provider's JSON mode instead of simply being asked for again.
+    """
+    complete = llm.complete
+    for attempt in range(1, _PLANNER_ATTEMPTS + 1):
+        last = attempt == _PLANNER_ATTEMPTS
         telemetry = getattr(llm, "telemetry", None)
         operation = (
             telemetry.operation(f"planner.{step_name}")
             if telemetry is not None
             else nullcontext()
         )
-        with operation:
-            response = llm.complete(system, prompt)
-    except LLMOutputTruncatedError:
-        raise
-    except Exception as e:
-        console.print(f"[red]✗ LLM call failed for {step_name}: {e}[/red]")
-        return None
-
-    if not response:
-        return None
-
-    try:
-        return _parse_json_response(response)
-    except Exception as e:
-        console.print(f"[red]✗ Could not parse {step_name} response: {e}[/red]")
-        # Try to salvage — sometimes the LLM wraps JSON in markdown
         try:
-            # Strip markdown fences and retry
-            cleaned = response.strip()
-            if cleaned.startswith("```"):
-                lines = cleaned.splitlines()
-                lines = [l for l in lines if not l.strip().startswith("```")]
-                cleaned = "\n".join(lines).lstrip("﻿").strip()
-            return json.loads(cleaned)
-        except Exception:
-            return None
+            with operation:
+                response = complete(system, prompt)
+        except LLMOutputTruncatedError:
+            raise
+        except Exception as e:
+            console.print(f"[red]✗ LLM call failed for {step_name}: {e}[/red]")
+            if last or not is_retryable_llm_error(e):
+                return None
+            time.sleep(_PLANNER_RETRY_SECONDS * attempt)
+        else:
+            try:
+                parsed = _parse_json_response(response or "")
+                if isinstance(parsed, dict) and parsed:
+                    return parsed
+                problem = "expected a non-empty JSON object"
+            except Exception as e:
+                problem = str(e)
+            console.print(
+                f"[red]✗ Could not parse {step_name} response: {problem}[/red]"
+            )
+            if last:
+                return None
+            complete = getattr(llm, "complete_json", llm.complete)
+        if telemetry is not None:
+            telemetry.counter("planner.retries")
+        console.print(
+            f"[yellow]  Retrying {step_name} "
+            f"({attempt + 1}/{_PLANNER_ATTEMPTS})...[/yellow]"
+        )
+    return None
 
 
 def _unique_top_level_slug(base_slug: str, existing_slugs: set[str]) -> str:
@@ -560,12 +580,21 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
     """Generate a reasonable bucket-based plan without LLM, using repo structure."""
     import re
 
+    console.print(
+        "[bold yellow]⚠ Planning without the model: page structure comes from the "
+        "directory layout. Run `deepdoc generate --clean` to plan again.[/bold yellow]"
+    )
+
     buckets: list[DocBucket] = []
     nav: dict[str, list[str]] = defaultdict(list)
     assigned_files: set[str] = set()
 
     # ── Architecture/Overview ────────────────────────────────────────────
-    overview_files = scan.entry_points[:5] + scan.config_files[:3]
+    entry_points = [f for f in scan.entry_points if _is_high_trust_path(scan, f)]
+    config_files = [f for f in scan.config_files if _is_high_trust_path(scan, f)]
+    overview_files = list(
+        dict.fromkeys(entry_points[:3] + _central_files(scan) + config_files[:3])
+    )
     buckets.append(
         DocBucket(
             bucket_type="architecture",
@@ -618,53 +647,28 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
         nav["Getting Started"].append("setup")
 
     # ── Categorize files ─────────────────────────────────────────────────
-    ROLE_DIRS = {
-        "middleware": ["middleware", "middlewares"],
-        "models": ["model", "models", "schemas", "entities"],
-        "routes": ["route", "routes", "router", "routers"],
-        "controllers": ["controller", "controllers", "handlers"],
-        "services": ["service", "services"],
-        "utils": ["util", "utils", "helpers", "lib", "common"],
-        "config": ["config", "configs", "settings"],
+    role_by_directory = {
+        "middleware": "middleware",
+        "middlewares": "middleware",
+        "model": "models",
+        "models": "models",
+        "schemas": "models",
+        "entities": "models",
     }
-
-    dir_to_role: dict[str, str] = {}
-    for role, dir_names in ROLE_DIRS.items():
-        for d in dir_names:
-            dir_to_role[d] = role
-
     role_buckets_map: dict[str, list[str]] = defaultdict(list)
-    domain_buckets_map: dict[str, list[str]] = defaultdict(list)
-
+    feature_files: list[str] = []
     for rel_path in scan.file_summaries:
-        if scan.source_kind_by_file.get(rel_path, classify_source_kind(rel_path)) in {
-            "fixture",
-            "generated",
-        }:
+        kind = scan.source_kind_by_file.get(rel_path, classify_source_kind(rel_path))
+        if kind in {"fixture", "generated", "test"}:
             continue
-        parts = rel_path.split("/")
-        if (
-            scan.source_kind_by_file.get(rel_path, classify_source_kind(rel_path))
-            == "test"
-        ):
-            continue
-
-        matched_role = None
-        for part in parts:
-            if part.lower() in dir_to_role:
-                matched_role = dir_to_role[part.lower()]
-                break
-
-        if matched_role:
-            role_buckets_map[matched_role].append(rel_path)
+        directories = [part.lower() for part in rel_path.split("/")[:-1]]
+        role = next(
+            (role_by_directory[d] for d in directories if d in role_by_directory), None
+        )
+        if role:
+            role_buckets_map[role].append(rel_path)
         else:
-            if len(parts) >= 3 and parts[0] in ("src", "api", "app", "pkg", "internal"):
-                group = parts[1]
-            elif len(parts) >= 2:
-                group = parts[0]
-            else:
-                group = "root"
-            domain_buckets_map[group].append(rel_path)
+            feature_files.append(rel_path)
 
     # ── Database: Schema & Models ────────────────────────────────────────
     model_files = role_buckets_map.get("models", [])
@@ -736,22 +740,26 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
         nav["Architecture"].append("middleware-auth")
         assigned_files.update(mw_files)
 
-    # ── Feature buckets from domain dirs ─────────────────────────────────
-    for group_name, files in sorted(domain_buckets_map.items()):
-        if group_name in (".", "root") and len(files) <= 2:
-            buckets[0].owned_files.extend(files)
-            assigned_files.update(files)
-            continue
-
-        slug = f"{group_name.lower().replace(' ', '-').replace('_', '-')}"
+    # ── Feature buckets, sized by code instead of one per folder ─────────
+    feature_files = [f for f in feature_files if f not in assigned_files]
+    max_pages = max(0, int(cfg.get("max_pages", 0) or 0))
+    # The pages above are already planned, so features get what is left of the cap.
+    feature_pages = max(1, max_pages - len(buckets)) if max_pages else 0
+    for group in group_files_into_pages(
+        feature_files, scan.file_line_counts, feature_pages
+    ):
+        slug = _unique_top_level_slug(
+            page_slug(group.title),
+            {bucket.slug for bucket in buckets},
+        )
         buckets.append(
             DocBucket(
                 bucket_type="feature",
-                title=f"{group_name.replace('_', ' ').replace('-', ' ').title()}",
+                title=group.title,
                 slug=slug,
                 section="Features",
-                description=f"Documentation for {group_name} feature area",
-                owned_files=files,
+                description=f"What {group.title} does, its main workflows and helpers",
+                owned_files=list(group.files),
                 required_sections=[
                     "overview",
                     "main_workflows",
@@ -765,40 +773,22 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
             )
         )
         nav["Features"].append(slug)
-        assigned_files.update(files)
+        assigned_files.update(group.files)
 
-    # ── Remaining role-based files ───────────────────────────────────────
-    for role in ["controllers", "services", "utils", "routes", "config"]:
-        files = [f for f in role_buckets_map.get(role, []) if f not in assigned_files]
-        if not files:
-            continue
-        merged = False
-        for bucket in buckets:
-            if bucket.generation_hints.get("prompt_style") == "feature":
-                overlap = set(f.split("/")[0] for f in files) & set(
-                    f.split("/")[0] for f in bucket.owned_files
-                )
-                if overlap:
-                    bucket.owned_files.extend(files)
-                    assigned_files.update(files)
-                    merged = True
-                    break
-        if not merged:
-            buckets.append(
-                DocBucket(
-                    bucket_type="module",
-                    title=f"{role.replace('_', ' ').title()}",
-                    slug=f"{role}",
-                    section="Modules",
-                    description=f"{role.title()} layer documentation",
-                    owned_files=files,
-                    required_sections=["overview", "details", "diagrams"],
-                    generation_hints={"prompt_style": "general", "icon": "cube"},
-                    priority=15,
-                )
-            )
-            nav["Modules"].append(role)
-            assigned_files.update(files)
+    # A cap below the pages above folds the last ones into the overview, so that
+    # no file loses its page.
+    while max_pages and len(buckets) > max_pages:
+        folded = buckets.pop()
+        overview = buckets[0]
+        overview.owned_files = list(
+            dict.fromkeys([*overview.owned_files, *folded.owned_files])
+        )
+        overview.artifact_refs = list(
+            dict.fromkeys([*overview.artifact_refs, *folded.artifact_refs])
+        )
+        nav[folded.section].remove(folded.slug)
+        if not nav[folded.section]:
+            del nav[folded.section]
 
     # ── Endpoint families ────────────────────────────────────────────────
     if scan.published_api_endpoints:

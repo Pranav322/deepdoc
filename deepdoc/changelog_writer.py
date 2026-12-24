@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .plan_contract import bucket_site_path, published_urls
 from .persistence_v2 import (
     append_changelog_entry,
     atomic_write_text,
@@ -49,13 +50,30 @@ def record_and_write(
 def write_whats_changed_page(repo_root: Path, output_dir: Path) -> None:
     """Write output_dir/whats-changed.md from .deepdoc/changelog.json."""
     entries = load_changelog(repo_root)
-    content = _build_md(entries)
+    content = _build_md(entries, _page_urls(repo_root, output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(output_dir / "whats-changed.md", content)
     _ensure_in_nav(repo_root)
 
 
-def _build_md(entries: list[dict]) -> str:
+def _page_urls(repo_root: Path, output_dir: Path) -> dict[str, str]:
+    """Map slugs to live URLs. Older entries may name pages that no longer exist."""
+    published = published_urls(output_dir)
+    urls = {url.lstrip("/"): url for url in published}
+    plan = load_plan(repo_root)
+    for bucket in getattr(plan, "buckets", None) or []:
+        url = bucket_site_path(bucket)
+        if url in published:
+            urls[bucket.slug] = url
+    return urls
+
+
+def _page_line(slug: str, page_urls: dict[str, str]) -> str:
+    title = _slug_to_title(slug)
+    return f"- [{title}]({page_urls[slug]})" if slug in page_urls else f"- {title}"
+
+
+def _build_md(entries: list[dict], page_urls: dict[str, str]) -> str:
     lines = [
         "---",
         'title: "What\'s Changed"',
@@ -109,14 +127,14 @@ def _build_md(entries: list[dict]) -> str:
                 lines.append("**Pages generated:**")
                 lines.append("")
                 for s in pages:
-                    lines.append(f"- [{_slug_to_title(s)}](/{s})")
+                    lines.append(_page_line(s, page_urls))
         else:
             # Pages updated
             if pages:
                 lines.append(f"**{len(pages)} page(s) updated:**")
                 lines.append("")
                 for s in pages:
-                    lines.append(f"- [{_slug_to_title(s)}](/{s})")
+                    lines.append(_page_line(s, page_urls))
             else:
                 lines.append(
                     "> [!INFO]\n> No pages were regenerated — only metadata or chatbot corpora were refreshed."
@@ -125,7 +143,9 @@ def _build_md(entries: list[dict]) -> str:
             # Source files that changed
             if files:
                 lines.append("")
-                lines.append(f"**Source files that triggered this update ({len(files)}):**")
+                lines.append(
+                    f"**Source files that triggered this update ({len(files)}):**"
+                )
                 lines.append("")
                 for f in files[:20]:
                     lines.append(f"- `{f}`")

@@ -10,6 +10,7 @@ from ..parser import parse_file
 from ..parser.base import ParsedFile
 from ..parser.vue_parser import executable_script_view
 from ..planner import DocBucket, RepoScan, tracked_bucket_files
+from ..source_metadata import LOW_TRUST_KINDS, classify_source_kind
 
 
 def eligible_source(scan: RepoScan, file_path: str) -> bool:
@@ -21,6 +22,16 @@ def eligible_source(scan: RepoScan, file_path: str) -> bool:
         "built_docs_site",
         "unknown_generated",
     }
+
+
+def product_paths(scan: RepoScan, paths: list[str]) -> list[str]:
+    """Drop tests, fixtures and examples, which misrepresent the product as a whole."""
+    kinds = getattr(scan, "source_kind_by_file", None) or {}
+    return [
+        path
+        for path in paths
+        if (kinds.get(path) or classify_source_kind(path)) not in LOW_TRUST_KINDS
+    ]
 
 
 @dataclass(frozen=True)

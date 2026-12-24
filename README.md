@@ -129,6 +129,16 @@ for unchanged paths. DeepDoc still extracts symbols and resolves cross-file
 relationships against current source. Set `scan.persistent_index: false` to
 disable the local index and fact cache.
 
+## Page structure
+
+DeepDoc asks the model to plan the pages and retries a reply it cannot read. If
+planning still fails, it warns you and sizes pages by lines of code instead.
+Every `generate`, and every `update` that finds changes, also repairs links
+between generated pages and links source files to GitHub.
+
+`deepdoc update` keeps the existing page structure. To plan it again after an
+upgrade, run `deepdoc generate --clean`, which regenerates every page.
+
 ## Keep docs current in CI
 
 ```yaml

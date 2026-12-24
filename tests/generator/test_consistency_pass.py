@@ -56,8 +56,8 @@ def test_consistency_pass_injects_missing_link(tmp_path):
 
     assert injected == 1
     patched = (output_dir / "order-fulfillment.md").read_text()
-    assert "/// note | See also" in patched
-    assert "(payments-billing.md)" in patched
+    assert "> [!NOTE]\n> **See also:**" in patched
+    assert "(/payments-billing)" in patched
     assert "charge_card" in patched
     # Payments page untouched
     assert (output_dir / "payments-billing.md").read_text() == payments_content
@@ -70,7 +70,7 @@ def test_consistency_pass_skips_existing_link(tmp_path):
 
     orders_content = (
         "# Order Fulfillment\n\n"
-        "See [Payments & Billing](payments-billing.md) for charge details.\n"
+        "See [Payments & Billing](/payments-billing) for charge details.\n"
     )
     (output_dir / "order-fulfillment.md").write_text(orders_content)
     (output_dir / "payments-billing.md").write_text("# Payments\n")
@@ -120,3 +120,10 @@ def test_consistency_pass_handles_llm_failure_gracefully(tmp_path):
     assert injected == 0
     # Files untouched
     assert (output_dir / "page-a.md").read_text() == "# Page A\n"
+
+
+def test_consistency_pass_recognizes_markdown_and_fragment_links():
+    links_to = CrossBucketConsistencyPass._links_to
+    for target in ("payments.md", "./payments.md#refunds", "/payments", "/payments#x"):
+        assert links_to(f"See [Payments]({target}).", {"payments", "/payments"})
+    assert not links_to("See [Other](payments-v2.md).", {"payments", "/payments"})

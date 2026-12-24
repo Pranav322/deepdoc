@@ -5,7 +5,35 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
-## Unreleased
+## [0.7.4] - 2026-12-24
+
+This release fixes `deepdoc update` refusing to run a second time, dead links on generated sites, and requests to models that accept only their default temperature.
+
+**After upgrading:** the next `deepdoc update` that finds changes repairs the links on an existing site. It keeps the existing page structure, so if your pages are named after folders, run `deepdoc generate --clean` to plan them again. That regenerates every page.
+
+### Updates
+
+- `deepdoc update` no longer refuses to run after an earlier update. It did not record the pages it had rewritten, so the next `update` or `generate` took them for hand-edited files and stopped with "Refusing to write DeepDoc output into existing repository content". Projects already blocked by this work again after upgrading. A page you edited by hand still stops the run.
+- The chatbot index receives pages after their links are repaired.
+- Edits you make by hand to a generated page stay protected after DeepDoc repairs a link on that page, including pages written by older versions.
+
+### Generated sites
+
+- Pages in subfolders are now part of the static build, the sitemap and search. In repositories with several services, `deepdoc deploy` left out every page below the top level, so its sidebar link returned 404.
+- Internal links are checked against the published pages after every `generate` and `update`. Links to renamed pages are corrected, and links to pages that do not exist become plain text. "See also", glossary and endpoint links no longer point at `.md` files or an `/api/` prefix. Hand-written pages are never changed.
+- Links to source files, including the list at the top of every page, open the file on GitHub at the documented commit. They were relative paths that returned 404 on a published site. Files that are not in that commit, or repositories without a GitHub remote, get plain text instead.
+- The sidebar leaves out planned pages that were not written, and warns about them. `What's Changed` links only to pages that still exist.
+- `deepdoc generate --force` removes stale pages before it checks links and builds the sidebar, so nothing points to a page the same run deleted.
+
+### Page planning
+
+- A planning call that fails or returns unusable JSON is tried up to three times, using the provider's JSON mode for the retries where it is supported. Previously one bad response dropped the whole repository to a one-page-per-folder plan.
+- When planning still fails, pages are sized by lines of code instead of by folder: large packages are split by subsystem and small folders share one "Tooling & Infrastructure" page. The run prints a warning saying the model was not used.
+- Pages are no longer titled after a dot-folder or a generic folder such as `root`, `scripts` or `src`. Existing slugs do not change.
+- The home page draws on the README and the most connected product files. It no longer uses entry points and config files from tests, fixtures and examples.
+- In repositories with several services, `max_pages` is shared out by lines of code instead of by file count.
+- The no-model plan respects `max_pages`. API endpoint pages are still added on top of it.
+- Overview pages no longer get titles such as "Platform Overview Overview".
 
 ### Model limits
 
@@ -16,6 +44,19 @@ The automated release workflow reads the section that matches the version in
 - Page evidence is sized from the resolved model limits instead of an assumed 128,000-token window. Pages for small models fit instead of failing, and larger models omit less supporting evidence. Raw source is still capped by `source_context_budget`.
 - The chatbot detects answers cut off by the provider. It continues them from the exact cut, keeps the partial answer if continuing fails, and says so if the answer is still incomplete.
 - The truncated-output error names the setting that controls output length.
+- An empty reply that the provider cut off is reported as an error in the chatbot instead of a blank answer.
+
+### Website and documentation
+
+- The homepage has a new headline and social card, and links to example sites.
+- The `pages.dev` copy of deepdoc.tech is kept out of search results.
+- New contributor guides cover finding an issue, setting up without an API key, the architecture and the compatibility paths DeepDoc keeps.
+
+### Internal
+
+- Large modules are split by responsibility: scanning, runtime detection, the JavaScript/TypeScript and PHP parsers, Django and FastAPI route resolution, planning, evidence, page generation, validation, chatbot ranking and prompts, persistence, and the CLI and update workflows. Existing imports, saved state and output are meant to stay the same.
+- Tests are grouped by area. CI also checks module boundaries and builds the website.
+- `.gitignore` covers more kinds of secret and credential files.
 
 ## [0.7.3] - 2026-12-19
 

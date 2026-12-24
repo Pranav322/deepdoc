@@ -18,6 +18,9 @@ import click
 
 
 OWNERSHIP_FILE = "output_ownership.json"
+# Version 1 records were not refreshed by `deepdoc update`; see _rewritten_by_update.
+_OWNERSHIP_SCHEMA_VERSION = 2
+
 _DEEPDOC_MARKERS = (
     "deepdoc_generated_at:",
     "deepdoc_generated_version:",
@@ -96,6 +99,9 @@ def inspect_output_root(
     legacy_owned = (
         _legacy_owned_output_paths(repo_root, root) if kind == "output" else set()
     )
+    rewritten = (
+        _rewritten_by_update(repo_root, root, ownership) if kind == "output" else set()
+    )
     all_files = [path for path in root.rglob("*") if path.is_file()]
 
     for path in all_files:
@@ -103,7 +109,9 @@ def inspect_output_root(
         has_ownership_record = rel in owned_rel
         expected_hash = owned_hashes.get(rel)
         owned = has_ownership_record and (
-            not expected_hash or expected_hash == _file_hash(path)
+            not expected_hash
+            or expected_hash == _file_hash(path)
+            or path.relative_to(root).as_posix() in rewritten
         )
         # A recorded file whose hash changed was modified after generation.
         # Do not let legacy provenance markers override that evidence.
@@ -253,6 +261,17 @@ def clean_owned_outputs(
     return removed, preserved
 
 
+def generated_output_files(output_dir: Path) -> set[Path]:
+    """Return the Markdown and manifest files DeepDoc itself wrote."""
+    files = {
+        path for path in output_dir.rglob("*.md") if _is_legacy_deepdoc_markdown(path)
+    }
+    for name in (".deepdoc_manifest.json", "whats-changed.md"):
+        if (output_dir / name).exists():
+            files.add(output_dir / name)
+    return files
+
+
 def record_output_ownership(
     repo_root: Path,
     paths: OutputPaths,
@@ -275,7 +294,7 @@ def record_output_ownership(
     }
     site_existing = {path for path in site_files if path.exists() and path.is_file()}
     payload = {
-        "schema_version": 1,
+        "schema_version": _OWNERSHIP_SCHEMA_VERSION,
         "output_dir": _repo_relative(repo_root, paths.output_dir),
         "site_dir": _repo_relative(repo_root, paths.site_dir),
         "output_files": sorted(
@@ -355,6 +374,43 @@ def _overlaps(first: Path, second: Path) -> bool:
 
 def _repo_relative(repo_root: Path, path: Path) -> str:
     return path.resolve().relative_to(repo_root.resolve()).as_posix()
+
+
+def _rewritten_by_update(
+    repo_root: Path, output_root: Path, ownership: dict[str, Any]
+) -> set[str]:
+    """Pages that an update by DeepDoc 0.7.3 or older rewrote without recording it.
+
+    Their recorded hash is out of date although nobody edited them, which would block
+    every later run. The changelog names the pages, and the ledger holds the size of
+    what was written, so a page that was edited afterwards stays protected.
+    """
+    if int(ownership.get("schema_version") or 0) >= _OWNERSHIP_SCHEMA_VERSION:
+        return set()
+    state_dir = repo_root / ".deepdoc"
+    try:
+        entries = json.loads((state_dir / "changelog.json").read_text("utf-8"))
+        ledger = json.loads((state_dir / "ledger.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return set()
+    updated: set[str] = set()
+    for entry in entries:  # Newest first; a full run records every page it writes.
+        if entry.get("strategy") == "full_generate":
+            break
+        updated.update(entry.get("pages_updated", []))
+
+    # This page is rebuilt from the changelog on every run.
+    rewritten = {"whats-changed.md"}
+    for slug in updated:
+        record = ledger.get(slug) or {}
+        page = output_root / str(record.get("doc_path") or f"{slug}.md")
+        if not page.is_file():
+            continue
+        content = page.read_text(encoding="utf-8", errors="replace")
+        written = (record.get("word_count"), record.get("mermaid_block_count"))
+        if written == (len(content.split()), content.count("```mermaid")):
+            rewritten.add(page.relative_to(output_root).as_posix())
+    return rewritten
 
 
 def _is_legacy_deepdoc_markdown(path: Path) -> bool:
@@ -506,6 +562,7 @@ __all__ = [
     "assert_safe_for_generation",
     "clean_owned_outputs",
     "inspect_output_root",
+    "generated_output_files",
     "record_output_ownership",
     "resolve_output_paths",
 ]

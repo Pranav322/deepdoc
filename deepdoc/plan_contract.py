@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from pathlib import Path
 
 from .v2_models import DocBucket, DocPlan
 
@@ -23,6 +24,24 @@ def bucket_site_path(bucket: DocBucket) -> str:
     if (bucket.generation_hints or {}).get("is_introduction_page"):
         return "/"
     return f"/{bucket.slug}"
+
+
+def site_url_for(relative_path: str) -> str:
+    slug = relative_path.removesuffix(".md")
+    return "/" if slug == "index" else f"/{slug}"
+
+
+def published_urls(output_dir: Path) -> set[str]:
+    """Return the URLs the site exports, following ``getAllSlugs`` in the template."""
+    if not output_dir.is_dir():
+        return set()
+    return {
+        site_url_for(relative.as_posix())
+        for relative in (p.relative_to(output_dir) for p in output_dir.rglob("*.md"))
+        if not any(
+            part.startswith(".") or part == "node_modules" for part in relative.parts
+        )
+    }
 
 
 def validate_plan_contract(plan: DocPlan) -> None:

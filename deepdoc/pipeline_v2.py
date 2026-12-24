@@ -33,10 +33,12 @@ from .generator import (
     BucketGenerationEngine,
     summarize_generation_results,
 )
+from .generator.site_links import repair_site_links
 from .llm import LLMClient
 from .manifest import Manifest
 from .output_safety import (
     assert_safe_for_generation,
+    generated_output_files,
     record_output_ownership,
     resolve_output_paths,
 )
@@ -327,6 +329,10 @@ class PipelineV2:
         generation_summary = summarize_generation_results(gen_results)
         self._record_generation_stats(stats, generation_summary)
         self._link_glossary_if_available()
+        # Remove stale pages first, so that no link or sidebar entry can target them.
+        if reconcile:
+            self._reconcile_stale_pages(plan, previous_ledger, stats)
+        repair_site_links(self.repo_root, self.output_dir, plan)
         openapi_ready = self._stage_api_reference(scan, plan, phase_timings)
         stats["playground"] = int(bool(openapi_ready))
 
@@ -339,9 +345,6 @@ class PipelineV2:
         self._save_generation_baseline(
             plan, gen_results, generation_summary, chatbot_sync_ok, stats
         )
-        if reconcile:
-            self._reconcile_stale_pages(plan, previous_ledger, stats)
-
         if not chatbot_sync_ok:
             stats["status"] = (
                 "partial" if generation_summary.succeeded > 0 else "failed"
@@ -871,7 +874,7 @@ class PipelineV2:
 
         Single pass: parse `### term` headings from the glossary page, then for
         every other generated .md, replace the first occurrence of each term
-        with a link to domain-glossary.md#<slug>. Skips code blocks, headings,
+        with a link to /domain-glossary#<slug>. Skips code blocks, headings,
         existing links, and the glossary page itself.
         """
         from .generator.post_processors import (
@@ -891,7 +894,7 @@ class PipelineV2:
             return
 
         rewritten = 0
-        for md_path in self.output_dir.glob("*.md"):
+        for md_path in self.output_dir.rglob("*.md"):
             if md_path.name == "domain-glossary.md":
                 continue
             try:
@@ -1190,22 +1193,10 @@ class PipelineV2:
                 path.name.startswith("deepdoc-openapi-") or path.name == "manifest.json"
             )
         )
-        output_files = {
-            path
-            for path in self.output_dir.rglob("*.md")
-            if "deepdoc_generated_version:"
-            in path.read_text(encoding="utf-8", errors="replace")[:20_000]
-        }
-        manifest_path = self.output_dir / ".deepdoc_manifest.json"
-        if manifest_path.exists():
-            output_files.add(manifest_path)
-        whats_changed = self.output_dir / "whats-changed.md"
-        if whats_changed.exists():
-            output_files.add(whats_changed)
         record_output_ownership(
             self.repo_root,
             self.output_paths,
-            output_files=output_files,
+            output_files=generated_output_files(self.output_dir),
             site_files=site_files,
         )
         console.print("[green]✓[/green] Next.js site scaffold written")

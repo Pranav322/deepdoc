@@ -66,6 +66,10 @@ KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS: dict[str, str] = {
 }
 
 
+# Files that show how code is exercised or produced, not what the product does.
+LOW_TRUST_KINDS = frozenset({"test", "fixture", "example", "generated"})
+
+
 def classify_source_kind(rel_path: str) -> str:
     """Classify a repo-relative path into a coarse source kind."""
     normalized = rel_path.replace("\\", "/").strip("/")
@@ -81,7 +85,10 @@ def classify_source_kind(rel_path: str) -> str:
         return "generated"
     if any(part in {"fixtures", "fixture"} for part in parts):
         return "fixture"
-    if any(part in {"examples", "example", "samples", "sample", "demo", "demos"} for part in parts):
+    if any(
+        part in {"examples", "example", "samples", "sample", "demo", "demos"}
+        for part in parts
+    ):
         return "example"
     if (
         any(part in {"tests", "test", "__tests__", "spec"} for part in parts)
@@ -99,12 +106,16 @@ def classify_source_kind(rel_path: str) -> str:
         return "generated"
     if (
         lowered.startswith("docs/")
-        or name in {"readme.md", "readme.mdx", "changelog.md", "history.md", "glossary.md"}
+        or name
+        in {"readme.md", "readme.mdx", "changelog.md", "history.md", "glossary.md"}
         or (
             # Only prose files: a substring match on any name tagged source code
             # like notes.py or order_history.py as docs, demoting it everywhere.
             name.endswith((".md", ".mdx", ".rst", ".txt", ".adoc"))
-            and any(token in name for token in ("readme", "changelog", "glossary", "notes", "history"))
+            and any(
+                token in name
+                for token in ("readme", "changelog", "glossary", "notes", "history")
+            )
         )
     ):
         return "docs"
@@ -125,14 +136,19 @@ def classify_source_kind(rel_path: str) -> str:
         "nginx.conf",
     }:
         return "config"
-    if any(part in {".github", "ops", "deploy", "deployment", "helm", "terraform"} for part in parts):
+    if any(
+        part in {".github", "ops", "deploy", "deployment", "helm", "terraform"}
+        for part in parts
+    ):
         return "ops"
     if any(part in {"scripts", "script", "tools", "tooling", "bin"} for part in parts):
         return "tooling"
     return SOURCE_KIND_CORE
 
 
-def source_kind_counts(paths: list[str], source_kind_by_file: dict[str, str]) -> dict[str, int]:
+def source_kind_counts(
+    paths: list[str], source_kind_by_file: dict[str, str]
+) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for path in paths:
         counts[source_kind_by_file.get(path, classify_source_kind(path))] += 1
@@ -156,7 +172,9 @@ def infer_publication_tier(
         return "core"
 
     core_count = counts.get(SOURCE_KIND_CORE, 0)
-    supporting_count = sum(count for kind, count in counts.items() if kind in SOURCE_KIND_SUPPORTING)
+    supporting_count = sum(
+        count for kind, count in counts.items() if kind in SOURCE_KIND_SUPPORTING
+    )
     if supporting_count > core_count:
         return "supporting"
     return "core"
@@ -213,8 +231,16 @@ def endpoint_publication_decision(
 ) -> tuple[bool, float, str]:
     """Return (publishable, confidence, reason) for an endpoint candidate."""
     source_kind_by_file = source_kind_by_file or {}
-    route_kind = source_kind_by_file.get(route_file, classify_source_kind(route_file)) if route_file else SOURCE_KIND_CORE
-    handler_kind = source_kind_by_file.get(handler_file, classify_source_kind(handler_file)) if handler_file else route_kind
+    route_kind = (
+        source_kind_by_file.get(route_file, classify_source_kind(route_file))
+        if route_file
+        else SOURCE_KIND_CORE
+    )
+    handler_kind = (
+        source_kind_by_file.get(handler_file, classify_source_kind(handler_file))
+        if handler_file
+        else route_kind
+    )
 
     if is_low_trust_source_kind(route_kind) or is_low_trust_source_kind(handler_kind):
         return False, 0.05, "non_product_source"
@@ -236,7 +262,15 @@ def endpoint_publication_decision(
     confidence = 0.9
     if framework == "falcon":
         confidence = 0.98
-    elif framework in {"express", "fastify", "django", "fastapi", "laravel", "go", "nextjs"}:
+    elif framework in {
+        "express",
+        "fastify",
+        "django",
+        "fastapi",
+        "laravel",
+        "go",
+        "nextjs",
+    }:
         confidence = 0.92
     elif framework == "nestjs":
         confidence = 0.7

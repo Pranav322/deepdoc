@@ -10,10 +10,8 @@ from .common import (
     supporting_section_for_kinds,
     tracked_bucket_files,
 )
+from ..source_metadata import LOW_TRUST_KINDS
 from .bucket_refinement import _bucket_semantic_tokens
-
-
-LOW_TRUST_KINDS = {"test", "fixture", "example", "generated"}
 
 
 def _is_high_trust_path(scan: RepoScan, rel_path: str) -> bool:

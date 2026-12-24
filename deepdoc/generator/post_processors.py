@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 from rich.console import Console
 
@@ -825,7 +826,7 @@ def link_glossary_terms(content: str, terms: list[tuple[str, str]]) -> str:
             if not m:
                 continue
             start, end = m.span()
-            replacement = f"[{m.group(0)}](domain-glossary.md#{slug})"
+            replacement = f"[{m.group(0)}](/domain-glossary#{slug})"
             segment = segment[:start] + replacement + segment[end:]
             linked.add(term)
         return segment
@@ -859,6 +860,24 @@ def link_glossary_terms(content: str, terms: list[tuple[str, str]]) -> str:
     return "\n".join(out)
 
 
+def github_source_base(git_remote: str, commit_sha: str) -> str:
+    """Return the commit-pinned GitHub blob URL prefix, or "" when unknown."""
+    if not commit_sha or commit_sha == "unknown":
+        return ""
+    remote = git_remote.strip().rstrip("/")
+    if remote.startswith("git@github.com:"):
+        repo = remote.removeprefix("git@github.com:")
+    else:
+        match = re.match(r"(?:https?|ssh)://(?:[^/@]+@)?github\.com/(.+)$", remote)
+        if not match:
+            return ""
+        repo = match.group(1)
+    repo = repo.removesuffix(".git").strip("/")
+    if len(repo.split("/")) != 2:
+        return ""
+    return f"https://github.com/{repo}/blob/{commit_sha}/"
+
+
 def inject_source_citations(
     content: str, known_paths: set[str], git_remote: str = "", commit_sha: str = ""
 ) -> str:
@@ -869,26 +888,8 @@ def inject_source_citations(
     commit are known and the commit is not ``"unknown"``.  Otherwise inline
     plain ``path:line`` text is rendered.
     """
-    from urllib.parse import quote
-
     PAT = re.compile(r"`([^`]+):(\d+)`")
-    _valid_commit = bool(commit_sha and commit_sha not in ("unknown", ""))
-
-    def _github_url(remote: str, path: str, line: str) -> str | None:
-        if not _valid_commit:
-            return None
-        remote = remote.strip().rstrip("/")
-        if remote.startswith("git@github.com:"):
-            repo = remote.removeprefix("git@github.com:")
-        else:
-            match = re.match(r"(?:https?|ssh)://(?:git@)?github\.com/(.+)$", remote)
-            if not match:
-                return None
-            repo = match.group(1)
-        repo = repo.removesuffix(".git").strip("/")
-        if len(repo.split("/")) != 2:
-            return None
-        return f"https://github.com/{repo}/blob/{commit_sha}/{quote(path, safe='/')}#L{line}"
+    source_base = github_source_base(git_remote, commit_sha)
 
     def _replace(m: re.Match) -> str:
         path = m.group(1)
@@ -899,9 +900,8 @@ def inject_source_citations(
         after = m.string[m.end() :]
         if before.endswith("[") and after.startswith("]("):
             return m.group(0)
-        url = _github_url(git_remote, path, line)
-        if url:
-            return f"[`{path}:{line}`]({url})"
+        if source_base:
+            return f"[`{path}:{line}`]({source_base}{quote(path, safe='/')}#L{line})"
         return m.group(0)
 
     lines = content.splitlines(keepends=True)

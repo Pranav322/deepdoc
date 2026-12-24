@@ -205,6 +205,17 @@ class LLMClient:
 
     def complete(self, system: str, user: str) -> str:
         """Send a chat completion request and return the response text."""
+        return self._complete(system, user)
+
+    def complete_json(self, system: str, user: str) -> str:
+        """Like ``complete``, but constrain output to valid JSON where supported.
+
+        The prompt must mention JSON, because providers reject the mode otherwise.
+        LiteLLM drops the option for providers that do not support it.
+        """
+        return self._complete(system, user, response_format={"type": "json_object"})
+
+    def _complete(self, system: str, user: str, **options: Any) -> str:
         start = time.perf_counter()
         response = None
         error_type = ""
@@ -220,6 +231,7 @@ class LLMClient:
                     {"role": "user", "content": user},
                 ],
                 "temperature": self.temperature,
+                **options,
             }
             # Preserve provider output defaults unless the user explicitly caps output.
             if self.max_tokens is not None:

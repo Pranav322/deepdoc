@@ -133,3 +133,21 @@ def test_truncated_output_raises(provider, model, stream) -> None:
                 list(client.complete_stream("system", "user"))
             else:
                 client.complete("system", "user")
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "expected"),
+    [
+        ("gpt-4o", "response_format", {"type": "json_object"}),
+        ("ollama/test", "format", "json"),
+    ],
+)
+def test_json_mode_reaches_the_provider(provider, model, field, expected) -> None:
+    client = LLMClient({"llm": _service(provider, model)})
+    client.complete_json("Return JSON.", "user")
+    client.complete("Return JSON.", "user")
+
+    # Other requests are model lookups that LiteLLM sends to Ollama.
+    with_json, plain = [body for _, body in provider.requests if "messages" in body]
+    assert with_json[field] == expected
+    assert field not in plain

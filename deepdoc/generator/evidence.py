@@ -19,6 +19,11 @@ from . import evidence_contexts as contexts
 from .evidence_budget import evidence_limits, fit_contexts
 from .evidence_format import FileEvidenceCard, SourceFormatter, format_compressed_cards
 from .evidence_sources import SourceCollection, eligible_source, product_paths
+from .routes import Route, RouteIndex
+
+
+# Route handlers of one very large file that are shown with most of their code.
+_MAX_HANDLERS = 20
 
 
 @dataclass
@@ -57,6 +62,8 @@ class AssembledEvidence:
     prompt_input_tokens: int = 0
     prompt_tokens_estimated: bool = False
     prompt_omitted_contexts: list[str] = field(default_factory=list)
+    routes_context: str = ""  # real routes for pages that are not API reference
+    routes: list[Route] = field(default_factory=list)  # what this page is about
 
 
 class EvidenceAssembler:
@@ -99,6 +106,7 @@ class EvidenceAssembler:
                 self._file_to_buckets[f].append(b.slug)
         # Pre-index: slug → bucket
         self._slug_to_bucket: dict[str, DocBucket] = {b.slug: b for b in plan.buckets}
+        self.route_index = RouteIndex(scan, plan)
         # Pre-index: file → endpoint tuples
         self._file_to_endpoints: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for ep in scan.published_api_endpoints:
@@ -137,7 +145,9 @@ class EvidenceAssembler:
             compressed_file_paths,
             coverage_total,
         ) = self._build_source_context(bucket)
-        endpoints_detail = contexts.endpoints_detail(self.scan, bucket)
+        routes = self.route_index.for_page(bucket)
+        endpoints_detail = contexts.endpoints_detail(self.scan, bucket, routes)
+        routes_ctx = "" if endpoints_detail else contexts.routes_context(routes)
         integration_ctx = contexts.integration_context(self.scan, bucket)
         cluster_ctx = contexts.cluster_context(self.scan, bucket)
         artifact_ctx = contexts.artifact_context(
@@ -169,6 +179,7 @@ class EvidenceAssembler:
             {
                 "source_context": source_ctx,
                 "endpoints_detail": endpoints_detail,
+                "routes_context": routes_ctx,
                 "integration_context": integration_ctx,
                 "database_context": database_ctx,
                 "runtime_context": runtime_ctx,
@@ -191,6 +202,8 @@ class EvidenceAssembler:
             source_context=fitted["source_context"],
             compressed_cards_context=fitted["compressed_cards_context"],
             endpoints_detail=fitted["endpoints_detail"],
+            routes_context=fitted["routes_context"],
+            routes=routes,
             integration_context=fitted["integration_context"],
             cluster_context=fitted["cluster_context"],
             artifact_context=fitted["artifact_context"],
@@ -247,13 +260,23 @@ class EvidenceAssembler:
             self._file_to_integrations,
         )
         formatter = SourceFormatter(self.large_file_lines, self.giant_file_lines)
+        # In a very large file, show the handlers this page is most likely to explain.
+        handlers: dict[str, set[int]] = defaultdict(set)
+        for route in self.route_index.for_page(bucket):
+            if route.start_line and len(handlers[route.file]) < _MAX_HANDLERS:
+                handlers[route.file].add(route.start_line)
         owned_symbols_set = set(bucket.owned_symbols or ())
         ranked_files = sources.ranked(bucket, owned_symbols_set)
         for src_file, content, line_count, parsed in ranked_files:
             lang = parsed.language if parsed else ""
 
             header, code = formatter.render(
-                src_file, content, line_count, parsed, owned_symbols_set
+                src_file,
+                content,
+                line_count,
+                parsed,
+                owned_symbols_set,
+                handlers.get(src_file, frozenset()),
             )
             remaining = max_chars - total_chars - len(header)
             if remaining <= 80:

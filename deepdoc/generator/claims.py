@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .routes import RouteIndex
+
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -180,6 +182,7 @@ class ClaimValidator:
         self,
         scan: Any,
         repo_model: Any | None = None,
+        route_index: RouteIndex | None = None,
     ):
         self.scan = scan
         self.repo_model = repo_model
@@ -193,6 +196,7 @@ class ClaimValidator:
             path = (ep.get("path") or "").strip().lower()
             if path:
                 self._known_routes.add(path)
+        self._route_index = route_index
 
         self._known_frameworks: set[str] = {
             f.lower() for f in (getattr(scan, "frameworks_detected", []) or [])
@@ -261,7 +265,9 @@ class ClaimValidator:
         claim_path = ClaimValidator._normalize_route(claim.claim_text)
         if not claim_path:
             return
-        if any(
+        if self._route_index and self._route_index.is_real(claim_path):
+            result.grounded_claims += 1
+        elif any(
             ClaimValidator._normalize_route(r) == claim_path for r in self._known_routes
         ):
             result.grounded_claims += 1

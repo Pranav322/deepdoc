@@ -90,6 +90,9 @@ def test_ordered_evidence_pack(tmp_path, budget):
         (Path(__file__).parents[2] / "fixtures/evidence_packs.json").read_text()
     )
     actual = _assemble(tmp_path, budget)
+    assert [route.label for route in actual.pop("routes")] == ["POST /send"]
+    # The endpoint list already has the routes, so they are not repeated.
+    assert actual.pop("routes_context") == ""
     assert actual == expected[str(budget)]
     assert actual["evidence_chars_used"] <= budget
     assert "forbidden" not in actual["source_context"]

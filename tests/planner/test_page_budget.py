@@ -211,7 +211,7 @@ def test_sections_are_not_named_after_folders() -> None:
         make_bucket("Orders", "orders", ["src/a.py"], section="Src"),
         make_bucket("Checks", "checks", ["scripts/a.py"], section="scripts > Checks"),
     ]
-    _rename_folder_pages(make_plan(pages))
+    _rename_folder_pages(make_plan(pages), _scan({}))
     assert [b.section for b in pages] == ["Codebase", "Internal Tools > Checks"]
 
 

@@ -7,6 +7,7 @@ ones share a page, so the page count follows the amount of code, not the folder 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 import hashlib
 import re
@@ -23,11 +24,16 @@ _DEFAULT_FILE_LINES = 50
 
 # Prose, data and lock files support a page but do not justify one.
 _NON_CODE_SUFFIXES = (
+    ".cer",
+    ".crt",
     ".csv",
     ".json",
+    ".key",
     ".lock",
+    ".log",
     ".md",
     ".mdx",
+    ".pem",
     ".rst",
     ".svg",
     ".toml",
@@ -94,6 +100,30 @@ def page_slug(title: str) -> str:
     """ASCII slug for a title, never empty: an empty slug would claim the home page."""
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     return slug or f"module-{hashlib.sha256(title.encode()).hexdigest()[:8]}"
+
+
+def path_slugs(paths: Iterable[str]) -> set[str]:
+    """How file and folder paths look once they are used as a cluster name."""
+    slugs = set()
+    for path in paths:
+        parts = path.split("/")
+        for end in range(1, len(parts) + 1):
+            slug = re.sub(r"[^a-z0-9]+", "-", "/".join(parts[:end]).lower()).strip("-")
+            slugs.add(slug[:64])
+    return slugs
+
+
+def reader_section(section: str, slugs: set[str]) -> str:
+    """Drop the parts of a section name that are file paths, not words."""
+
+    def is_path(part: str) -> bool:
+        # "docs-architecture-md" and its numbered copies, never "Order Management".
+        return part == part.lower() and (
+            part in slugs or re.sub(r"-\d+$", "", part) in slugs
+        )
+
+    parts = [part.strip() for part in section.split(" > ")]
+    return " > ".join(part for part in parts if part and not is_path(part))
 
 
 def is_folder_title(title: str) -> bool:
@@ -247,4 +277,6 @@ __all__ = [
     "humanize",
     "is_folder_title",
     "page_slug",
+    "path_slugs",
+    "reader_section",
 ]

@@ -59,6 +59,7 @@ from .specializations import (
     _ensure_database_runtime_and_interface_buckets,
 )
 from .bucket_injection import _canonical_section_for_bucket
+from .outline_review import review_outline
 from .page_budget import fit_page_budget
 from .page_budget import page_budget as repository_page_budget
 from .page_groups import (
@@ -66,6 +67,8 @@ from .page_groups import (
     descriptive_title,
     file_lines,
     is_folder_title,
+    path_slugs,
+    reader_section,
 )
 from .plan_edits import keep_single_introduction
 from .unit_boundaries import (
@@ -525,7 +528,7 @@ def _place_supporting_pages(plan: DocPlan, classification: dict[str, Any]) -> Do
     return plan
 
 
-def _rename_folder_pages(plan: DocPlan) -> DocPlan:
+def _rename_folder_pages(plan: DocPlan, scan: RepoScan) -> DocPlan:
     """Give pages and sections named after a folder a title a reader can use.
 
     Slugs stay as they are, because saved plans and links depend on them.
@@ -540,7 +543,9 @@ def _rename_folder_pages(plan: DocPlan) -> DocPlan:
                 title if title not in taken else f"{title} ({bucket.title.strip('.')})"
             )
     # Section names come from clusters, which can be plain directories as well.
+    slugs = path_slugs(scan.file_summaries)
     for bucket in plan.buckets:
+        bucket.section = reader_section(bucket.section, slugs)
         top, separator, rest = bucket.section.partition(" > ")
         if is_folder_title(top):
             named = SECTION_NAMES.get(top.strip().lower(), "Codebase")
@@ -584,7 +589,8 @@ def _apply_global_plan_stage(
     # Sidebar groups copy the page titles, so rename before shaping them.
     plan = _place_supporting_pages(plan, classification)
     plan = fit_page_budget(plan, scan, cfg, units)
-    plan = _rename_folder_pages(plan)
+    plan = review_outline(plan, scan, llm, units)
+    plan = _rename_folder_pages(plan, scan)
     plan = _shape_plan_nav(plan, classification, scan)
     plan = _apply_page_contracts(plan, scan, classification)
 

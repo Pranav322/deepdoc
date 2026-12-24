@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+**After upgrading:** `deepdoc update` corrects endpoints on the pages it rewrites, and keeps the existing outline. Run `deepdoc generate --clean` to get the new outline. It regenerates every page.
+
+### API endpoints
+
+- Pages no longer name endpoints that do not exist. Pages about a feature were asked to list endpoints without being given them, so some paths were made up from class names. They now get the real routes, and a path that the code does not have is corrected or removed before the page is saved.
+- API pages know which endpoints matter: how much logic a handler has, and how many files in the repository use its path. The model documents the important ones in full, lists simple ones in a table and can leave out the rest.
+- Each endpoint has one API page as its reference. It could be handed to several pages, and then be missing from all of them.
+- In very large files, the model sees the handlers a page is about. It saw the first ones in the file, which left pages with "unknown" fields and empty examples.
+- API pages with many endpoints may be longer.
+
+### Outline
+
+- DeepDoc looks at the whole outline once before writing: it renames pages called after a file or class, gives the sidebar a few clear sections, and joins pages that would explain the same thing.
+- Sidebar sections are never file names such as `docs-architecture-md`, and a group no longer repeats the name of its section.
+- Certificates, keys, logs, HTML templates and stylesheets do not get a page of their own.
+
+### Writing
+
+- Pages leave out what is unknown. They no longer say that something is "not shown in the snippet" or "directly grounded".
+
 ## [0.7.6] - 2026-12-24
 
 ### Setup

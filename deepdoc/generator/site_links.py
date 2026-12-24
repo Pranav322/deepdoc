@@ -18,7 +18,8 @@ from ..plan_contract import bucket_output_path, bucket_site_path, published_urls
 from ..v2_models import DocPlan
 from .post_processors import build_internal_doc_link_maps, github_source_base
 
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_FENCE_RE = re.compile(r"^\s*(?P<marks>`{3,}|~{3,})(?P<info>.*)$")
+_PAGE_COMMIT_RE = re.compile(r'^deepdoc_generated_commit: "([0-9a-f]{7,40})"$', re.M)
 # Inline code is matched first so links quoted inside it stay untouched.
 _LINK_RE = re.compile(
     r"(?P<code>`+[^`\n]*`+)"
@@ -28,24 +29,77 @@ _LINK_RE = re.compile(
 )
 
 
-def _source_base(repo_root: Path) -> str:
-    def git(*args: str) -> str:
+class _SourceLinks:
+    """Link repository files at the commit that a page documents."""
+
+    def __init__(self, repo_root: Path) -> None:
+        self.repo_root = repo_root.resolve()
+        self.remote = self._git("remote", "get-url", "origin").strip()
+        self.head = self._git("rev-parse", "--short", "HEAD").strip()
+        self._paths: dict[str, set[str]] = {}
+
+    def _git(self, *args: str) -> str:
         try:
             return subprocess.check_output(
-                ["git", *args], cwd=repo_root, text=True, stderr=subprocess.DEVNULL
-            ).strip()
-        except (OSError, subprocess.CalledProcessError):
+                ["git", *args],
+                cwd=self.repo_root,
+                text=True,
+                encoding="utf-8",
+                stderr=subprocess.DEVNULL,
+            )
+        except (OSError, UnicodeDecodeError, subprocess.CalledProcessError):
             return ""
 
-    return github_source_base(
-        git("remote", "get-url", "origin"), git("rev-parse", "--short", "HEAD")
-    )
+    def _committed_paths(self, commit: str) -> set[str]:
+        """Files and directories in a commit; empty when it is not available."""
+        if commit not in self._paths:
+            listing = self._git("ls-tree", "-r", "-t", "-z", "--name-only", commit)
+            self._paths[commit] = set(filter(None, listing.split("\0")))
+        return self._paths[commit]
+
+    def page_commit(self, content: str) -> str:
+        """The page's own commit, or HEAD when it is missing from this clone."""
+        match = _PAGE_COMMIT_RE.search(content[:20_000])
+        if match and self._committed_paths(match.group(1)):
+            return match.group(1)
+        return self.head
+
+    def link(
+        self, label: str, target: str, commit: str, covered: list[str]
+    ) -> str | None:
+        """Return the link, or None when the target is not a repository file.
+
+        A partial path such as ``base.py`` counts only when exactly one file covered
+        by the page ends with it.
+        """
+        match = re.match(r"([^#?:]+)(?:(?::|#L)(\d+))?", target)
+        if match is None:
+            return None
+        path = unquote(match.group(1)).removeprefix("./").strip("/")
+        line = match.group(2)
+        resolved = (self.repo_root / path).resolve()
+        if not path or not resolved.is_relative_to(self.repo_root):
+            return None
+        committed = self._committed_paths(commit) if commit else set()
+        if path not in committed and not resolved.exists():
+            matches = [file for file in covered if file.endswith(f"/{path}")]
+            if len(matches) != 1:
+                return None
+            path = matches[0]
+        # Code formatting keeps names such as `__init__.py` from rendering as bold.
+        text = label if "`" in label or label.strip() != target else f"`{label}`"
+        base = github_source_base(self.remote, commit)
+        if not base or path not in committed:
+            return text
+        anchor = f"#L{line}" if line else ""
+        return f"[{text}]({base}{quote(path, safe='/')}{anchor})"
 
 
-def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> int:
-    """Rewrite or unlink dead internal links in generated pages; return pages changed.
+def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> list[str]:
+    """Rewrite or unlink dead internal links; return the slugs of changed pages.
 
-    Links to repository files open on GitHub, or become code when no remote is known.
+    Links to repository files open on GitHub. They become plain text when no remote is
+    known or the file is not in the documented commit.
 
     Only pages owned by the plan are rewritten. Hand-written pages are valid link
     targets but are never modified.
@@ -61,26 +115,28 @@ def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> int:
     for bucket in plan.buckets:
         aliases[f"/{bucket.slug}"] = bucket_site_path(bucket)
 
-    source_base = _source_base(repo_root)
-
-    changed = 0
+    sources = _SourceLinks(repo_root)
+    changed: list[str] = []
     for bucket in plan.buckets:
         relative = bucket_output_path(bucket)
         path = output_dir / relative
-        covered = bucket.owned_files
-
-        def link_source(label: str, target: str, covered=covered) -> str | None:
-            return _source_link(label, target, repo_root, source_base, covered)
-
         if not path.is_file():
             continue
         original = path.read_text(encoding="utf-8")
+        commit = sources.page_commit(original)
+        covered = bucket.owned_files
+
+        def link_source(
+            label: str, target: str, commit: str = commit, covered=covered
+        ) -> str | None:
+            return sources.link(label, target, commit, covered)
+
         updated = repair_page_links(
             original, relative, published, titles, aliases, link_source
         )
         if updated != original:
             atomic_write_text(path, updated)
-            changed += 1
+            changed.append(bucket.slug)
     return changed
 
 
@@ -99,55 +155,40 @@ def repair_page_links(
         if target is None or _is_external(target):
             return match.group(0)
         label = match.group("label")
-        if not _is_page_link(target):
-            if target.startswith("/"):
-                return link_source(label, target) or match.group(0)
-            # Pages are served from /slug/, so a relative path never reaches a file.
-            return link_source(label, target) or label
-        url = _resolve(target, label, page_path, published, titles, aliases)
-        if url is None:
-            return link_source(label, target) or label
-        return f"[{label}]({url}{match.group('title') or ''})"
+        title = match.group("title") or ""
+        url = _published_page(target, page_path, published, aliases)
+        if url is not None:
+            return f"[{label}]({url}{title})"
+        if target.startswith("/") and not _is_page_link(target):
+            return link_source(label, target) or match.group(0)
+
+        # The page is gone. Its heading went with it, so keep only the page link.
+        same_title = titles.get(re.sub(r"[^a-z0-9]+", " ", label.lower()).strip())
+        by_title = (
+            f"[{label}]({same_title}{title})" if same_title in published else None
+        )
+        source = link_source(label, target)
+        # An absolute path was meant as a page; a relative one is usually a file.
+        ordered = (by_title, source) if target.startswith("/") else (source, by_title)
+        return next((link for link in ordered if link), label)
 
     lines = content.split("\n")
-    in_fence = False
+    fence = ""
     for index, line in enumerate(lines):
-        if _FENCE_RE.match(line):
-            in_fence = not in_fence
-        elif not in_fence:
+        marker = _FENCE_RE.match(line)
+        if fence:
+            # Only a bare marker of the same kind, at least as long, ends a block.
+            if (
+                marker
+                and marker["marks"].startswith(fence)
+                and not marker["info"].strip()
+            ):
+                fence = ""
+        elif marker:
+            fence = marker["marks"]
+        else:
             lines[index] = _LINK_RE.sub(replace, line)
     return "\n".join(lines)
-
-
-def _source_link(
-    label: str, target: str, repo_root: Path, source_base: str, covered: list[str]
-) -> str | None:
-    """Link a repository file at its GitHub URL. None means it is not a repo file.
-
-    A partial path such as ``base.py`` counts only when exactly one file covered by
-    the page ends with it.
-    """
-    match = re.match(r"([^#?:]+)(?:(?::|#L)(\d+))?", target)
-    if match is None:
-        return None
-    path, line = unquote(match.group(1)).removeprefix("./").strip("/"), match.group(2)
-    if not path:
-        return None
-    root = repo_root.resolve()
-    resolved = (root / path).resolve()
-    if not resolved.is_relative_to(root):
-        return None
-    if not resolved.exists():
-        matches = [file for file in covered if file.endswith(f"/{path}")]
-        if len(matches) != 1:
-            return None
-        path = matches[0]
-    # Code formatting keeps names such as `__init__.py` from rendering as bold.
-    text = label if "`" in label or label.strip() != target else f"`{label}`"
-    if not source_base:
-        return text
-    anchor = f"#L{line}" if line else ""
-    return f"[{text}]({source_base}{quote(path, safe='/')}{anchor})"
 
 
 def _is_external(target: str) -> bool:
@@ -164,7 +205,9 @@ def _is_page_link(target: str) -> bool:
     return path.startswith("/") and not re.search(r"[^/]\.\w+$", path)
 
 
-def _resolve(target, label, page_path, published, titles, aliases) -> str | None:
+def _published_page(
+    target: str, page_path: str, published: set[str], aliases: dict[str, str]
+) -> str | None:
     path, suffix = re.match(r"([^#?]*)(.*)", target, re.DOTALL).groups()
     path = path.removesuffix(".md")
 
@@ -184,10 +227,7 @@ def _resolve(target, label, page_path, published, titles, aliases) -> str | None
             return candidate + suffix
         if aliases.get(candidate) in published:
             return aliases[candidate] + suffix
-
-    # The heading belonged to a page that is gone, so keep only the page link.
-    by_title = titles.get(re.sub(r"[^a-z0-9]+", " ", label.lower()).strip())
-    return by_title if by_title in published else None
+    return None
 
 
 __all__ = ["repair_page_links", "repair_site_links"]

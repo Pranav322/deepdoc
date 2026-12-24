@@ -253,6 +253,20 @@ def clean_owned_outputs(
     return removed, preserved
 
 
+def generated_output_files(output_dir: Path) -> set[Path]:
+    """Return the Markdown and manifest files DeepDoc itself wrote."""
+    files = {
+        path
+        for path in output_dir.rglob("*.md")
+        if "deepdoc_generated_version:"
+        in path.read_text(encoding="utf-8", errors="replace")[:20_000]
+    }
+    for name in (".deepdoc_manifest.json", "whats-changed.md"):
+        if (output_dir / name).exists():
+            files.add(output_dir / name)
+    return files
+
+
 def record_output_ownership(
     repo_root: Path,
     paths: OutputPaths,
@@ -506,6 +520,7 @@ __all__ = [
     "assert_safe_for_generation",
     "clean_owned_outputs",
     "inspect_output_root",
+    "generated_output_files",
     "record_output_ownership",
     "resolve_output_paths",
 ]

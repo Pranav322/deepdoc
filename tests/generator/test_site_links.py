@@ -70,6 +70,21 @@ def test_external_asset_anchor_and_code_links_are_untouched(tmp_path) -> None:
     assert _repair(tmp_path, body) == body
 
 
+def test_relative_links_without_an_extension_reach_pages(tmp_path) -> None:
+    assert _repair(tmp_path, "[b](billing) [gone](nowhere)") == "[b](/billing) gone"
+
+
+def test_shorter_fences_do_not_end_a_longer_code_block(tmp_path) -> None:
+    block = "````md\n```\n[a](billing.md)\n```\n[b](billing.md)\n````\n"
+    assert _repair(tmp_path, block + "[c](billing.md)") == block + "[c](/billing)"
+
+
+def test_repair_reports_the_pages_it_changed(tmp_path) -> None:
+    docs, plan = _site(tmp_path, "[b](billing.md)")
+    assert repair_site_links(tmp_path, docs, plan) == ["api/orders"]
+    assert repair_site_links(tmp_path, docs, plan) == []
+
+
 def test_handwritten_pages_are_never_modified(tmp_path) -> None:
     docs, plan = _site(tmp_path, "")
     repair_site_links(tmp_path, docs, plan)
@@ -94,6 +109,32 @@ def source_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _git_repo(root: Path):
+    def git(*args: str) -> str:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        return subprocess.check_output(["git", *identity, *args], cwd=root, text=True)
+
+    git("init", "-q")
+    git("remote", "add", "origin", "https://github.com/acme/shop.git")
+    return git
+
+
+def test_source_links_use_the_commit_each_page_documents(source_repo) -> None:
+    git = _git_repo(source_repo)
+    git("add", "pkg")
+    git("commit", "-qm", "one")
+    first = git("rev-parse", "--short", "HEAD").strip()
+    git("add", "README.md")
+    git("commit", "-qm", "two")
+    page = f'---\ndeepdoc_generated_commit: "{first}"\n---\n'
+
+    repaired = _repair(source_repo, page + "[init](pkg/__init__.py) [r](README.md)")
+
+    # README.md is not part of the documented commit, so its URL would be a 404.
+    url = f"https://github.com/acme/shop/blob/{first}/pkg/__init__.py"
+    assert repaired == page + f"[init]({url}) r"
+
+
 def test_source_links_open_on_github_at_the_documented_commit(source_repo) -> None:
     def git(*args: str) -> str:
         identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
@@ -102,7 +143,7 @@ def test_source_links_open_on_github_at_the_documented_commit(source_repo) -> No
         ).strip()
 
     git("init", "-q")
-    git("add", "pkg")
+    git("add", "pkg", "README.md")
     git("commit", "-qm", "init")
     git("remote", "add", "origin", "git@github.com:acme/shop.git")
     base = f"https://github.com/acme/shop/blob/{git('rev-parse', '--short', 'HEAD')}"

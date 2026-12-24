@@ -120,3 +120,10 @@ def test_consistency_pass_handles_llm_failure_gracefully(tmp_path):
     assert injected == 0
     # Files untouched
     assert (output_dir / "page-a.md").read_text() == "# Page A\n"
+
+
+def test_consistency_pass_recognizes_markdown_and_fragment_links():
+    links_to = CrossBucketConsistencyPass._links_to
+    for target in ("payments.md", "./payments.md#refunds", "/payments", "/payments#x"):
+        assert links_to(f"See [Payments]({target}).", {"payments", "/payments"})
+    assert not links_to("See [Other](payments-v2.md).", {"payments", "/payments"})

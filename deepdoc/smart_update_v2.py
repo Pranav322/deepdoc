@@ -22,7 +22,12 @@ from .generator.site_links import repair_site_links
 from .generator import summarize_generation_results
 from .llm import LLMClient
 from .manifest import Manifest
-from .output_safety import assert_safe_for_generation, resolve_output_paths
+from .output_safety import (
+    assert_safe_for_generation,
+    generated_output_files,
+    record_output_ownership,
+    resolve_output_paths,
+)
 from .parser import supported_extensions
 from .changelog_writer import record_and_write as _record_changelog
 from .persistence_v2 import (
@@ -368,8 +373,6 @@ class SmartUpdater:
 
         if executed_strategy != "noop":
             updated_plan = load_plan(self.repo_root) or plan
-            # Removed or renamed pages leave dead links on pages that did not change.
-            repair_site_links(self.repo_root, self.output_dir, updated_plan)
             self._rebuild_nav(updated_plan)
 
         # When full_replan fires (engine_mismatch / force_replan), pipeline_v2
@@ -664,6 +667,9 @@ class SmartUpdater:
         engine.plan = mini_plan
         gen_results = engine.generate_all(force=True)
         save_all(merged_plan, scan, gen_results, self.repo_root, self.output_dir)
+        # Removed or renamed pages leave dead links on pages that did not change.
+        # Repair before the chatbot sync, which indexes the page text.
+        repaired_slugs = repair_site_links(self.repo_root, self.output_dir, merged_plan)
         chatbot_ok = True
         updated_slugs = sorted(
             {
@@ -691,7 +697,7 @@ class SmartUpdater:
                     deleted_files=change_set.deleted_files
                     + change_set.deleted_artifact_files
                     + change_set.deleted_doc_paths,
-                    changed_doc_slugs=updated_slugs,
+                    changed_doc_slugs=sorted({*updated_slugs, *repaired_slugs}),
                 )
                 refreshed_corpora = list(chatbot_stats.get("corpora_refreshed", []))
             except Exception as e:
@@ -756,6 +762,9 @@ class SmartUpdater:
             )
 
         save_all(plan, scan, gen_results, self.repo_root, self.output_dir)
+        # Removed or renamed pages leave dead links on pages that did not change.
+        # Repair before the chatbot sync, which indexes the page text.
+        repaired_slugs = repair_site_links(self.repo_root, self.output_dir, plan)
         chatbot_ok = True
         updated_slugs = sorted(
             {
@@ -782,7 +791,7 @@ class SmartUpdater:
                     deleted_files=change_set.deleted_files
                     + change_set.deleted_artifact_files
                     + change_set.deleted_doc_paths,
-                    changed_doc_slugs=updated_slugs,
+                    changed_doc_slugs=sorted({*updated_slugs, *repaired_slugs}),
                 )
             except Exception as e:
                 chatbot_ok = False
@@ -1574,12 +1583,21 @@ class SmartUpdater:
                 site_dir=self.repo_root
                 / str(self.cfg.get("site_dir") or "deepdoc-site"),
             )
-            build_next_from_plan(
+            site_files = build_next_from_plan(
                 self.repo_root, self.output_dir, self.cfg, plan, has_openapi
             )
             console.print("[green]✓[/green] Site nav rebuilt")
         except Exception as e:
+            site_files = set()
             console.print(f"[yellow]⚠ Nav rebuild failed: {e}[/yellow]")
+        # The next run treats a page whose recorded hash is out of date as edited by
+        # hand and refuses to start, so record what this update wrote.
+        record_output_ownership(
+            self.repo_root,
+            resolve_output_paths(self.repo_root, self.cfg),
+            output_files=generated_output_files(self.output_dir),
+            site_files=site_files or set(),
+        )
 
     def _print_change_set(self, cs: ChangeSet) -> None:
         """Pretty-print the change classification."""

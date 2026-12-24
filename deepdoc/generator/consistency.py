@@ -28,6 +28,7 @@ CONSISTENCY_SYSTEM = (
     "Return only valid JSON — no prose, no markdown fences."
 )
 
+_LINK_TARGET_RE = re.compile(r"\]\(([^)#?\s]+)")
 _H2_RE = re.compile(r"^## (.+)", re.MULTILINE)
 
 
@@ -83,7 +84,7 @@ class CrossBucketConsistencyPass:
                 continue
             content = page_path.read_text(encoding="utf-8")
             to_url = bucket_site_path(buckets[to_slug])
-            if f"]({to_url})" in content or f"]({to_url}#" in content:
+            if self._links_to(content, {to_slug, to_url}):
                 continue
             to_title = slug_to_title[to_slug]
             callout = (
@@ -94,6 +95,15 @@ class CrossBucketConsistencyPass:
             patched += 1
 
         return patched
+
+    @staticmethod
+    def _links_to(content: str, destinations: set[str]) -> bool:
+        """True when a link reaches one of the pages, in URL or ``.md`` form."""
+        wanted = {destination.strip("/") for destination in destinations}
+        return any(
+            target.removeprefix("./").removesuffix(".md").strip("/") in wanted
+            for target in _LINK_TARGET_RE.findall(content)
+        )
 
     # ── helpers ──────────────────────────────────────────────────────────
 

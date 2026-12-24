@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+import hashlib
 import re
 
 TOOLING_TITLE = "Tooling & Infrastructure"
@@ -77,8 +78,14 @@ class PageGroup:
 
 def humanize(name: str) -> str:
     """Turn ``vscode-extension`` into ``Vscode Extension``."""
-    words = re.split(r"[^A-Za-z0-9]+", name)
+    words = re.split(r"[\W_]+", name)
     return " ".join(_ACRONYMS.get(w.lower(), w[:1].upper() + w[1:]) for w in words if w)
+
+
+def page_slug(title: str) -> str:
+    """ASCII slug for a title, never empty: an empty slug would claim the home page."""
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return slug or f"module-{hashlib.sha256(title.encode()).hexdigest()[:8]}"
 
 
 def is_folder_title(title: str) -> bool:
@@ -95,9 +102,12 @@ def file_lines(path: str, line_counts: dict[str, int]) -> int:
 
 
 def group_files_into_pages(
-    files: list[str], line_counts: dict[str, int]
+    files: list[str], line_counts: dict[str, int], max_pages: int = 0
 ) -> list[PageGroup]:
-    """Group source files into pages sized by code, with reader-facing titles."""
+    """Group source files into pages sized by code, with reader-facing titles.
+
+    ``max_pages`` caps the result by combining the smallest pages; 0 means no cap.
+    """
     if not files:
         return []
 
@@ -125,12 +135,23 @@ def group_files_into_pages(
 
     titles: dict[str, list[str]] = {}
     for prefix, members in pages:
-        titles.setdefault(_title_for(prefix, titles), []).extend(members)
+        titles[_title_for(prefix, titles)] = members
     if small:
         titles.setdefault(TOOLING_TITLE, []).extend(small)
+    if max_pages and len(titles) > max_pages:
+        titles = _combine_smallest(titles, max_pages, size)
     return [
         PageGroup(title, tuple(sorted(members))) for title, members in titles.items()
     ]
+
+
+def _combine_smallest(titles, max_pages, size) -> dict[str, list[str]]:
+    by_size = sorted(titles, key=lambda title: (-size(titles[title]), title))
+    kept = set(by_size[: max_pages - 1])
+    result = {title: files for title, files in titles.items() if title in kept}
+    rest = [f for title, files in titles.items() if title not in kept for f in files]
+    result["Supporting Modules" if kept else "Core Functionality"] = rest
+    return result
 
 
 def _split(prefix, members, split_above, size) -> list[tuple[str, list[str]]]:
@@ -169,9 +190,15 @@ def _title_for(prefix: str, taken: dict[str, list[str]]) -> str:
         title = f"{humanize(meaningful[-2])} {humanize(meaningful[-1])}"
     else:
         title = humanize(meaningful[-1])
-    if title in taken and len(meaningful) > 1:
-        title = f"{humanize(meaningful[-2])} {title}"
-    return title
+    if title not in taken:
+        return title
+    # Two subsystems share a name, such as app/billing and lib/billing.
+    title = unique = " ".join(filter(None, map(humanize, segments))) or title
+    count = 2
+    while unique in taken:
+        unique = f"{title} {count}"
+        count += 1
+    return unique
 
 
 def descriptive_title(files: list[str], section: str) -> str:
@@ -207,4 +234,5 @@ __all__ = [
     "file_lines",
     "group_files_into_pages",
     "is_folder_title",
+    "page_slug",
 ]

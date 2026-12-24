@@ -273,6 +273,7 @@ def test_generate_then_incremental_update(tmp_path, monkeypatch):
             page_prompts.append(user)
             return "# Orders\n\n## Overview\n\n" + (
                 "The price function in `orders.py` returns the order price. " * 25
+                + "See [the old page](old.md)."
             )
         if system == CONSISTENCY_SYSTEM:
             return "[]"
@@ -321,3 +322,20 @@ def test_generate_then_incremental_update(tmp_path, monkeypatch):
         "incremental",
         "full_generate",
     ]
+    # An update rewrites pages. It must record them, or the next run takes them for
+    # hand-edited files and refuses to start.
+    source.write_text("def price():\n    return 14\n")
+    head.hexsha = "c" * 40
+    again = runner.invoke(main, ["update"])
+    assert again.exit_code == 0, again.output
+    # A page dropped by a full run must not stay linked from the pages that remain.
+    docs = tmp_path / "deepdoc-docs"
+    (docs / "old.md").write_text('---\ndeepdoc_generated_version: "0"\n---\n# Old\n')
+    ledger_path = tmp_path / ".deepdoc/ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    ledger["old"] = {"slug": "old", "doc_path": "old.md", "success": True}
+    ledger_path.write_text(json.dumps(ledger))
+    forced = runner.invoke(main, ["generate", "--force"])
+    assert forced.exit_code == 0, forced.output
+    assert not (docs / "old.md").exists()
+    assert "/old)" not in "".join(p.read_text() for p in docs.glob("*.md"))

@@ -52,7 +52,7 @@ from .nav_shaping import (
     _section_top,
     _default_section_for_primary as _nav_default_section,
 )
-from .page_groups import group_files_into_pages
+from .page_groups import group_files_into_pages, page_slug
 from .endpoint_refs import _auto_generate_endpoint_refs, _stable_specialized_slug
 
 
@@ -742,9 +742,14 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
 
     # ── Feature buckets, sized by code instead of one per folder ─────────
     feature_files = [f for f in feature_files if f not in assigned_files]
-    for group in group_files_into_pages(feature_files, scan.file_line_counts):
+    max_pages = int(cfg.get("max_pages", 0) or 0)
+    # The pages above are already planned, so features get what is left of the cap.
+    feature_pages = max(1, max_pages - len(buckets)) if max_pages else 0
+    for group in group_files_into_pages(
+        feature_files, scan.file_line_counts, feature_pages
+    ):
         slug = _unique_top_level_slug(
-            re.sub(r"[^a-z0-9]+", "-", group.title.lower()).strip("-"),
+            page_slug(group.title),
             {bucket.slug for bucket in buckets},
         )
         buckets.append(

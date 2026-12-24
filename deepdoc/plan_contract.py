@@ -38,7 +38,9 @@ def published_urls(output_dir: Path) -> set[str]:
     return {
         site_url_for(relative.as_posix())
         for relative in (p.relative_to(output_dir) for p in output_dir.rglob("*.md"))
-        if not any(part.startswith(".") for part in relative.parts)
+        if not any(
+            part.startswith(".") or part == "node_modules" for part in relative.parts
+        )
     }
 
 

@@ -543,9 +543,10 @@ def _apply_global_plan_stage(
     plan = _inject_start_here_and_debug_buckets(plan, scan, cfg)
 
     plan = _assign_publication_tiers(plan, scan, classification)
+    # Sidebar groups copy the page titles, so rename before shaping them.
+    plan = _rename_folder_pages(plan)
     plan = _shape_plan_nav(plan, classification, scan)
     plan = _apply_page_contracts(plan, scan, classification)
-    plan = _rename_folder_pages(plan)
 
     step_start = time.perf_counter()
     plan = _attach_orphans_semantically(plan, scan, classification)

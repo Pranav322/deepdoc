@@ -30,6 +30,8 @@ This release makes `generate`, `update` and `deploy` safe to run in any order, a
 - `include_supporting_pages: false` leaves out tests, examples, CI, tooling and design notes.
 - Files such as a license or an empty marker no longer get their own page. Very small services share one.
 - Pages have a target length for their kind, start with what the thing is and when you need it, and leave out sections with nothing to say. A page far over its target is shortened once.
+- Every product file of 150 lines or more is covered by a page about it. Models sometimes left out central files, such as a project's own command line, without any warning.
+- A source folder named `site` is documented. It was taken for a built website at any depth. Page titles that only contain the letters "ci" are no longer filed under CI.
 - The home page starts with how to install and use the project.
 
 ### Accuracy

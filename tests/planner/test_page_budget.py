@@ -11,6 +11,7 @@ from deepdoc.planner.plan_edits import (
     keep_single_introduction,
     unique_proposal_slugs,
 )
+from deepdoc.source_metadata import classify_source_kind
 from tests.conftest import make_bucket, make_plan
 from tests.planner.builders import _make_scan
 
@@ -260,3 +261,25 @@ def test_supporting_titles_match_whole_words(title, tier) -> None:
     bucket = make_bucket(title, "page", ["app/orders.py"])
     _assign_publication_tiers(make_plan([bucket]), _scan({"app/orders.py": 900}), {})
     assert bucket.publication_tier == tier
+
+
+def test_added_pages_are_named_and_placed_by_folder() -> None:
+    parsers = {f"app/parser/{name}.py": 400 for name in ("go", "js", "php")}
+    lines = {"app/parser/core.py": 900, "app/orders.py": 900, "app/mail.py": 900}
+    plan = make_plan(
+        [
+            _intro(),
+            make_bucket("Orders", "orders", ["app/orders.py"], section="Shop > Orders"),
+            make_bucket("Mail", "mail", ["app/mail.py"], section="Shop > Mail"),
+            make_bucket("Parsing", "parsing", ["app/parser/core.py"], section="Input"),
+        ]
+    )
+    plan = fit_page_budget(plan, _scan(lines | parsers), {})
+    page = next(b for b in plan.buckets if b.title == "Parser")
+    assert page.section == "Input"
+    assert sorted(page.owned_files) == sorted(parsers)
+
+
+def test_source_folder_named_site_is_product_code() -> None:
+    assert classify_source_kind("app/site/builder.py") == "product"
+    assert classify_source_kind("site/out/index.html") == "generated"

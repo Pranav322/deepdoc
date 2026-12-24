@@ -13,7 +13,13 @@ from ..source_metadata import (
     classify_source_kind,
 )
 from ..v2_models import DocBucket, DocPlan, RepoScan
-from .page_groups import SMALL_GROUP_LINES, file_lines, humanize, page_slug
+from .page_groups import (
+    GENERIC_FOLDER_NAMES,
+    SMALL_GROUP_LINES,
+    file_lines,
+    humanize,
+    page_slug,
+)
 from .plan_edits import (
     fold_bucket,
     is_introduction,
@@ -225,32 +231,32 @@ def _page_for(plan, unit, folder, files, scan) -> DocBucket:
     if commands:
         title = "Command Line"
     else:
-        # Named after its largest files. "pipeline_v2.py" is about the pipeline.
-        stems = [re.sub(r"[_-]?v\d+$", "", PurePosixPath(f).stem) for f in files[:2]]
         parent = PurePosixPath(folder).name
-        names = [
-            humanize(parent if stem in {"index", "main", "__init__"} else stem)
-            for stem in stems
-        ]
-        title = " and ".join(dict.fromkeys(filter(None, names))) or "Core Functionality"
+        if len(files) > 2 and "/" in folder and parent not in GENERIC_FOLDER_NAMES:
+            title = humanize(parent)
+        else:
+            # Named after its largest files. "pipeline_v2.py" is about the pipeline.
+            stems = [
+                re.sub(r"[_-]?v\d+$", "", PurePosixPath(f).stem) for f in files[:2]
+            ]
+            names = [
+                humanize(parent if stem in {"index", "main", "__init__"} else stem)
+                for stem in stems
+            ]
+            title = " and ".join(dict.fromkeys(filter(None, names)))
+        title = title or "Core Functionality"
     taken = {bucket.slug for bucket in plan.buckets}
     slug = base = f"{unit}/{page_slug(title)}" if unit else page_slug(title)
     count = 2
     while slug in taken:
         slug = f"{base}-{count}"
         count += 1
-    sections = Counter(b.section for b in plan.buckets if b.publication_tier == "core")
-    sections.pop("Start Here", None)
-    sections.pop("__root__", None)
+    section = "Command Line" if commands else _section_near(plan, folder)
     page = DocBucket(
         bucket_type="cli-commands" if commands else "feature",
         title=title,
         slug=slug,
-        section=(
-            "Command Line"
-            if commands
-            else (sections.most_common(1)[0][0] if sections else "Architecture")
-        ),
+        section=section,
         description=(
             "The commands, their options, and what each one does"
             if commands
@@ -262,6 +268,30 @@ def _page_for(plan, unit, folder, files, scan) -> DocBucket:
     )
     plan.buckets.append(page)
     return page
+
+
+def _section_near(plan: DocPlan, folder: str) -> str:
+    """Section of the pages that cover the same folder, or the closest one above it."""
+    pages = [
+        b
+        for b in plan.buckets
+        if b.publication_tier == "core"
+        and not is_introduction(b)
+        and not _is_extra(b)
+        and not _is_reference(b)
+    ]
+    while folder not in {"", "."}:
+        counts = Counter(
+            {
+                b.section: sum(f.startswith(f"{folder}/") for f in b.owned_files)
+                for b in pages
+            }
+        )
+        if counts and counts.most_common(1)[0][1]:
+            return counts.most_common(1)[0][0].split(" > ")[0]
+        folder = str(PurePosixPath(folder).parent)
+    tops = Counter(b.section.split(" > ")[0] for b in pages)
+    return tops.most_common(1)[0][0] if tops else "Architecture"
 
 
 def _drop_readme_copies(plan: DocPlan) -> None:

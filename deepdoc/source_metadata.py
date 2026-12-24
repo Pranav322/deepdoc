@@ -78,7 +78,9 @@ def classify_source_kind(rel_path: str) -> str:
     name = parts[-1] if parts else lowered
 
     if (
-        any(part in {".deepdoc", "site", "chatbot_backend"} for part in parts)
+        any(part in {".deepdoc", "chatbot_backend"} for part in parts)
+        # Built sites live at the top level. `app/site/` is ordinary source code.
+        or parts[:1] == ["site"]
         or lowered.startswith(".deepdoc")
         or name.startswith(".deepdoc")
     ):

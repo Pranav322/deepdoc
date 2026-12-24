@@ -237,6 +237,7 @@ def descriptive_title(files: list[str], section: str) -> str:
 
 
 __all__ = [
+    "GENERIC_FOLDER_NAMES",
     "SECTION_NAMES",
     "SMALL_GROUP_LINES",
     "PageGroup",

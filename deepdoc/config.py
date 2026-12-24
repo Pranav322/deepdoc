@@ -37,8 +37,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "scan": {
         "max_workers": 8,
         "max_source_bytes": 1_000_000,
-        "max_repo_files": 0,       # 0 = unlimited; warn when exceeded
-        "timeout_seconds": 0,      # 0 = unlimited; abort scan with partial results when exceeded
+        "max_repo_files": 0,  # 0 = unlimited; warn when exceeded
+        "timeout_seconds": 0,  # 0 = unlimited; abort scan with partial results when exceeded
         "build_repo_model": True,
         "persistent_index": True,
     },
@@ -79,7 +79,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Does NOT gate or broaden scanning; the scanner's supported-extension set
     # (see parser/registry.py) is fixed and independent of
     # this list. Adding a language here does not make DeepDoc parse it.
-    "languages": ["python", "javascript", "typescript", "go", "php", "vue", "java", "rust", "csharp"],
+    "languages": [
+        "python",
+        "javascript",
+        "typescript",
+        "go",
+        "php",
+        "vue",
+        "java",
+        "rust",
+        "csharp",
+    ],
     # Descriptive only, like `languages` above — names the frameworks in the
     # generation prompt. Does not gate or broaden detection.
     "frameworks": [],

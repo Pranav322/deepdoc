@@ -337,9 +337,7 @@ class PipelineV2:
         stats["pages_planned"] = len(plan.pages)
         self._print_coverage(scan, plan)
 
-        gen_results = self._generate_pages(
-            scan, plan, phase_timings, force=not resumed
-        )
+        gen_results = self._generate_pages(scan, plan, phase_timings, force=not resumed)
         generation_summary = summarize_generation_results(gen_results)
         self._record_generation_stats(stats, generation_summary)
         self._link_glossary_if_available()

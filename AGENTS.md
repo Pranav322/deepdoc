@@ -14,7 +14,7 @@ you can read straight from the code do not belong here.
 - The worktree may be dirty. Never revert changes you didn't make.
 
 ## What this repo is
-- `deepdoc` (v0.7.5): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
+- `deepdoc` (v0.7.6): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
   scans a codebase, plans a set of doc pages with an LLM, generates them, and
   builds a static Next.js + Fumadocs site with an optional chatbot.
 - Output goes to `deepdoc-docs/` (Markdown) and `deepdoc-site/` (site; `next build`
@@ -114,6 +114,8 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   ASP.NET and Rust routing.
 
 ### Generation and quality
+- `setup_wizard.py` turns a model name into settings with LiteLLM lookups. Do not add
+  provider tables elsewhere, and never write a model to the config that nobody chose.
 - `llm/token_budget.py` owns model capabilities and token counting. An unknown
   model falls back loudly (`RuntimeWarning`), never silently. Capability lookup
   must not call a provider.

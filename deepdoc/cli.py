@@ -19,6 +19,7 @@ import time
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -39,6 +40,14 @@ from .cli_workflows import (
 )
 from .config import CONFIG_FILE, DEFAULT_CONFIG, find_config, load_config, save_config
 from .llm import resolve_completion_capabilities
+from .setup_wizard import (
+    MODEL_EXAMPLES,
+    check_connection,
+    provider_with_key,
+    qualify_model,
+    resolve_settings,
+    suggested_model,
+)
 from .output_safety import (
     assert_safe_for_generation,
     inspect_output_root,
@@ -164,13 +173,26 @@ def _autoload_repo_env(start: Path) -> Path | None:
     "--provider",
     default="",
     show_default=False,
-    help="LLM provider (openai, anthropic, azure, ollama, or any LiteLLM alias). Required.",
+    help="LLM provider. Only needed when the model name does not say it, for example "
+    "for an Azure deployment.",
 )
 @click.option(
     "--model",
     default="",
     show_default=False,
-    help="Model name to store in config. If omitted, DeepDoc picks a provider-specific default.",
+    help=f"Model that writes the docs, for example: {MODEL_EXAMPLES}. "
+    "Asked for when omitted.",
+)
+@click.option(
+    "--base-url",
+    default=None,
+    help="Endpoint of an Azure resource or of another compatible server.",
+)
+@click.option("--api-version", default=None, help="Azure API version.")
+@click.option(
+    "--base-model",
+    default=None,
+    help="Real model behind an Azure deployment, for example gpt-5.4-mini.",
 )
 @click.option(
     "--output-dir",
@@ -198,6 +220,9 @@ def init(
     description,
     provider,
     model,
+    base_url,
+    api_version,
+    base_model,
     output_dir,
     site_dir,
     with_chatbot,
@@ -206,125 +231,88 @@ def init(
     llm_tpm,
     context_window_tokens,
 ):
-    """Initialize DeepDoc in the current repository.
+    """Set up DeepDoc in the current repository.
 
-    This command creates `.deepdoc.yaml` and fills in sensible defaults for the chosen provider.
+    Asks which model to use and works out the rest: the provider, the API key it
+    needs and the size of its context window. Writes `.deepdoc.yaml`.
 
     \b
     Examples:
       deepdoc init
-      deepdoc init --provider openai --model gpt-4o
-      deepdoc init --provider ollama --model ollama/llama3.2
-      deepdoc init --output-dir documentation
+      deepdoc init --model claude-sonnet-5-5
+      deepdoc init --model ollama/llama3.2
+      deepdoc init --model azure/my-deployment --base-model gpt-5.4-mini
     """
     cwd = Path.cwd()
-
-    if not provider:
-        raise click.UsageError(
-            "\n\n"
-            "  --provider is required. Choose the LLM provider you want to use:\n\n"
-            "    deepdoc init --provider openai\n"
-            "    deepdoc init --provider anthropic\n"
-            "    deepdoc init --provider azure\n"
-            "    deepdoc init --provider ollama\n\n"
-            "  Any LiteLLM-compatible provider works. See:\n"
-            "    https://docs.litellm.ai/docs/providers"
-        )
+    interactive = _is_interactive()
 
     if (cwd / CONFIG_FILE).exists():
-        console.print(
-            f"[yellow]⚠ {CONFIG_FILE} already exists. Overwrite?[/yellow] (y/N) ",
-            end="",
-        )
-        if input().strip().lower() != "y":
-            console.print("[dim]Aborted.[/dim]")
+        if not interactive:
+            raise click.ClickException(
+                f"{CONFIG_FILE} already exists. Change it with `deepdoc config set`, "
+                "or delete it and run init again."
+            )
+        if not click.confirm(f"{CONFIG_FILE} already exists. Overwrite?"):
+            console.print("[dim]Nothing was changed.[/dim]")
             return
 
-    # Provider defaults
-    provider_defaults = {
-        "anthropic": ("claude-sonnet-4-20250514", "ANTHROPIC_API_KEY"),
-        "openai": ("gpt-4o", "OPENAI_API_KEY"),
-        "ollama": ("ollama/llama3.2", None),
-        "azure": ("azure/gpt-4o", "AZURE_API_KEY"),
-        "google": ("gemini/gemini-2.0-flash", "GEMINI_API_KEY"),
-        "gemini": ("gemini/gemini-2.0-flash", "GEMINI_API_KEY"),
-    }
-    default_model, default_key_env = provider_defaults.get(
-        provider, ("", "DEEPDOC_LLM_API_KEY")
-    )
-    resolved_model = model or default_model
-
-    interactive = bool(sys.stdin.isatty())
-
-    def _limit(value, prompt: str, default: int) -> int:
-        if value is not None:
-            return int(value)
-        if interactive:
-            return int(
-                click.prompt(prompt, type=int, default=default, show_default=True)
+    if not model:
+        if not interactive:
+            raise click.UsageError(
+                "--model is required when init cannot ask for it.\n"
+                f"Examples: {MODEL_EXAMPLES}"
             )
-        return default
+        known_provider = {"google": "gemini"}.get(provider, provider)
+        suggestion = suggested_model(known_provider or provider_with_key())
+        if known_provider == "azure":
+            question = "Name of your Azure deployment"
+        else:
+            question = "Which model should write the docs?"
+            click.secho(f"For example: {MODEL_EXAMPLES}", dim=True)
 
-    llm_max_concurrency = _limit(
-        llm_max_concurrency,
-        "Maximum concurrent documentation LLM requests",
-        6,
+        def known_model(answer: str) -> str:
+            try:
+                qualify_model(answer, provider)
+            except click.UsageError as exc:  # Ask again instead of giving up.
+                raise click.BadParameter(exc.message) from exc
+            return answer
+
+        model = click.prompt(
+            question, default=suggestion or None, value_proc=known_model
+        )
+
+    settings = resolve_settings(
+        model,
+        provider,
+        base_url=base_url,
+        api_version=api_version,
+        base_model=base_model,
+        context_window_tokens=context_window_tokens,
+        ask=click.prompt if interactive else None,
     )
-    llm_rpm = _limit(llm_rpm, "Documentation LLM requests per minute", 60)
-    llm_tpm = _limit(llm_tpm, "Documentation LLM tokens per minute", 250000)
-    if context_window_tokens is None and interactive:
-        raw_context = click.prompt(
-            "Model context window in tokens (blank = auto-detect)",
-            default="",
-            show_default=False,
-        ).strip()
-        context_window_tokens = int(raw_context) if raw_context else None
-
-    if context_window_tokens is None:
-        # resolve_completion_capabilities no longer hard-fails on an unknown
-        # model — it assumes a conservative default (fail-loud-but-continue).
-        # For init we want that default written EXPLICITLY into the config so
-        # it's visible and editable, and so generation never re-warns.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            caps = resolve_completion_capabilities(resolved_model, {})
-        if caps.source == "fallback_default":
-            if interactive:
-                context_window_tokens = click.prompt(
-                    "LiteLLM could not resolve this model. Context window in tokens",
-                    type=click.IntRange(1024),
-                    default=caps.context_window_tokens,
-                )
-            else:
-                context_window_tokens = caps.context_window_tokens
-                click.echo(
-                    f"Note: '{resolved_model}' is unknown to LiteLLM — wrote a default "
-                    f"context window of {caps.context_window_tokens} tokens to your config. "
-                    "Edit llm.context_window_tokens if your model's window differs."
-                )
 
     cfg = deepcopy(DEFAULT_CONFIG)
     cfg["project_name"] = name or cwd.name
     cfg["description"] = description
     cfg["output_dir"] = output_dir
     cfg["site_dir"] = site_dir
-    cfg["llm"]["provider"] = provider
-    cfg["llm"]["model"] = resolved_model
-    cfg["llm"]["context_window_tokens"] = context_window_tokens
-    cfg["llm"]["rate_limits"] = {
-        "max_concurrency": llm_max_concurrency,
-        "requests_per_minute": llm_rpm,
-        "tokens_per_minute": llm_tpm,
-        "adaptive_backoff": True,
-    }
-    if default_key_env:
-        cfg["llm"]["api_key_env"] = default_key_env
-    if provider == "ollama":
-        cfg["llm"]["base_url"] = "http://localhost:11434"
-        cfg["llm"]["api_key_env"] = ""
-    if provider == "azure":
-        cfg["llm"]["base_url"] = "https://<your-resource>.openai.azure.com"
-        cfg["llm"]["api_version"] = "2024-02-01"
+    cfg["llm"].update(
+        provider=settings.provider,
+        model=settings.model,
+        api_key_env=settings.api_key_env,
+        base_url=settings.base_url,
+        api_version=settings.api_version,
+        base_model=settings.base_model,
+        context_window_tokens=settings.context_window_tokens,
+        rate_limits={
+            "max_concurrency": llm_max_concurrency or 6,
+            "requests_per_minute": llm_rpm or 60,
+            "tokens_per_minute": llm_tpm or 250000,
+            "adaptive_backoff": True,
+        },
+    )
+    if not settings.temperature_supported:
+        cfg["llm"]["temperature"] = None
     if with_chatbot:
         from .chatbot.settings import DEFAULT_CHATBOT_CONFIG
 
@@ -345,53 +333,63 @@ def init(
         ],
     )
 
-    next_steps = [
-        "  1. Review config:     [bold]deepdoc config show[/bold]",
+    window = (
+        f"{settings.known_window:,} tokens"
+        if settings.known_window
+        else f"{settings.context_window_tokens:,} tokens (assumed, LiteLLM does not "
+        "know this model; change llm.context_window_tokens if it is wrong)"
+    )
+    lines = [
+        f"  Model:           [cyan]{escape(settings.model)}[/cyan]",
+        f"  Provider:        [cyan]{escape(settings.provider)}[/cyan]",
+        f"  Context window:  [cyan]{window}[/cyan]",
     ]
-    if provider == "azure":
-        next_steps.append(
-            "  2. Edit [cyan].deepdoc.yaml[/cyan] and fill in Azure-specific fields:"
-        )
-        next_steps.append(
-            "       [bold]llm.base_url[/bold]    → your Azure OpenAI endpoint URL"
-        )
-        next_steps.append(
-            "       [bold]llm.api_version[/bold] → Azure API version (e.g. 2024-02-01)"
-        )
-        next_steps.append(
-            "       [bold]llm.model[/bold]       → your deployment name (e.g. azure/my-gpt4o)"
-        )
-        next_steps.append(
-            f"  3. Set your API key:  [bold]export {cfg['llm']['api_key_env']}=...[/bold]"
-        )
-        next_steps.append("  4. Generate docs:     [bold]deepdoc generate[/bold]")
-        next_steps.append("  5. Preview locally:   [bold]deepdoc serve[/bold]")
-    elif provider == "ollama":
-        next_steps.append("  2. Make sure Ollama is running locally")
-        next_steps.append("  3. Generate docs:     [bold]deepdoc generate[/bold]")
-        next_steps.append("  4. Preview locally:   [bold]deepdoc serve[/bold]")
-    else:
-        key_env = cfg["llm"].get("api_key_env") or "DEEPDOC_LLM_API_KEY"
-        next_steps.append(f"  2. Set your API key:  [bold]export {key_env}=...[/bold]")
-        next_steps.append("  3. Generate docs:     [bold]deepdoc generate[/bold]")
-        next_steps.append("  4. Preview locally:   [bold]deepdoc serve[/bold]")
-    if with_chatbot:
-        next_steps.append(
-            "  [dim]Chatbot reuses the key above; embeddings run locally via "
-            "fastembed. See the README for advanced configs.[/dim]"
+    if settings.base_url:
+        lines.append(f"  Endpoint:        [cyan]{escape(settings.base_url)}[/cyan]")
+    if settings.api_key_env:
+        state = "missing" if settings.missing else "found"
+        lines.append(
+            f"  API key:         [cyan]{settings.api_key_env}[/cyan] ({state})"
         )
 
+    steps = [f"export {variable}=..." for variable in settings.missing]
+    if "<your-resource>" in (settings.base_url or ""):
+        steps.append("deepdoc config set llm.base_url https://YOUR-RESOURCE...")
+    steps += ["deepdoc generate", "deepdoc serve"]
     console.print(
         Panel.fit(
-            f"[bold green]✓ DeepDoc initialized![/bold green]\n\n"
-            f"Config saved to [cyan]{CONFIG_FILE}[/cyan]\n"
-            f"Docs will be generated to [cyan]{output_dir}/[/cyan]\n"
-            f"Site will be generated to [cyan]{site_dir}/[/cyan]\n\n"
-            f"[dim]Next steps:[/dim]\n" + "\n".join(next_steps),
+            f"[bold green]✓ Saved to {CONFIG_FILE}[/bold green]\n\n"
+            + "\n".join(lines)
+            + "\n\n[dim]Next:[/dim]\n"
+            + "\n".join(f"  [bold]{escape(step)}[/bold]" for step in steps),
             title="DeepDoc",
             border_style="green",
         )
     )
+
+    if (
+        interactive
+        and not settings.missing
+        and "<your-resource>" not in (settings.base_url or "")
+        and click.confirm(
+            "Send one short request to check that it works?", default=True
+        )
+    ):
+        problem = check_connection(cfg)
+        if problem:
+            console.print(
+                f"[red]✗ The model did not answer:[/red] {escape(problem)}\n"
+                f"[dim]The settings are saved in {CONFIG_FILE}. Correct them there or run "
+                "`deepdoc init` again.[/dim]"
+            )
+        else:
+            console.print(
+                "[green]✓ The model answered. You are ready to generate.[/green]"
+            )
+
+
+def _is_interactive() -> bool:
+    return bool(sys.stdin.isatty())
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -502,6 +500,16 @@ def generate(
       4. API Ref     Stage OpenAPI assets for the API reference page
       5. Build      Write the Next.js + Fumadocs site scaffold
     """
+    if find_config() is None and _is_interactive():
+        console.print(
+            "[cyan]This repository is not set up yet. Let's do that first.[/cyan]"
+        )
+        click.get_current_context().invoke(init)
+        key = load_config(find_config())["llm"].get("api_key_env")
+        if key and not os.environ.get(key):
+            return  # The next steps above say how to set it.
+        if not click.confirm("Generate the docs now?", default=True):
+            return
     cfg = _prepare_generate_config(
         deepcopy(_load_or_exit()),
         docs_path=docs_path,

@@ -34,6 +34,7 @@ from .persistence.io import (
 )
 from .persistence.ledger import (
     begin_generation,
+    finished_pages,
     pending_pages,
     _doc_quality_requires_regeneration,
     _fallback_doc_path,

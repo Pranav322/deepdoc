@@ -490,3 +490,27 @@ def test_generate_fails_when_the_chatbot_index_fails(project, monkeypatch) -> No
     result = project.run("generate")
     assert result.exit_code == 1
     assert "index offline" in result.output
+
+
+def test_update_after_a_failed_page_does_not_pay_for_the_others(project) -> None:
+    project.ok("generate")
+    project.failing = {"Page: Workflow"}
+    failed = project.run("update")
+    assert failed.exit_code == 1 and "1 page(s) failed: workflow" in failed.output
+    first = project.calls.count("page")
+    project.failing = set()
+    source = (project.root / "orders.py").read_text()
+
+    # The same commit again: nothing in the source changed.
+    project.calls.clear()
+    result = CliRunner().invoke(main, ["update"])
+
+    assert result.exit_code == 0, result.output
+    assert (project.root / "orders.py").read_text() == source
+    assert "Keeping" in result.output
+    assert project.calls.count("page") == 1 < first
+    state = load_sync_state(project.root)
+    assert state["last_synced_commit"] == project.head.hexsha
+    # A new commit is documented on every page again.
+    project.ok("update")
+    assert project.calls.count("page") >= 2

@@ -22,8 +22,7 @@ You need Python 3.10+ and Node.js 18+.
 ```bash
 pip install deepdoc
 cd your-project
-deepdoc init --provider anthropic
-export ANTHROPIC_API_KEY=sk-ant-...
+deepdoc init           # asks which model to use, and tells you which key it needs
 deepdoc generate
 deepdoc serve          # http://localhost:3000
 ```

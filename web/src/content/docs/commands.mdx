@@ -25,25 +25,31 @@ Ten commands. Only two of them call an LLM.
 Creates `.deepdoc.yaml` in the current repository.
 
 ```bash
-deepdoc init --provider anthropic
+deepdoc init
 ```
 
-`--provider` is required. Everything else has a sensible default.
+Asks which model should write the docs. The provider, the API key variable and the
+context window follow from the name. If the key is already set, it offers to send one
+short request to check the connection. `deepdoc generate` starts this setup by itself in
+a repository without a config.
+
+In a script, where it cannot ask, name the model:
+
+```bash
+deepdoc init --model claude-sonnet-5-5
+```
 
 | Flag | Description |
 |---|---|
-| `--provider` | `anthropic`, `openai`, `azure`, `ollama`, or any LiteLLM alias |
-| `--model` | Defaults to a sensible model for the provider |
+| `--model` | Model that writes the docs. Required in scripts |
+| `--provider` | Only needed when the model name does not say it |
+| `--base-url` / `--api-version` | Azure endpoint and API version, or another compatible server |
+| `--base-model` | Real model behind an Azure deployment |
 | `--name` / `--description` | Project name and description; default to the directory name |
 | `--output-dir` / `--site-dir` | Default `deepdoc-docs` and `deepdoc-site` |
 | `--with-chatbot` | Also scaffold the optional Q&A backend |
 | `--llm-max-concurrency` / `--llm-rpm` / `--llm-tpm` | Rate limits |
 | `--context-window-tokens` | Override the detected context window |
-
-<Callout>
-  For Google Gemini, run `init` with any provider and then set the model with
-  `deepdoc config set`. See [Providers](/docs/providers).
-</Callout>
 
 ---
 

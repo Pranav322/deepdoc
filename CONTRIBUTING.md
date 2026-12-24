@@ -57,7 +57,7 @@ For optional chatbot dependencies, run `python -m pip install -e ".[chatbot]"`. 
 **Optional real generation** uses a provider and may incur charges. For example, with `OPENAI_API_KEY` set in your environment, run these commands in a repository you want to document.
 
 ```bash
-deepdoc init --provider openai
+deepdoc init
 deepdoc generate
 ```
 

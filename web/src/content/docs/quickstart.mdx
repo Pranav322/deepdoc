@@ -18,16 +18,18 @@ You need Python 3.10 or newer and Node.js 18 or newer. The chatbot extra additio
 
     ```bash
     cd your-project
-    deepdoc init --provider anthropic
+    deepdoc init
     ```
 
-    This writes `.deepdoc.yaml`. Set the API key for your provider:
+    It asks which model to use, for example `claude-sonnet-5-5` or `gpt-5.4-mini`, and
+    works out the provider, the context window and the API key it needs. Set the key it
+    names:
 
     ```bash
     export ANTHROPIC_API_KEY=sk-ant-...
     ```
 
-    No key handy? Use [DeepDoc Cloud](/docs/cloud), or run a local model with `--provider ollama`.
+    No key handy? Use [DeepDoc Cloud](/docs/cloud), or answer `ollama/llama3.2` to run a local model.
   </Step>
   <Step>
     ### Generate

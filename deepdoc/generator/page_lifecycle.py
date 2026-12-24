@@ -556,7 +556,7 @@ class PageWorker:
             # Plans name sections like "order_history", which is no heading for a reader.
             title = name.replace("_", " ").strip().capitalize()
             content = re.sub(
-                rf"^(#+ ){re.escape(name)}\s*$", rf"\g<1>{title}", content, flags=re.M
+                rf"^(#+ ){re.escape(name)}[ \t]*$", rf"\g<1>{title}", content, flags=re.M
             )
         content = fix_mermaid_diagrams(content)
         content = fix_diagram_paths(content, self.repo_root, self._repo_file_paths)

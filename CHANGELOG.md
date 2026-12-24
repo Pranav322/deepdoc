@@ -17,7 +17,7 @@ The automated release workflow reads the section that matches the version in
 - An index that was built with another embedding model is not searched. The backend asks you to run `deepdoc update`.
 - The generated backend installs what its local model needs.
 
-**After upgrading:** run `pip install -U "deepdoc[chatbot]"`, then `deepdoc update`, which rebuilds the index. A config from `deepdoc init --with-chatbot` names the old model. It keeps working, and the run shows the command for the fast one.
+**After upgrading:** run `pip install -U "deepdoc[chatbot]"`. If the chatbot has no index yet, it uses the fast model, also when your config still lists the old default. An index that exists stays with the slow model it was built with, and the run shows the command for the fast one.
 
 ## [0.7.6] - 2026-12-24
 

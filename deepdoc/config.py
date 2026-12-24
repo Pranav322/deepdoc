@@ -397,7 +397,32 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     with open(cfg_path) as f:
         user_cfg = yaml.safe_load(f) or {}
 
+    _forget_old_embedding_default(user_cfg, Path(cfg_path).parent)
     return _deep_merge(dict(DEFAULT_CONFIG), user_cfg)
+
+
+def _forget_old_embedding_default(user_cfg: dict[str, Any], root: Path) -> None:
+    """Let configs that only repeat the old, slow embedding default follow the new one.
+
+    Every config that DeepDoc writes contains all defaults, so before 0.7.7 each one
+    named fastembed, whether or not anybody chose it. Newer ones also contain
+    ``model2vec_model``, which makes fastembed in them a choice. An existing index stays
+    with the model it was built with.
+    """
+    chatbot = user_cfg.get("chatbot")
+    embeddings = chatbot.get("embeddings") if isinstance(chatbot, dict) else None
+    if not isinstance(embeddings, dict) or "model2vec_model" in embeddings:
+        return
+    old_default = {
+        "backend": "fastembed",
+        "fastembed_model": "nomic-ai/nomic-embed-text-v1.5",
+        "fastembed_batch_size": 4,
+    }
+    if any(embeddings.get(key) != value for key, value in old_default.items()):
+        return
+    index = root / (chatbot.get("index_dir") or DEFAULT_CONFIG["chatbot"]["index_dir"])
+    if not (index / "code_chunks.jsonl").exists():
+        del embeddings["backend"]
 
 
 def save_config(cfg: dict[str, Any], path: Path) -> None:

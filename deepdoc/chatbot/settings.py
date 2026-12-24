@@ -190,7 +190,7 @@ def service_model_identity(service_cfg: dict[str, Any]) -> str:
     if backend == "fastembed":
         model = service_cfg.get("fastembed_model", model)
     elif backend == FAST_BACKEND:
-        model = service_cfg.get("model2vec_model", FAST_MODEL)
+        model = service_cfg.get("model2vec_model") or FAST_MODEL
     return "|".join(
         [
             backend,

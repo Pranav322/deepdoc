@@ -5,16 +5,19 @@ from __future__ import annotations
 import sys
 from types import SimpleNamespace
 
+from click.testing import CliRunner
 import pytest
+import yaml
 
 from deepdoc.chatbot.indexer import ChatbotIndexer
 from deepdoc.chatbot.local_models import local_model_notice, score_bands
-from deepdoc.chatbot.persistence import load_corpus, save_corpus
+from deepdoc.chatbot.persistence import corpus_paths, load_corpus, save_corpus
 from deepdoc.chatbot.providers import StaticEmbeddingClient, build_embedding_client
 from deepdoc.chatbot.service import ChatbotQueryService
 from deepdoc.chatbot.settings import get_chatbot_cfg, service_model_identity
 from deepdoc.chatbot.types import ChunkRecord
-from deepdoc.config import DEFAULT_CONFIG
+from deepdoc.cli import main
+from deepdoc.config import DEFAULT_CONFIG, load_config
 
 _CFG = {"chatbot": {"enabled": True}}
 _ACCURATE = {"chatbot": {"enabled": True, "embeddings": {"backend": "fastembed"}}}
@@ -57,7 +60,8 @@ def test_model_is_loaded_once_and_not_downloaded_again(monkeypatch) -> None:
             loads.append((name, options))
             return cls()
 
-        def encode(self, texts):
+        def encode(self, texts, max_length):
+            assert max_length is None
             return [[3.0, 4.0] for _ in texts]
 
     monkeypatch.setitem(sys.modules, "model2vec", SimpleNamespace(StaticModel=_Model))
@@ -129,3 +133,77 @@ def test_each_model_has_its_own_score_range() -> None:
     assert score_bands({"backend": "model2vec"}).out_of_scope == 0.18
     for backend in ("fastembed", "litellm"):
         assert score_bands({"backend": backend}).out_of_scope == 0.35
+
+
+def _old_config(root, **embeddings):
+    values = {
+        "backend": "fastembed",
+        "fastembed_model": "nomic-ai/nomic-embed-text-v1.5",
+        "fastembed_batch_size": 4,
+        **embeddings,
+    }
+    path = root / ".deepdoc.yaml"
+    path.write_text(yaml.dump({"chatbot": {"enabled": False, "embeddings": values}}))
+    return path
+
+
+def _set(root, monkeypatch, key, value):
+    monkeypatch.chdir(root)
+    result = CliRunner().invoke(main, ["config", "set", key, value])
+    assert result.exit_code == 0, result.output
+
+
+def test_untouched_old_default_moves_to_the_fast_model(tmp_path, monkeypatch) -> None:
+    path = _old_config(tmp_path)
+    _set(tmp_path, monkeypatch, "chatbot.enabled", "true")
+    chatbot = load_config(path)["chatbot"]
+    assert chatbot["enabled"] is True
+    assert chatbot["embeddings"]["backend"] == "model2vec"
+
+
+def test_choosing_the_accurate_model_in_an_old_config_sticks(
+    tmp_path, monkeypatch
+) -> None:
+    path = _old_config(tmp_path)
+    _set(tmp_path, monkeypatch, "chatbot.embeddings.backend", "fastembed")
+    assert load_config(path)["chatbot"]["embeddings"]["backend"] == "fastembed"
+
+
+def test_other_choices_and_existing_indexes_are_kept(tmp_path) -> None:
+    path = _old_config(tmp_path, fastembed_model="BAAI/bge-m3")
+    assert load_config(path)["chatbot"]["embeddings"]["backend"] == "fastembed"
+    path = _old_config(tmp_path)
+    save_corpus(tmp_path / ".deepdoc" / "chatbot", "code", [_record("a")], [[1.0]])
+    assert load_config(path)["chatbot"]["embeddings"]["backend"] == "fastembed"
+
+
+def test_interrupted_save_never_leaves_a_wrong_vector(tmp_path, monkeypatch) -> None:
+    _indexer(tmp_path)._save_records("code", [_record("a")])
+    with monkeypatch.context() as patch:
+
+        def stop(*_):
+            raise KeyboardInterrupt
+
+        patch.setattr("deepdoc.chatbot.persistence._atomic_save_numpy", stop)
+        with pytest.raises(KeyboardInterrupt):
+            _indexer(tmp_path)._save_records("code", [_record("bb")])
+    retry = _indexer(tmp_path)
+    assert retry._corpus_needs_rebuild("code")
+    retry._save_records("code", [_record("bb")])
+    assert load_corpus(retry.index_dir, "code")[1][0][0] == 2.0
+
+
+@pytest.mark.parametrize("broken", ["other model", "no metadata"])
+def test_every_part_of_the_index_must_fit(tmp_path, broken) -> None:
+    index = tmp_path / ".deepdoc" / "chatbot"
+    names = [
+        service_model_identity(get_chatbot_cfg(cfg)["embeddings"])
+        for cfg in (_CFG, _ACCURATE)
+    ]
+    save_corpus(index, "code", [_record("a")], [[1.0]], {"embedding_model": names[0]})
+    save_corpus(index, "symbol", [_record("a")], [[1.0]], {"embedding_model": names[1]})
+    if broken == "no metadata":
+        corpus_paths(index, "symbol")["meta"].unlink()
+    cfg = {**_CFG, "llm": {"provider": "openai", "model": "gpt-4o"}}
+    with pytest.raises(RuntimeError, match="deepdoc update"):
+        ChatbotQueryService(tmp_path, cfg, llm=object())

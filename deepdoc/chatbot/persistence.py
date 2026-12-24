@@ -100,6 +100,9 @@ def save_corpus(
 ) -> None:
     ensure_index_dir(index_dir)
     paths = corpus_paths(index_dir, corpus)
+    # The metadata says that everything else belongs together, so it goes first and
+    # comes back last. Without it, an interrupted save is built again.
+    paths["meta"].unlink(missing_ok=True)
     lines = [json.dumps(record.to_dict(), sort_keys=True) for record in records]
     atomic_write_text(paths["chunks"], "\n".join(lines) + ("\n" if lines else ""))
 
@@ -114,8 +117,8 @@ def save_corpus(
     except Exception:
         atomic_write_text(paths["vectors"], json.dumps(vectors))
         write_vector_index(paths["index"], vectors)
-    atomic_write_json(paths["meta"], meta or {})
     save_lexical_corpus(index_dir, corpus, records)
+    atomic_write_json(paths["meta"], meta or {})
 
 
 def save_lexical_corpus(
@@ -274,7 +277,8 @@ def save_source_archive(
     Path(tmp_name).unlink(missing_ok=True)
     tmp_path = Path(tmp_name)
     entry_by_path = {
-        entry.file_path: entry for entry in (entries or _catalog_for_archive(archive_data))
+        entry.file_path: entry
+        for entry in (entries or _catalog_for_archive(archive_data))
     }
     try:
         conn = sqlite3.connect(tmp_path)
@@ -611,7 +615,9 @@ def build_index_manifest(index_dir: Path) -> dict[str, Any]:
             "chunk_file": paths["chunks"].name,
             "vector_file": paths["vectors"].name,
             "faiss_file": paths["index"].name,
-            "record_count": len([line for line in chunk_text.splitlines() if line.strip()]),
+            "record_count": len(
+                [line for line in chunk_text.splitlines() if line.strip()]
+            ),
             "content_hash": _sha256_text(chunk_text),
             "schema_version": meta.get("schema_version"),
             "embedding_model": meta.get("embedding_model"),
@@ -633,10 +639,7 @@ def build_index_manifest(index_dir: Path) -> dict[str, Any]:
         "record_count": len(catalog_entries),
         "content_hash": _sha256_text(
             json.dumps(
-                [
-                    [entry.file_path, entry.content_hash]
-                    for entry in catalog_entries
-                ],
+                [[entry.file_path, entry.content_hash] for entry in catalog_entries],
                 sort_keys=True,
             )
         ),

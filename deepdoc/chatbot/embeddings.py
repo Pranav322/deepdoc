@@ -105,7 +105,10 @@ def embed_static(texts: list[str], model: str) -> Any:
         _static_model_cache[model] = StaticModel.from_pretrained(
             model, force_download=False
         )
-    return _normalize_embedding_rows(_static_model_cache[model].encode(texts))
+    # The text was already fitted, so the model must not cut it a second time.
+    return _normalize_embedding_rows(
+        _static_model_cache[model].encode(texts, max_length=None)
+    )
 
 
 # ── fastembed backend ──────────────────────────────────────────────────────────

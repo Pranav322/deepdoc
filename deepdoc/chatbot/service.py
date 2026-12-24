@@ -22,6 +22,7 @@ from ..persistence_v2 import load_plan
 from ..source_metadata import classify_source_kind
 from .local_models import score_bands
 from .persistence import (
+    CORPUS_FILES,
     corpus_paths,
     load_corpus,
     load_source_archive,
@@ -158,17 +159,26 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             self._index_doc_record("repo_doc", idx, record)
 
     def _require_matching_index(self) -> None:
-        """Vectors of two models cannot be compared, so refuse instead of guessing."""
-        path = corpus_paths(self.index_dir, "code")["meta"]
-        try:
-            built_with = json.loads(path.read_text(encoding="utf-8"))["embedding_model"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return
-        if built_with != service_model_identity(self.chat_cfg["embeddings"]):
-            raise RuntimeError(
-                "The chatbot index was built with a different embedding model than the "
-                "one configured now. Run `deepdoc update` to rebuild it."
-            )
+        """Vectors of two models cannot be compared, so refuse instead of guessing.
+
+        Every part is checked, because a stopped rebuild leaves parts of both models.
+        """
+        expected = service_model_identity(self.chat_cfg["embeddings"])
+        for corpus in CORPUS_FILES:
+            paths = corpus_paths(self.index_dir, corpus)
+            if not paths["chunks"].exists() or not paths["chunks"].stat().st_size:
+                continue
+            try:
+                meta = json.loads(paths["meta"].read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise RuntimeError(
+                    "The chatbot index is incomplete. Run `deepdoc update` to rebuild it."
+                ) from None
+            if meta.get("embedding_model", expected) != expected:
+                raise RuntimeError(
+                    "The chatbot index was built with a different embedding model than "
+                    "the one configured now. Run `deepdoc update` to rebuild it."
+                )
 
     # Minimum score for a hit to appear as a citation. The OOD gate handles
     # out-of-scope answers; this filter prevents weak lexical/coincidental hits

@@ -14,7 +14,7 @@ The automated release workflow reads the section that matches the version in
 - Pages no longer name endpoints that do not exist. Pages about a feature were asked to list endpoints without being given them, so some paths were made up from class names. They now get the real routes, and a path that the code does not have is corrected or removed before the page is saved.
 - API pages know which endpoints matter: how much logic a handler has, and how many files in the repository use its path. The model documents the important ones in full, lists simple ones in a table and can leave out the rest.
 - Each endpoint has one API page as its reference. It could be handed to several pages, and then be missing from all of them.
-- In very large files, the model sees the handlers a page is about. It saw the first ones in the file, which left pages with "unknown" fields and empty examples.
+- API pages start from the code of the endpoints they document, also when a handler is written inline. On pages with many or very large files that code was missing, which left "unknown" fields and empty examples.
 - API pages with many endpoints may be longer.
 
 ### Outline
@@ -22,6 +22,8 @@ The automated release workflow reads the section that matches the version in
 - DeepDoc looks at the whole outline once before writing: it renames pages called after a file or class, gives the sidebar a few clear sections, and joins pages that would explain the same thing.
 - Sidebar sections are never file names such as `docs-architecture-md`, and a group no longer repeats the name of its section.
 - Certificates, keys, logs, HTML templates and stylesheets do not get a page of their own.
+- A page is judged by how much product code it covers, not by how many test files it lists. In a project with many tests, pages about its core could turn into "Testing" or "Examples".
+- The glossary is never merged into the testing page.
 
 ### Writing
 

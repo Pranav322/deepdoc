@@ -372,9 +372,8 @@ def _collapse_supporting_pages(plan: DocPlan, scan: RepoScan, *, keep: bool) -> 
     areas: dict[str, list[DocBucket]] = defaultdict(list)
     for bucket in plan.buckets:
         if (
-            bucket.publication_tier == "supporting"
-            and not _is_fixed(bucket)
-            and not _is_onboarding(bucket)
+            # A glossary or setup guide is not a testing page, whatever files it lists.
+            extra_kind(bucket) == "supporting" and not _is_fixed(bucket)
         ):
             areas[bucket.section].append(bucket)
     if not keep:

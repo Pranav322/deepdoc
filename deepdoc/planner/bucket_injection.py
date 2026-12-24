@@ -523,6 +523,8 @@ def _add_supporting_files(plan: DocPlan, scan: RepoScan, files: list[str]) -> No
                 b
                 for b in plan.buckets
                 if b.publication_tier == "supporting"
+                and "glossary" not in b.slug
+                and b.bucket_type not in {"setup", "start_here_setup"}
                 and supporting_section_for_kinds(b.source_kind_summary) == section
             ),
             None,

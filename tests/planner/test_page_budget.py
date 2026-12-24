@@ -440,3 +440,16 @@ def test_page_about_tests_stays_a_testing_page() -> None:
     page = make_bucket("Quality Gates", "quality", list(lines))
     plan = _assign_publication_tiers(make_plan([page]), _scan(lines), {})
     assert [b.publication_tier for b in plan.buckets] == ["supporting"]
+
+
+def test_glossary_never_becomes_the_testing_page() -> None:
+    tests = {f"tests/test_{n}.py": 300 for n in range(6)}
+    lines = {"src/core.py": 3000, **tests}
+    glossary = make_bucket("Domain Glossary", "domain-glossary", list(tests)[:3])
+    page = make_bucket("Command Runtime", "runtime", ["src/core.py", *list(tests)[3:]])
+    plan = _assign_publication_tiers(make_plan([glossary, page]), _scan(lines), {})
+    fit_page_budget(plan, _scan(lines), {})
+    titles = {bucket.slug: bucket.title for bucket in plan.buckets}
+    assert titles["domain-glossary"] == "Domain Glossary"
+    assert plan.buckets[0].owned_files == list(tests)[:3]
+    assert "Testing" in titles.values()

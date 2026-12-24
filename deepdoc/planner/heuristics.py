@@ -18,6 +18,7 @@ from .common import (
 from ..llm import is_retryable_llm_error
 from ..v2_models import build_bucket_semantic_id
 from .bucket_refinement import (
+    _central_files,
     _proposal_bucket_tokens,
     _is_low_value_utility_bucket,
     _is_incidental_http_bucket,
@@ -37,6 +38,7 @@ from .bucket_refinement import (
 )
 from .bucket_injection import (
     _inject_start_here_and_debug_buckets,
+    _is_high_trust_path,
     _inject_research_context_buckets,
     _assign_publication_tiers,
     _canonical_section_for_bucket,
@@ -100,7 +102,12 @@ _PLANNER_RETRY_SECONDS = 3.0
 
 
 def _llm_step(llm: LLMClient, system: str, prompt: str, step_name: str) -> dict | None:
-    """Run one planning step, retrying transient errors and unusable responses."""
+    """Run one planning step, retrying transient errors and unusable responses.
+
+    Long plans tend to repeat the same JSON mistake, so a malformed answer is retried
+    in the provider's JSON mode instead of simply being asked for again.
+    """
+    complete = llm.complete
     for attempt in range(1, _PLANNER_ATTEMPTS + 1):
         last = attempt == _PLANNER_ATTEMPTS
         telemetry = getattr(llm, "telemetry", None)
@@ -111,7 +118,7 @@ def _llm_step(llm: LLMClient, system: str, prompt: str, step_name: str) -> dict 
         )
         try:
             with operation:
-                response = llm.complete(system, prompt)
+                response = complete(system, prompt)
         except LLMOutputTruncatedError:
             raise
         except Exception as e:
@@ -132,6 +139,7 @@ def _llm_step(llm: LLMClient, system: str, prompt: str, step_name: str) -> dict 
             )
             if last:
                 return None
+            complete = getattr(llm, "complete_json", llm.complete)
         if telemetry is not None:
             telemetry.counter("planner.retries")
         console.print(
@@ -582,7 +590,11 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
     assigned_files: set[str] = set()
 
     # ── Architecture/Overview ────────────────────────────────────────────
-    overview_files = scan.entry_points[:5] + scan.config_files[:3]
+    entry_points = [f for f in scan.entry_points if _is_high_trust_path(scan, f)]
+    config_files = [f for f in scan.config_files if _is_high_trust_path(scan, f)]
+    overview_files = list(
+        dict.fromkeys(entry_points[:3] + _central_files(scan) + config_files[:3])
+    )
     buckets.append(
         DocBucket(
             bucket_type="architecture",

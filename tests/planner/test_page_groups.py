@@ -81,6 +81,13 @@ def test_fallback_plan_has_no_folder_named_pages() -> None:
     assert len({b.slug for b in plan.buckets}) == len(plan.buckets)
 
 
+def test_fallback_introduction_ignores_fixture_entry_points() -> None:
+    lines = _monorepo_lines()
+    scan = _make_scan(file_summaries=dict.fromkeys(lines, "s"), file_line_counts=lines)
+    scan.entry_points = ["tests/fixtures/go_app/main.go", "product/cli.py"]
+    assert _fallback_plan(scan, {}).buckets[0].owned_files == ["product/cli.py"]
+
+
 def test_folder_titles_are_renamed_without_changing_slugs() -> None:
     plan = make_plan(
         [
@@ -106,6 +113,26 @@ def test_page_budget_follows_source_lines_not_file_count() -> None:
     ]
     lines = {"big.py": 20_000, "a.py": 20, "b.py": 20, "c.py": 20}
     assert _allocate_page_budgets(units, 12, lines) == [11, 1]
+
+
+class _JsonModeLLM:
+    """Repeats the same malformed answer unless JSON mode is requested."""
+
+    def __init__(self) -> None:
+        self.json_calls = 0
+
+    def complete(self, system: str, prompt: str) -> str:
+        return '{"buckets": [{"slug": "a" "title": }]}'
+
+    def complete_json(self, system: str, prompt: str) -> str:
+        self.json_calls += 1
+        return '{"buckets": []}'
+
+
+def test_malformed_plan_is_retried_in_json_mode() -> None:
+    llm = _JsonModeLLM()
+    assert _llm_step(llm, "system", "prompt", "propose") == {"buckets": []}
+    assert llm.json_calls == 1
 
 
 class _ScriptedLLM:

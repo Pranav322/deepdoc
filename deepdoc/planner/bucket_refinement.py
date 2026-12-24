@@ -8,10 +8,13 @@ from .common import (
     LLMClient,
     RepoScan,
     _normalize_tokens,
+    classify_source_kind,
     console,
     json,
 )
 from ..llm import ModelCapabilityError, fit_prompt_sections
+from ..source_metadata import LOW_TRUST_KINDS
+from .unit_boundaries import local_call_edges
 
 
 def _proposal_bucket_tokens(bucket: dict[str, Any]) -> set[str]:
@@ -312,6 +315,22 @@ def _summary_file_score(file_path: str, scan: RepoScan) -> int:
     return score
 
 
+def _central_files(scan: RepoScan, limit: int = 6) -> list[str]:
+    """Product files that call into the most other files: CLIs, pipelines, servers."""
+    if not getattr(scan, "call_graph", None):
+        return []
+    reach: dict[str, set[str]] = {}
+    for caller, callee in local_call_edges(scan):
+        reach.setdefault(caller, set()).add(callee)
+    product = [
+        path
+        for path in reach
+        if scan.source_kind_by_file.get(path, classify_source_kind(path))
+        not in LOW_TRUST_KINDS
+    ]
+    return sorted(product, key=lambda path: (-len(reach[path]), path))[:limit]
+
+
 def _refine_bucket_ownership(
     plan: DocPlan,
     scan: RepoScan,
@@ -326,8 +345,16 @@ def _refine_bucket_ownership(
         hints = bucket.generation_hints or {}
         if not hints.get("is_introduction_page"):
             continue
+        # Models often assign only the README here, which leaves the landing page
+        # with nothing to say about the code itself.
+        candidates = [
+            path
+            for path in {*bucket.owned_files, *_central_files(scan)}
+            if scan.source_kind_by_file.get(path, classify_source_kind(path))
+            not in LOW_TRUST_KINDS
+        ]
         ranked = sorted(
-            set(bucket.owned_files),
+            candidates or set(bucket.owned_files),
             key=lambda path: (-_summary_file_score(path, scan), path),
         )
         keep_count = (
@@ -447,7 +474,11 @@ def _apply_decompose_result(
     if keep_parent:
         overview_bucket = DocBucket(
             bucket_type=bucket.bucket_type,
-            title=f"{bucket.title} Overview",
+            title=(
+                bucket.title
+                if bucket.title.endswith("Overview")
+                else f"{bucket.title} Overview"
+            ),
             slug=bucket.slug,
             section=nav_section,
             description=f"Overview of {bucket.title} — how the sub-components fit together",

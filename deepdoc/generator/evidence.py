@@ -17,7 +17,7 @@ from ..scanner import _classify_file_role
 from . import evidence_contexts as contexts
 from .evidence_budget import evidence_limits, fit_contexts
 from .evidence_format import FileEvidenceCard, SourceFormatter, format_compressed_cards
-from .evidence_sources import SourceCollection, eligible_source
+from .evidence_sources import SourceCollection, eligible_source, product_paths
 
 
 @dataclass
@@ -155,8 +155,8 @@ class EvidenceAssembler:
         evidence_files = set(tracked_bucket_files(bucket))
         evidence_files.update(helper_files)
         if (bucket.generation_hints or {}).get("is_introduction_page"):
-            evidence_files.update(self.scan.entry_points)
-            evidence_files.update(self.scan.config_files)
+            evidence_files.update(product_paths(self.scan, self.scan.entry_points))
+            evidence_files.update(product_paths(self.scan, self.scan.config_files))
         evidence_files.update(repo_doc_files)
 
         config_env_ctx = self._build_config_env_context(bucket)

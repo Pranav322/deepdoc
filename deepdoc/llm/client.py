@@ -38,7 +38,9 @@ class LLMClient:
         self.base_url = str(llm_cfg.get("base_url") or "") or None
         # YAML parses bare dates like 2024-12-01 as datetime.date — coerce to str
         _api_version = llm_cfg.get("api_version")
-        self.api_version = str(_api_version).strip() if _api_version is not None else None
+        self.api_version = (
+            str(_api_version).strip() if _api_version is not None else None
+        )
         self.usage: dict[str, int] = {
             "calls": 0,
             "prompt_chars": 0,
@@ -171,6 +173,20 @@ class LLMClient:
 
     def complete(self, system: str, user: str) -> str:
         """Send a chat completion request and return the response text."""
+        return self._complete(system, user)
+
+    def complete_json(self, system: str, user: str) -> str:
+        """Like ``complete``, but constrain output to valid JSON where supported.
+
+        The prompt must mention JSON, because providers reject the mode otherwise.
+        """
+        litellm = prepare_litellm()
+        supported = litellm.get_supported_openai_params(model=self.model) or []
+        if "response_format" not in supported:
+            return self._complete(system, user)
+        return self._complete(system, user, response_format={"type": "json_object"})
+
+    def _complete(self, system: str, user: str, **options: Any) -> str:
         start = time.perf_counter()
         response = None
         error_type = ""
@@ -186,6 +202,7 @@ class LLMClient:
                     {"role": "user", "content": user},
                 ],
                 "temperature": self.temperature,
+                **options,
             }
             # Preserve provider output defaults unless the user explicitly caps output.
             if self.max_tokens is not None:

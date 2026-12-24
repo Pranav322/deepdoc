@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..parser.registry import language_for_extension
 from ..planner import DocBucket, DocPlan, RepoScan
+from .evidence_sources import product_paths
 
 _EP_TITLE_RE = re.compile(
     r"^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)\s+(/\S*)",
@@ -716,15 +717,16 @@ def plan_summary_context(
         lines.append(
             "Frameworks detected: " + ", ".join(sorted(scan.frameworks_detected))
         )
-    if scan.entry_points:
+    entry_points = product_paths(scan, scan.entry_points)
+    if entry_points:
         lines.append(
             "Primary entry points: "
-            + ", ".join(f"`{path}`" for path in scan.entry_points[:8])
+            + ", ".join(f"`{path}`" for path in entry_points[:8])
         )
-    if scan.config_files:
+    config_files = product_paths(scan, scan.config_files)
+    if config_files:
         lines.append(
-            "Key config files: "
-            + ", ".join(f"`{path}`" for path in scan.config_files[:8])
+            "Key config files: " + ", ".join(f"`{path}`" for path in config_files[:8])
         )
 
     if plan.nav_structure:

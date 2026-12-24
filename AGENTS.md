@@ -61,7 +61,8 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - Prompts are fitted with `fit_prompt_sections()`. Required inventories are never
   sliced. If they don't fit, the unit splits (`UnitNeedsSplit`) or the run fails
   before the LLM call. Never fall back to a partial plan.
-- `_llm_step` retries a failed or unparseable planning response. If it still fails,
+- `_llm_step` retries a failed or unparseable planning response, in JSON mode when the
+  provider supports it: models repeat the same JSON mistake on long plans. If it still fails,
   `_fallback_plan` sizes pages by code through `page_groups.py`. Never go back to one
   page per folder, and never title a page after a dot-folder or generic folder.
 - `PlanningUnit.unclaimed` is the only marker for the catch-all `core` unit. Never

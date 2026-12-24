@@ -9,9 +9,10 @@ The automated release workflow reads the section that matches the version in
 
 ### Page planning
 
-- A planning call that fails or returns unusable JSON is tried up to three times. Previously one bad response dropped the whole repository to a one-page-per-folder plan.
+- A planning call that fails or returns unusable JSON is tried up to three times, using the provider's JSON mode for the retries where it is supported. Previously one bad response dropped the whole repository to a one-page-per-folder plan.
 - When planning still fails, pages are sized by lines of code instead of by folder: large packages are split by subsystem and small folders share one "Tooling & Infrastructure" page. The run prints a warning saying the model was not used.
 - Pages are no longer titled after a dot-folder or a generic folder such as `root`, `scripts` or `src`. Existing slugs do not change.
+- The home page draws on the README and the most connected product files. It no longer uses entry points and config files from tests, fixtures and examples.
 - In repositories with several services, `max_pages` is shared out by lines of code instead of by file count.
 
 ### Generated sites

@@ -21,7 +21,7 @@ deepdoc serve
   <Tab value="Existing project">
 ```bash
 deepdoc config set chatbot.enabled true
-deepdoc generate
+deepdoc update
 deepdoc serve
 ```
   </Tab>
@@ -31,9 +31,25 @@ deepdoc serve
 
 <Callout title="One key is usually enough">
   The answer model inherits your `llm.*` settings, and embeddings default to
-  local `fastembed` — no key, no external call. The first run downloads the
-  embedding model (~300 MB), once.
+  a small local model — no key, no external call. The first run downloads it
+  (17 MB), once.
 </Callout>
+
+## Fast or accurate search
+
+Both models run on your machine and need no key:
+
+| `chatbot.embeddings.backend` | Indexing | Finding the right code | Download |
+|---|---|---|---|
+| `model2vec` (default) | Seconds | Good | 17 MB |
+| `fastembed` | Minutes, or hours on a large repository | Better | 520 MB |
+
+```bash
+deepdoc config set chatbot.embeddings.backend fastembed
+deepdoc update
+```
+
+`update` rebuilds the index. Later updates embed only text that changed.
 
 ## Three surfaces, three models
 

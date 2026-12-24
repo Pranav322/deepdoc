@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import zlib
 
 from ..config import _deep_merge
+from .local_models import ACCURATE_MODEL, FAST_BACKEND, FAST_MODEL
 
 DEFAULT_CHATBOT_CONFIG: dict[str, Any] = {
     "enabled": False,
@@ -35,10 +36,12 @@ DEFAULT_CHATBOT_CONFIG: dict[str, Any] = {
         "continuation_context_chars": 12000,
     },
     "embeddings": {
-        "backend": "fastembed",  # local by default — no API key needed; set to "litellm" for cloud embeddings
-        # Local model — runs offline, no API key. Explicit choice; swap to any model from:
+        # Local, no API key: "model2vec" is fast, "fastembed" is more accurate but can
+        # take hours on a large repository. "litellm" uses a hosted model.
+        "backend": FAST_BACKEND,
+        "model2vec_model": FAST_MODEL,
         # https://qdrant.github.io/fastembed/examples/Supported_Models/
-        "fastembed_model": "nomic-ai/nomic-embed-text-v1.5",
+        "fastembed_model": ACCURATE_MODEL,
         "fastembed_batch_size": 4,
         "base_model": None,
         "max_input_tokens": None,
@@ -186,6 +189,8 @@ def service_model_identity(service_cfg: dict[str, Any]) -> str:
     model = service_cfg.get("model", "")
     if backend == "fastembed":
         model = service_cfg.get("fastembed_model", model)
+    elif backend == FAST_BACKEND:
+        model = service_cfg.get("model2vec_model") or FAST_MODEL
     return "|".join(
         [
             backend,

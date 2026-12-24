@@ -139,7 +139,7 @@ Off by default. See [Chatbot](/docs/chatbot).
 <TypeTable type={{
   'chatbot.enabled': { type: 'boolean', default: 'false', description: 'Scaffold and serve the Q&A backend.' },
   'chatbot.answer.*': { type: 'object', default: 'inherits llm.*', description: 'A separate model for answering.' },
-  'chatbot.embeddings.backend': { type: 'string', default: 'fastembed', description: 'Local by default — no key, no external call.' },
+  'chatbot.embeddings.backend': { type: 'string', default: 'model2vec', description: 'model2vec (local, fast), fastembed (local, more accurate, slow) or litellm (hosted).' },
   'chatbot.backend.base_url': { type: 'string', default: '""', description: 'Where the deployed backend lives.' },
   'chatbot.backend.allowed_origins': { type: 'string[]', default: 'localhost', description: 'CORS origins for your docs domain.' },
 }} />

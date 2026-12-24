@@ -20,7 +20,10 @@ from pydantic import BaseModel, Field
 from ..parser import supported_extensions
 from ..persistence_v2 import load_plan
 from ..source_metadata import classify_source_kind
+from .local_models import score_bands
 from .persistence import (
+    CORPUS_FILES,
+    corpus_paths,
     load_corpus,
     load_source_archive,
     load_source_catalog,
@@ -30,7 +33,11 @@ from .persistence import (
     source_archive_path,
 )
 from .providers import build_chat_client, build_embedding_client
-from .settings import chatbot_allowed_origins, get_chatbot_cfg
+from .settings import (
+    chatbot_allowed_origins,
+    get_chatbot_cfg,
+    service_model_identity,
+)
 from .types import (
     ChunkRecord,
     EvidenceItem,
@@ -63,12 +70,16 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
         self.project_name = cfg.get("project_name") or repo_root.name
         self._supported_source_extensions = supported_extensions()
         self.embedding_client = build_embedding_client(cfg)
+        bands = score_bands(self.chat_cfg["embeddings"])
+        self.CITATION_MIN_SCORE = bands.citation
+        self.OOD_THRESHOLD = bands.out_of_scope
         self.chat_client = build_chat_client(cfg)
         self._llm = llm or self.chat_client
         self.plan = load_plan(repo_root)
         from .settings import chatbot_index_dir
 
         self.index_dir = chatbot_index_dir(repo_root, cfg)
+        self._require_matching_index()
         self.code_records, self.code_vectors = load_corpus(self.index_dir, "code")
         self.symbol_records, self.symbol_vectors = load_corpus(self.index_dir, "symbol")
         self.artifact_records, self.artifact_vectors = load_corpus(
@@ -101,9 +112,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
 
         self.source_archive = load_source_archive(self.index_dir)
         if not self.source_archive and (
-            self.code_records
-            or self.artifact_records
-            or self.repo_doc_records
+            self.code_records or self.artifact_records or self.repo_doc_records
         ):
             logger.warning(
                 "Source archive empty or unreadable at %s while indexed corpora "
@@ -148,6 +157,28 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             self._index_doc_record("doc_full", idx, record)
         for idx, record in enumerate(self.repo_doc_records):
             self._index_doc_record("repo_doc", idx, record)
+
+    def _require_matching_index(self) -> None:
+        """Vectors of two models cannot be compared, so refuse instead of guessing.
+
+        Every part is checked, because a stopped rebuild leaves parts of both models.
+        """
+        expected = service_model_identity(self.chat_cfg["embeddings"])
+        for corpus in CORPUS_FILES:
+            paths = corpus_paths(self.index_dir, corpus)
+            if not paths["chunks"].exists() or not paths["chunks"].stat().st_size:
+                continue
+            try:
+                meta = json.loads(paths["meta"].read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise RuntimeError(
+                    "The chatbot index is incomplete. Run `deepdoc update` to rebuild it."
+                ) from None
+            if meta.get("embedding_model", expected) != expected:
+                raise RuntimeError(
+                    "The chatbot index was built with a different embedding model than "
+                    "the one configured now. Run `deepdoc update` to rebuild it."
+                )
 
     # Minimum score for a hit to appear as a citation. The OOD gate handles
     # out-of-scope answers; this filter prevents weak lexical/coincidental hits
@@ -237,7 +268,9 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             "diagnostics": {},
         }
 
-    def _ood_gate_snapshot(self, question: str, *, mode: str = "default") -> dict[str, Any]:
+    def _ood_gate_snapshot(
+        self, question: str, *, mode: str = "default"
+    ) -> dict[str, Any]:
         """Collect the lightweight OOD signals used before answer generation.
 
         This intentionally avoids LLM retrieval steps such as query expansion and
@@ -303,9 +336,11 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             and self._hit_has_exact_query_overlap(question, hit)
             for hit in context_hits
         )
-        if raw_score < self.OOD_THRESHOLD and (
-            self.code_records or self.doc_summary_records
-        ) and not has_strong_context_hit:
+        if (
+            raw_score < self.OOD_THRESHOLD
+            and (self.code_records or self.doc_summary_records)
+            and not has_strong_context_hit
+        ):
             result = self._ood_result(question)
             result["response_mode"] = mode
             return self._apply_evidence_contract(result, mode=mode)
@@ -347,7 +382,9 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             selected_relationships,
             retrieval_cfg,
         )
-        answer = self._complete_with_continuation(self._system_prompt(), prompt, token_callback)
+        answer = self._complete_with_continuation(
+            self._system_prompt(), prompt, token_callback
+        )
         all_selected_hits = (
             selected_code + selected_artifacts + selected_docs + selected_relationships
         )
@@ -475,7 +512,9 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             if callable(callback):
                 callback(payload)
 
-        top_k = max(10, int(retrieval_cfg.get("deep_top_k_code", retrieval_cfg["top_k_code"])))
+        top_k = max(
+            10, int(retrieval_cfg.get("deep_top_k_code", retrieval_cfg["top_k_code"]))
+        )
         researcher = DeepResearcher(
             service=self,
             llm=self._llm,
@@ -504,7 +543,11 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
         response = self._finalize_answer_response(question, response, mode="deep")
         response["trace"] = trace
         response["file_inventory"] = self._collect_file_inventory(
-            question, response, result.all_sources, retrieval_cfg, trace,
+            question,
+            response,
+            result.all_sources,
+            retrieval_cfg,
+            trace,
         )
         return response
 
@@ -663,7 +706,8 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             rel_top_k = base.get("deep_top_k_relationship")
             if isinstance(rel_top_k, int) and rel_top_k > 0:
                 base["top_k_relationship"] = max(
-                    base.get("top_k_relationship", rel_top_k), rel_top_k,
+                    base.get("top_k_relationship", rel_top_k),
+                    rel_top_k,
                 )
                 base["candidate_top_k_relationship"] = max(
                     base.get("candidate_top_k_relationship", rel_top_k * 2),

@@ -1,21 +1,9 @@
-"""Cloud-first embedding provider for the DeepDoc chatbot.
+"""Embedding backends for the DeepDoc chatbot.
 
-Supports two backends:
-  - "litellm":  Cloud provider embeddings via litellm (OpenAI, Azure, etc.).
-                Default. Recommended for code documentation due to large token context.
-                Uses text-embedding-3-small (8,192 token limit).
-  - "fastembed": Downloads model once, runs 100% in RAM, zero API calls.
-                 Local alternative. Requires model with >= 2048 token context.
-                 Recommended: nomic-ai/nomic-embed-text-v1.5 (8192 tokens, 768-dim).
-                 Do NOT use bge-small/base/large (512 token limit for code docs).
-
-The litellm backend is strongly preferred for code documentation because:
-  - Large token context (text-embedding-3-small has 8,192 tokens)
-  - Handles long code chunks without truncation
-  - Production-grade quality for semantic search
-  - Available on major cloud providers (OpenAI, Azure, etc.)
-
-Use fastembed only if you need local-only embeddings. Ensure the model has >= 2048 token context.
+- ``model2vec``: the default. A static model for code, local and fast.
+- ``fastembed``: a neural model on the CPU. More accurate, and hours on a large repository.
+  Use a model with at least 2048 tokens of context, or code chunks get cut.
+- ``litellm``: a hosted model. Needs an API key.
 """
 
 from __future__ import annotations
@@ -101,6 +89,26 @@ def embedding_dim(
     elif backend == "litellm":
         return 1536  # text-embedding-3-small default
     return 768
+
+
+# ── model2vec backend ──────────────────────────────────────────────────────────
+
+_static_model_cache: dict[str, Any] = {}
+
+
+def embed_static(texts: list[str], model: str) -> Any:
+    """Embed with a static model. It is downloaded once (17 MB) and then works offline."""
+    from model2vec import StaticModel
+
+    if model not in _static_model_cache:
+        # model2vec downloads the model again on every start unless told not to.
+        _static_model_cache[model] = StaticModel.from_pretrained(
+            model, force_download=False
+        )
+    # The text was already fitted, so the model must not cut it a second time.
+    return _normalize_embedding_rows(
+        _static_model_cache[model].encode(texts, max_length=None)
+    )
 
 
 # ── fastembed backend ──────────────────────────────────────────────────────────

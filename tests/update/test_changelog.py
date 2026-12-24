@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
+from deepdoc.output_safety import inspect_output_root
 from deepdoc.persistence_v2 import (
     CHANGELOG_MAX_ENTRIES,
     _state_dir,
@@ -13,6 +15,8 @@ from deepdoc.persistence_v2 import (
     load_changelog,
 )
 from deepdoc.changelog_writer import _build_md, write_whats_changed_page
+from deepdoc.smart_update_v2 import SmartUpdater
+from tests.conftest import make_bucket, make_plan
 
 
 def _make_entry(n: int, is_initial: bool = False) -> dict:
@@ -76,3 +80,22 @@ def test_write_whats_changed_page_generates_md(tmp_path):
     assert "[Page 2](/page-2)" in content
     assert "[Page 1](/page-1)" in content
     assert "Incremental update" in content
+
+
+@pytest.mark.parametrize(
+    "page",
+    ['---\ndeepdoc_generated_at: "2026"\n---\n# Old\n', "# No provenance at all\n"],
+)
+def test_update_records_repaired_legacy_pages(tmp_path, monkeypatch, page):
+    """A repaired page must keep hash protection, whatever provenance it carries."""
+    docs = tmp_path / "deepdoc-docs"
+    docs.mkdir()
+    (docs / "legacy.md").write_text(page, encoding="utf-8")
+    monkeypatch.setattr("deepdoc.smart_update_v2.LLMClient", MagicMock())
+    updater = SmartUpdater(tmp_path, {})
+
+    updater._rebuild_nav(make_plan([make_bucket("Legacy", "legacy", [])]), ["legacy"])
+
+    assert inspect_output_root(tmp_path, docs, kind="output").state == "deepdoc_only"
+    (docs / "legacy.md").write_text(page + "Edited by hand.\n", encoding="utf-8")
+    assert inspect_output_root(tmp_path, docs, kind="output").unmanaged_files

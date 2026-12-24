@@ -256,10 +256,7 @@ def clean_owned_outputs(
 def generated_output_files(output_dir: Path) -> set[Path]:
     """Return the Markdown and manifest files DeepDoc itself wrote."""
     files = {
-        path
-        for path in output_dir.rglob("*.md")
-        if "deepdoc_generated_version:"
-        in path.read_text(encoding="utf-8", errors="replace")[:20_000]
+        path for path in output_dir.rglob("*.md") if _is_legacy_deepdoc_markdown(path)
     }
     for name in (".deepdoc_manifest.json", "whats-changed.md"):
         if (output_dir / name).exists():

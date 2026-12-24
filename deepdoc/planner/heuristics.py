@@ -742,7 +742,7 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
 
     # ── Feature buckets, sized by code instead of one per folder ─────────
     feature_files = [f for f in feature_files if f not in assigned_files]
-    max_pages = int(cfg.get("max_pages", 0) or 0)
+    max_pages = max(0, int(cfg.get("max_pages", 0) or 0))
     # The pages above are already planned, so features get what is left of the cap.
     feature_pages = max(1, max_pages - len(buckets)) if max_pages else 0
     for group in group_files_into_pages(
@@ -774,6 +774,21 @@ def _fallback_plan(scan: RepoScan, cfg: dict[str, Any]) -> DocPlan:
         )
         nav["Features"].append(slug)
         assigned_files.update(group.files)
+
+    # A cap below the pages above folds the last ones into the overview, so that
+    # no file loses its page.
+    while max_pages and len(buckets) > max_pages:
+        folded = buckets.pop()
+        overview = buckets[0]
+        overview.owned_files = list(
+            dict.fromkeys([*overview.owned_files, *folded.owned_files])
+        )
+        overview.artifact_refs = list(
+            dict.fromkeys([*overview.artifact_refs, *folded.artifact_refs])
+        )
+        nav[folded.section].remove(folded.slug)
+        if not nav[folded.section]:
+            del nav[folded.section]
 
     # ── Endpoint families ────────────────────────────────────────────────
     if scan.published_api_endpoints:

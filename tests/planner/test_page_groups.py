@@ -92,6 +92,20 @@ def test_fallback_plan_respects_max_pages() -> None:
     assert len(_fallback_plan(scan, {"max_pages": 0}).buckets) == 5
 
 
+def test_fallback_plan_with_one_page_keeps_every_file() -> None:
+    lines = {f"product/{name}/a.py": 1000 for name in "abcd"}
+    lines |= {"product/models/order.py": 1000}
+    scan = _make_scan(file_summaries=dict.fromkeys(lines, "s"), file_line_counts=lines)
+    scan.config_files = ["pyproject.toml"]
+
+    plan = _fallback_plan(scan, {"max_pages": 1})
+
+    assert [b.slug for b in plan.buckets] == ["architecture"]
+    assert set(lines) <= set(plan.buckets[0].owned_files)
+    assert "pyproject.toml" in plan.buckets[0].artifact_refs
+    assert plan.nav_structure == {"Overview": ["architecture"]}
+
+
 def test_non_ascii_directories_get_a_title_and_a_slug() -> None:
     lines = {"src/支付/a.py": 2000, "src/orders/a.py": 2000}
     scan = _make_scan(file_summaries=dict.fromkeys(lines, "s"), file_line_counts=lines)

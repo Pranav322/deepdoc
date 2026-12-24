@@ -30,6 +30,7 @@ from .output_safety import (
 )
 from .parser import supported_extensions
 from .changelog_writer import record_and_write as _record_changelog
+from .plan_contract import bucket_output_path
 from .persistence_v2 import (
     ENGINE_FINGERPRINT,
     cleanup_stale_generated_files,
@@ -127,6 +128,7 @@ class UpdateRunResult:
     replanned: bool = False
     updated_slugs: list[str] = field(default_factory=list)
     failed_slugs: list[str] = field(default_factory=list)
+    repaired_slugs: list[str] = field(default_factory=list)
     deleted_doc_paths: list[str] = field(default_factory=list)
     refreshed_corpora: list[str] = field(default_factory=list)
     chatbot_failed: bool = False
@@ -373,7 +375,7 @@ class SmartUpdater:
 
         if executed_strategy != "noop":
             updated_plan = load_plan(self.repo_root) or plan
-            self._rebuild_nav(updated_plan)
+            self._rebuild_nav(updated_plan, run_result.repaired_slugs)
 
         # When full_replan fires (engine_mismatch / force_replan), pipeline_v2
         # already saves state internally — skip double-save only for that case.
@@ -712,6 +714,7 @@ class SmartUpdater:
             pages_skipped=summary.skipped,
             replanned=True,
             updated_slugs=updated_slugs,
+            repaired_slugs=repaired_slugs,
             failed_slugs=failed_slugs,
             refreshed_corpora=refreshed_corpora,
             chatbot_failed=not chatbot_ok,
@@ -804,6 +807,7 @@ class SmartUpdater:
             pages_failed=summary.failed + (0 if chatbot_ok else 1),
             pages_skipped=summary.skipped,
             updated_slugs=updated_slugs,
+            repaired_slugs=repaired_slugs,
             failed_slugs=failed_slugs,
             refreshed_corpora=list((chatbot_stats or {}).get("corpora_refreshed", [])),
             chatbot_failed=not chatbot_ok,
@@ -1572,7 +1576,9 @@ class SmartUpdater:
             pass
         return merged_plan, added, list(set(updated_existing_slugs))
 
-    def _rebuild_nav(self, plan: DocPlan) -> None:
+    def _rebuild_nav(
+        self, plan: DocPlan, repaired_slugs: list[str] | None = None
+    ) -> None:
         """Rebuild the Next.js + Fumadocs site scaffold from the current plan."""
         try:
             from .pipeline_v2 import stage_openapi_assets
@@ -1592,10 +1598,15 @@ class SmartUpdater:
             console.print(f"[yellow]⚠ Nav rebuild failed: {e}[/yellow]")
         # The next run treats a page whose recorded hash is out of date as edited by
         # hand and refuses to start, so record what this update wrote.
+        repaired = {
+            self.output_dir / bucket_output_path(bucket)
+            for bucket in plan.buckets
+            if bucket.slug in set(repaired_slugs or [])
+        }
         record_output_ownership(
             self.repo_root,
             resolve_output_paths(self.repo_root, self.cfg),
-            output_files=generated_output_files(self.output_dir),
+            output_files=generated_output_files(self.output_dir) | repaired,
             site_files=site_files or set(),
         )
 

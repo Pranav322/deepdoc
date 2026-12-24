@@ -280,6 +280,21 @@ def test_added_pages_are_named_and_placed_by_folder() -> None:
     assert sorted(page.owned_files) == sorted(parsers)
 
 
+@pytest.mark.parametrize(
+    ("path", "title"),
+    [
+        ("vscode-extension/src/runner.ts", "Vscode Extension Runner"),
+        ("vscode-extension/src/extension.ts", "Vscode Extension"),
+        ("app/update_v2.py", "Update"),
+    ],
+)
+def test_added_page_names_say_which_package(path, title) -> None:
+    lines = {"app/orders.py": 900, path: 900}
+    orders = make_bucket("Orders", "orders", ["app/orders.py"])
+    plan = fit_page_budget(make_plan([_intro(), orders]), _scan(lines), {})
+    assert plan.buckets[-1].title == title
+
+
 def test_source_folder_named_site_is_product_code() -> None:
     assert classify_source_kind("app/site/builder.py") == "product"
     assert classify_source_kind("site/out/index.html") == "generated"

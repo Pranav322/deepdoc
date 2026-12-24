@@ -244,6 +244,15 @@ def _page_for(plan, unit, folder, files, scan) -> DocBucket:
                 for stem in stems
             ]
             title = " and ".join(dict.fromkeys(filter(None, names)))
+            # "Runner" alone says little when the file is `vscode-extension/src/runner.ts`.
+            above = [
+                part
+                for part in PurePosixPath(folder).parts[:-1]
+                if part not in GENERIC_FOLDER_NAMES
+            ]
+            if parent in GENERIC_FOLDER_NAMES and above:
+                package = humanize(above[-1])
+                title = package if title in package else f"{package} {title}"
         title = title or "Core Functionality"
     taken = {bucket.slug for bucket in plan.buckets}
     slug = base = f"{unit}/{page_slug(title)}" if unit else page_slug(title)

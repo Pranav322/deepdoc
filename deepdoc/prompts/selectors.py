@@ -66,6 +66,23 @@ def _is_command_line(bucket) -> bool:
     return bool(re.search(r"\bcli\b|command[ -]?lines?\b|\bcommands\b", text))
 
 
+def _corrected_style(bucket, style: str) -> str:
+    """Fix styles that models choose by association, such as training for setup."""
+    kind = str(getattr(bucket, "bucket_type", "") or "").lower()
+    name = (
+        f"{kind} {getattr(bucket, 'slug', '')} {getattr(bucket, 'title', '')}".lower()
+    )
+    if "glossary" in name:
+        return "domain_glossary"
+    if style in {"training", "general", "system", "feature"} and (
+        kind in {"setup", "start_here_setup"} or "getting-started" in name
+    ):
+        return "start_here_setup"
+    if style == "training" and "train" not in name:
+        return "feature"
+    return style
+
+
 def get_prompt_for_bucket(bucket, *, has_endpoints: bool = True) -> str:
     """Select writing-guidance template based on generation_hints.prompt_style.
 
@@ -75,6 +92,7 @@ def get_prompt_for_bucket(bucket, *, has_endpoints: bool = True) -> str:
     if hints.get("is_introduction_page"):
         return OVERVIEW_V2
     style = hints.get("prompt_style", "general")
+    style = _corrected_style(bucket, style)
     if style in {"endpoint", "endpoint_ref"} and not has_endpoints:
         # Models pick this style for commands as well. Without routes, the template
         # makes them invent authentication and status codes.

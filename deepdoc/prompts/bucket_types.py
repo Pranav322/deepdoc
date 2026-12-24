@@ -1048,7 +1048,7 @@ Required diagrams from the planner:
 Coverage targets:
 {coverage_targets}
 
-## Required sections (write all of them)
+## Sections (write only those this project has something for)
 
 ### Quick Diagnostic Checklist
 A numbered checklist of the first 5–8 things to check when something is broken.
@@ -1104,12 +1104,9 @@ If monitoring hooks (Prometheus, NewRelic, Sentry, etc.) are found in evidence:
 
 ## Hard rules
 - Every command, path, key, and endpoint must come from evidence. Never invent.
-- If something cannot be determined from static analysis (e.g., dashboard URLs),
-  say: *"Check with the team — not determinable from source."*
+- Leave out what the source cannot tell you, such as dashboard URLs.
 - Use a `> [!WARNING]` callout for anything that could cause data loss if done wrong.
 - Write in imperative second person ("Run this", "Check this key", "If you see X, do Y").
-- Include at least one Mermaid sequence or flowchart diagram showing the debug flow for
-  the most common production issue.
 """
 
 START_HERE_SETUP_V2 = """
@@ -1142,7 +1139,7 @@ Required diagrams from the planner:
 Coverage targets:
 {coverage_targets}
 
-## Required sections (write all of them)
+## Sections (write only those this project has something for)
 
 ### Prerequisites
 Table: Tool | Required Version | Install Command. Include only tools evidenced in the codebase.
@@ -1182,7 +1179,7 @@ Derive from evidence: missing env vars, migration failures, dependency conflicts
 ## Hard rules
 - ONLY include commands and variables that are evidenced.
 - Never invent env var names, migration commands, or service names.
-- If an exact command is not determinable, write a placeholder and note: *"Confirm with team."*
+- Leave out a step whose exact command the source does not show.
 - All file references use backtick paths.
 """
 

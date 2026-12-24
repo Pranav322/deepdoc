@@ -126,9 +126,11 @@ class CrossBucketConsistencyPass:
             f"Pages:\n{page_summaries}\n\n"
             'Return JSON: {"cross_links": [{"from_slug": "...", "to_slug": "...", "reason": "..."}]}\n\n'
             "Rules:\n"
+            "- Write each reason for the reader of page A, in under 12 words: what page B "
+            "tells them. Example: 'how prices are rounded'. Never comment on the pages\n"
             "- Only suggest links genuinely useful to a developer reading page A\n"
             "- Do not suggest obvious/redundant links (e.g. intro → everything)\n"
-            "- Maximum 20 suggestions total"
+            "- At most one suggestion per page, and 20 in total"
         )
 
     def _parse_response(self, response: str) -> list[dict[str, str]] | None:

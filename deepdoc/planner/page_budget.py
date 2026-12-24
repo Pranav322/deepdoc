@@ -29,7 +29,11 @@ _SHARED_SERVICES_SLUG = "supporting-services"
 
 
 def page_budget(scan: RepoScan, cfg: dict) -> int:
-    """Number of guide pages for a repository. ``max_pages`` overrides the default."""
+    """Number of pages about the product. ``max_pages`` overrides the default.
+
+    Setup, glossary, debugging and supporting pages come on top of the default,
+    because there is at most one of each. ``max_pages`` counts them.
+    """
     configured = int(cfg.get("max_pages", 0) or 0)
     if configured > 0:
         return configured
@@ -66,6 +70,17 @@ def _is_onboarding(bucket: DocBucket) -> bool:
     return bool((bucket.generation_hints or {}).get("always_generate"))
 
 
+def _is_extra(bucket: DocBucket) -> bool:
+    """Pages a repository has at most one of, whatever its size."""
+    return (
+        bucket.publication_tier == "supporting"
+        or _is_onboarding(bucket)
+        or bucket.bucket_type in {"setup", "debug_runbook", "debugging"}
+        or "glossary" in bucket.slug
+        or bucket.slug in {"getting-started", "local-development-setup"}
+    )
+
+
 def fit_page_budget(
     plan: DocPlan, scan: RepoScan, cfg: dict, units: dict[str, set[str]] | None = None
 ) -> DocPlan:
@@ -80,10 +95,13 @@ def fit_page_budget(
         _share_page_between_small_services(plan, units, size)
     unit_slugs = sorted(units or {}, key=len, reverse=True)
     budget = page_budget(scan, cfg)
+    capped = int(cfg.get("max_pages", 0) or 0) > 0
 
     while True:
         movable = [b for b in plan.buckets if not _is_fixed(b)]
-        guides = sum(not _is_reference(b) for b in plan.buckets)
+        guides = sum(
+            not _is_reference(b) and (capped or not _is_extra(b)) for b in plan.buckets
+        )
         # Prefer to give up small feature pages over setup, glossary and debugging.
         for bucket in sorted(movable, key=lambda b: (_is_onboarding(b), size(b))):
             thin = (
@@ -91,7 +109,7 @@ def fit_page_budget(
                 and bucket.publication_tier != "supporting"
                 and not _is_onboarding(bucket)
             )
-            if guides <= budget and not thin:
+            if (guides <= budget or (_is_extra(bucket) and not capped)) and not thin:
                 continue
             target = _nearest(bucket, movable, unit_slugs, size)
             if target is not None:

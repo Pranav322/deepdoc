@@ -137,3 +137,21 @@ def test_no_template_uses_syntax_the_site_cannot_render() -> None:
 
     prompts = [OVERVIEW_V2, *PROMPT_STYLE_TEMPLATES.values()]
     assert not [p for p in prompts if "/// " in p or "grid cards" in p]
+
+
+@pytest.mark.parametrize(
+    ("title", "bucket_type", "style", "expected"),
+    [
+        ("Getting Started", "setup", "training", "start_here_setup"),
+        ("Status Glossary", "feature", "general", "domain_glossary"),
+        ("Parser", "feature", "training", "feature"),
+        ("Training Loop", "training", "training", "training"),
+    ],
+)
+def test_styles_chosen_by_association_are_corrected(
+    title, bucket_type, style, expected
+) -> None:
+    from deepdoc.prompts import PROMPT_STYLE_TEMPLATES
+
+    prompt = get_prompt_for_bucket(_bucket(title, style, bucket_type))
+    assert prompt == PROMPT_STYLE_TEMPLATES[expected]

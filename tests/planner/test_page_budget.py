@@ -112,6 +112,22 @@ def test_page_without_enough_code_joins_another_one() -> None:
     assert _slugs(fit_page_budget(plan, _scan(lines), {})) == ["overview", "orders"]
 
 
+def test_setup_and_glossary_do_not_displace_product_pages() -> None:
+    lines = {f"app/{i}.py": 100 for i in range(7)}
+    pages = [
+        make_bucket(f"Part {i}", f"part-{i}", [f], section="Core")
+        for i, f in enumerate(lines)
+    ]
+    extras = [
+        make_bucket("Setup", "getting-started", ["app/0.py"], "setup"),
+        make_bucket("Domain Glossary", "domain-glossary", ["app/1.py"]),
+    ]
+    scan = _scan(lines)
+    assert page_budget(scan, {}) == 8
+    plan = fit_page_budget(make_plan([_intro(), *pages, *extras]), scan, {})
+    assert len(plan.buckets) == 10
+
+
 def test_glossary_pages_are_joined() -> None:
     lines = {f"app/{i}.py": 300 for i in range(3)}
     pages = [

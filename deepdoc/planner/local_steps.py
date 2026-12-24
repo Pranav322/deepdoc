@@ -434,6 +434,8 @@ def _page_limit(max_pages: int) -> str:
     return (
         f"- Propose at most {max_pages} buckets, and fewer when they cover the code. "
         "A reader should find a topic on one page instead of piecing it together from "
-        "several. Do not give a page to a license, a marker file, a single constant or "
+        "several. Setup, glossary, debugging, test and tooling pages do not count. "
+        "Give each way of using the project, such as its library API and its command "
+        "line, a page of its own. Do not give a page to a license, a marker file, a single constant or "
         "a small helper."
     )

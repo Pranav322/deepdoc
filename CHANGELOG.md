@@ -46,17 +46,9 @@ This release fixes `deepdoc update` refusing to run a second time, dead links on
 - The truncated-output error names the setting that controls output length.
 - An empty reply that the provider cut off is reported as an error in the chatbot instead of a blank answer.
 
-### Website and documentation
-
-- The homepage has a new headline and social card, and links to example sites.
-- The `pages.dev` copy of deepdoc.tech is kept out of search results.
-- New contributor guides cover finding an issue, setting up without an API key, the architecture and the compatibility paths DeepDoc keeps.
-
 ### Internal
 
 - Large modules are split by responsibility: scanning, runtime detection, the JavaScript/TypeScript and PHP parsers, Django and FastAPI route resolution, planning, evidence, page generation, validation, chatbot ranking and prompts, persistence, and the CLI and update workflows. Existing imports, saved state and output are meant to stay the same.
-- Tests are grouped by area. CI also checks module boundaries and builds the website.
-- `.gitignore` covers more kinds of secret and credential files.
 
 ## [0.7.3] - 2026-12-19
 

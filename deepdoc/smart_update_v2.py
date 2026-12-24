@@ -59,6 +59,11 @@ from .v2_models import DocPlan, RepoScan, endpoint_owned_files, tracked_bucket_f
 
 console = Console()
 
+_NOT_A_REPOSITORY = (
+    "`deepdoc update` compares commits, and this folder is not a git repository with "
+    "commits. Run `deepdoc generate --force` to refresh the docs."
+)
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Change classification
@@ -181,6 +186,7 @@ class SmartUpdater:
         self.telemetry = RunTelemetry(repo_root, "update")
         self.llm = LLMClient(cfg, telemetry=self.telemetry)
         self.manifest = Manifest(self.output_dir)
+        self._since = ""
 
     def update(
         self, since: str = "HEAD~1", force_replan: bool = False
@@ -231,6 +237,7 @@ class SmartUpdater:
     def _prepare_update(
         self, plan: DocPlan, *, since: str, force_replan: bool
     ) -> UpdateSyncPlan:
+        self._since = since
         prev_summary = ledger_summary(self.repo_root)
         sync_state = load_sync_state(self.repo_root) or {}
         console.print(
@@ -688,6 +695,7 @@ class SmartUpdater:
         )
         engine.plan = mini_plan
         engine.revise_published = True
+        engine.revise_since = self._since
         gen_results = engine.generate_all(force=True)
         save_all(merged_plan, scan, gen_results, self.repo_root, self.output_dir)
         # Removed or renamed pages leave dead links on pages that did not change.
@@ -786,6 +794,7 @@ class SmartUpdater:
             )
             engine.plan = mini_plan
             engine.revise_published = True
+            engine.revise_since = self._since
 
             gen_results = engine.generate_all(force=True)
         else:
@@ -944,10 +953,7 @@ class SmartUpdater:
 
             repo = git.Repo(self.repo_root)
         except Exception as exc:
-            raise click.ClickException(
-                "`deepdoc update` compares commits, and this folder is not a git "
-                "repository. Run `deepdoc generate --force` to refresh the docs."
-            ) from exc
+            raise click.ClickException(_NOT_A_REPOSITORY) from exc
         self._warn_about_uncommitted_changes(repo)
 
         # ── Committed changes: since..HEAD ────────────────────────────
@@ -1510,8 +1516,14 @@ class SmartUpdater:
         """Return the current HEAD commit SHA."""
         import git as _git
 
-        repo = _git.Repo(self.repo_root)
-        return repo.head.commit.hexsha
+        try:
+            return _git.Repo(self.repo_root).head.commit.hexsha
+        except (
+            _git.InvalidGitRepositoryError,
+            _git.NoSuchPathError,
+            ValueError,
+        ) as exc:
+            raise click.ClickException(_NOT_A_REPOSITORY) from exc
 
     # ── Helpers ──────────────────────────────────────────────────────────
 

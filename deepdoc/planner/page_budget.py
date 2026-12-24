@@ -12,6 +12,7 @@ from rich.console import Console
 from ..source_metadata import (
     LOW_TRUST_KINDS,
     SOURCE_KIND_CORE,
+    SOURCE_KIND_SUPPORTING,
     classify_source_kind,
 )
 from ..v2_models import DocBucket, DocPlan, RepoScan
@@ -117,7 +118,9 @@ def fit_page_budget(
 
     _drop_readme_copies(plan)
     _keep_one_of_a_kind(plan, "glossary")
-    _collapse_supporting_pages(plan, keep=cfg.get("include_supporting_pages", True))
+    _collapse_supporting_pages(
+        plan, scan, keep=cfg.get("include_supporting_pages", True)
+    )
     cover_product_code(plan, scan, units)
     if units:
         _share_page_between_small_services(plan, units, size)
@@ -339,7 +342,7 @@ def _keep_one_of_a_kind(plan: DocPlan, kind: str) -> None:
         fold_bucket(plan, extra, matches[0])
 
 
-def _collapse_supporting_pages(plan: DocPlan, *, keep: bool) -> None:
+def _collapse_supporting_pages(plan: DocPlan, scan: RepoScan, *, keep: bool) -> None:
     """Tests, examples, CI and notes get one short page per area, or none."""
     areas: dict[str, list[DocBucket]] = defaultdict(list)
     for bucket in plan.buckets:
@@ -350,6 +353,16 @@ def _collapse_supporting_pages(plan: DocPlan, *, keep: bool) -> None:
         ):
             areas[bucket.section].append(bucket)
     if not keep:
+        # Files no page mentions would otherwise get a page of their own later on.
+        assigned = {f for b in plan.buckets for f in b.owned_files}
+        left_out = {
+            path
+            for path in scan.file_summaries
+            if path not in assigned
+            and scan.source_kind_by_file.get(path, classify_source_kind(path))
+            in SOURCE_KIND_SUPPORTING
+        }
+        plan.skipped_files = sorted({*plan.skipped_files, *left_out})
         dropped = [b for group in areas.values() for b in group]
         remaining = [b for b in plan.buckets if b not in dropped]
         if remaining:

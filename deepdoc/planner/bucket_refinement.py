@@ -374,6 +374,7 @@ def _attach_orphans_semantically(
     classification: dict[str, Any],
 ) -> DocPlan:
     assigned = {f for bucket in plan.buckets for f in bucket.owned_files}
+    assigned |= set(plan.skipped_files)
     for file_path in sorted(set(scan.file_summaries) - assigned):
         attached = _attach_file_to_best_bucket(
             file_path, plan, scan, include_overview=False

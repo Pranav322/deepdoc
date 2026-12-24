@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from deepdoc.chatbot.providers import LiteLLMChatClient, build_chat_client
-from deepdoc.llm import LLMClient, LLMOutputTruncatedError
+from deepdoc.llm import (
+    LLMClient,
+    LLMOutputTruncatedError,
+    is_retryable_llm_error,
+)
+from deepdoc.llm.litellm_compat import request_timeout
 
 
 class _Provider:
@@ -168,9 +174,23 @@ def test_every_request_has_a_timeout(provider, monkeypatch) -> None:
     for config in (service, {**service, "request_timeout_seconds": 45}):
         LLMClient({"llm": config}).complete("system", "user")
         LiteLLMChatClient(config).complete("system", "user")
-    assert seen == [600.0, 600.0, 45.0, 45.0]
+    assert seen == [180.0, 180.0, 45.0, 45.0]
 
     # Without its own answer settings, the chatbot uses those of `llm`.
     inherited = {"llm": {**service, "request_timeout_seconds": 45}, "chatbot": {}}
     build_chat_client(inherited).complete("system", "user")
     assert seen[-1] == 45.0
+
+
+def test_silent_server_gets_one_request_per_attempt(provider, monkeypatch) -> None:
+    monkeypatch.setattr(provider, "reply", lambda *_: time.sleep(1.5) or (b"", "x"))
+    service = {**_service(provider, "gpt-4o"), "request_timeout_seconds": 0.3}
+    with pytest.raises(RuntimeError) as error:
+        LLMClient({"llm": service}).complete("system", "user")
+    assert is_retryable_llm_error(error.value)
+    assert len(provider.requests) == 1
+
+
+def test_local_models_get_more_time() -> None:
+    assert request_timeout({"model": "ollama/llama3"}) == 600.0
+    assert request_timeout({"model": "gpt-4o"}) == 180.0

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from deepdoc.planner.bucket_injection import _assign_publication_tiers
-from deepdoc.planner.engine import _rename_folder_pages
+from deepdoc.planner.engine import _apply_global_plan_stage, _rename_folder_pages
 from deepdoc.planner.local_steps import _page_limit
 from deepdoc.planner.page_budget import MAX_PAGES, fit_page_budget, page_budget
 from deepdoc.planner.plan_edits import (
@@ -330,3 +330,18 @@ def test_folding_keeps_dependencies_and_updates_identity() -> None:
     fold_bucket(plan, first, second)
     assert second.depends_on == ["c"]
     assert second.semantic_id == build_bucket_semantic_id(second) != before
+
+
+def test_unassigned_tests_stay_out_when_supporting_pages_are_off() -> None:
+    lines = {"app/orders.py": 900, "tests/test_orders.py": 400}
+    for keep in (False, True):
+        orders = make_bucket("Orders", "orders", ["app/orders.py"])
+        plan = _apply_global_plan_stage(
+            make_plan([_intro(), orders]),
+            _scan(lines),
+            {"include_supporting_pages": keep},
+            {},
+            None,
+        )
+        owned = {f for b in plan.buckets for f in b.owned_files}
+        assert ("tests/test_orders.py" in owned) is keep

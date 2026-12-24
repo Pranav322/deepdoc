@@ -47,6 +47,7 @@ console = Console()
 
 RATE_LIMIT_BACKOFF = 3.0  # initial backoff on 429; doubles each retry
 MAX_RETRIES = 3
+_MAX_DIFF_CHARS = 40_000
 
 
 @dataclass
@@ -174,6 +175,8 @@ class PageWorker:
         self.output_dir = output_dir
         # Updates edit the published page. Full runs write every page from scratch.
         self.revise_published = False
+        # Commit the published pages describe, to show the model what changed since.
+        self.revise_since = ""
         budget = getattr(llm, "prompt_budget", None)
         self.assembler = EvidenceAssembler(
             repo_root,
@@ -323,6 +326,7 @@ class PageWorker:
                     if self.revise_published
                     else ""
                 ),
+                "source_changes": self._source_changes(bucket),
             }
             content = self._call_with_retry(
                 evidence,
@@ -503,6 +507,35 @@ class PageWorker:
                 error=f"LLM failed, wrote stub: {e}",
                 elapsed_seconds=elapsed,
             )
+
+    def _source_changes(self, bucket: DocBucket) -> str:
+        """Diff of the page's own files since the published version."""
+        if not self.revise_published or not self.revise_since or not bucket.owned_files:
+            return ""
+        try:
+            diff = subprocess.run(
+                [
+                    "git",
+                    "diff",
+                    "--unified=2",
+                    self.revise_since,
+                    "HEAD",
+                    "--",
+                    *bucket.owned_files,
+                ],
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=True,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if len(diff) > _MAX_DIFF_CHARS:
+            diff = diff[:_MAX_DIFF_CHARS] + "\n(diff cut here)"
+        return diff
 
     def _clean(self, content: str, bucket: DocBucket) -> str:
         """Repair Markdown, paths and links in a draft."""

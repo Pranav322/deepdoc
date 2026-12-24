@@ -43,7 +43,7 @@ This release makes `generate`, `update` and `deploy` safe to run in any order, a
 
 ### Models and git
 
-- Requests time out after 10 minutes instead of 100, and are tried again. `llm.request_timeout_seconds` changes the limit.
+- A request without an answer is given up after 3 minutes (10 for Ollama) instead of 100, and tried up to three times with a message each time. `llm.request_timeout_seconds` changes the limit.
 - A prompt larger than your token quota for a whole minute fails at once with an explanation, instead of being retried.
 - `deepdoc update` explains shallow clones, rewritten history and folders without git, and mentions uncommitted changes that it does not document.
 - `deepdoc deploy` warns about dead links in pages you wrote yourself.

@@ -1313,8 +1313,13 @@ def _deploy(allow_invalid):
         raise click.ClickException(
             "Refusing to deploy docs with unresolved quality issues:\n- "
             + "\n- ".join(blockers)
-            + "\nRun `deepdoc generate` to write failed pages again, or "
-            "`deepdoc generate --force` to regenerate everything, then deploy again."
+            + (
+                "\nRun `deepdoc update` to write those pages again"
+                if _unfinished_pages(repo_root, output_dir) is None
+                else "\nRun `deepdoc generate` to finish the remaining pages"
+            )
+            + ", or `deepdoc generate --force` to regenerate everything, then deploy "
+            "again."
             + (
                 " Or pass `--allow-invalid` to publish pages marked invalid or stub anyway."
                 if strict

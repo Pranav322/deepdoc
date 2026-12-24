@@ -131,6 +131,7 @@ class LiteLLMChatClient:
                     self.model,
                     self.context_window_tokens,
                     request_timeout(self.service_cfg),
+                    max_retries=1,  # Nothing above this call tries again.
                 ),
                 "messages": [
                     {"role": "system", "content": system},
@@ -177,6 +178,7 @@ class LiteLLMChatClient:
                     self.model,
                     self.context_window_tokens,
                     request_timeout(self.service_cfg),
+                    max_retries=1,  # Nothing above this call tries again.
                 ),
                 "messages": [
                     {"role": "system", "content": system},

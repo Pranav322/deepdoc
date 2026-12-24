@@ -155,15 +155,21 @@ def inspect_output_root(
             inspection.owned_files.add(path)
         else:
             inspection.unmanaged_files.add(path)
-            if has_ownership_record or (
-                kind == "site" and _is_template_path(path.relative_to(root))
+            relative = path.relative_to(root)
+            if (
+                has_ownership_record
+                or (kind == "site" and _is_template_path(relative))
+                or (kind == "output" and relative == Path("index.md"))
             ):
-                # The site builder writes this path, so running would destroy it.
+                # Every run writes this path, so running would destroy the file.
                 inspection.modified_files.add(path)
 
     tracked = _git_tracked_paths(repo_root, root)
     inspection.tracked_files = {
-        path for path in tracked if path not in inspection.owned_files
+        path
+        for path in tracked
+        # Git also lists files that are deleted but not committed yet.
+        if path not in inspection.owned_files and path.is_file()
     }
     return inspection
 
@@ -240,7 +246,7 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
     )
     if modified:
         raise click.ClickException(
-            "These generated files were edited by hand, and DeepDoc would overwrite "
+            "These files were edited or added by hand, and DeepDoc would overwrite "
             "them:\n\n"
             + "\n".join(f"- {path}" for path in modified[:20])
             + (f"\n- and {len(modified) - 20} more" if len(modified) > 20 else "")

@@ -28,6 +28,7 @@ class PageGenerator:
         quality_feedback: str = "",
         failure_prefix: str = "",
         previous_page: str = "",
+        source_changes: str = "",
         source_lines: int = 0,
     ) -> str:
         """Generate the complete page from evidence. Returns markdown string."""
@@ -160,6 +161,17 @@ class PageGenerator:
                     "source of facts.\n\n"
                     f"<published_page>\n{sections['previous_page']}\n</published_page>\n"
                 )
+                if sections.get("source_changes"):
+                    user_prompt += (
+                        "\n\n## What Changed in the Source\n"
+                        "Go through this diff. For each change that a user or caller can "
+                        "notice, such as a new option, accepted input, message, error or "
+                        "exit code, make sure the page says so: correct the sentence about "
+                        "it, or add one where it belongs. The length target does not limit "
+                        "these additions. Ignore refactoring, tests and formatting. Describe "
+                        "the current behavior, not the change.\n\n"
+                        f"<diff>\n{sections['source_changes']}\n</diff>\n"
+                    )
             if sections["failure_prefix"]:
                 user_prompt = sections["failure_prefix"] + "\n\n" + user_prompt
             if sections["quality_feedback"]:
@@ -186,6 +198,7 @@ class PageGenerator:
             },
             optional_sections=[
                 ("previous_page", [previous_page] if previous_page else []),
+                ("source_changes", [source_changes] if source_changes else []),
                 *(
                     (name, [value] if value else [])
                     for name, value in optional_contexts

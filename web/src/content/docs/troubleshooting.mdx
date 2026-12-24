@@ -35,7 +35,7 @@ description: Common DeepDoc failures and what they actually mean, covering model
   </Accordion>
   <Accordion title="deploy refuses: unresolved quality issues">
     `deepdoc deploy` refuses while a page could not be generated; the error lists
-    those pages. Run `deepdoc generate` to write only the missing ones. With
+    those pages. The error names the command that writes only the missing ones. With
     `quality.strict: true` it also refuses pages marked invalid; use
     `deepdoc generate --force` to write those again. A failed
     chatbot sync alone does not block deploy.
@@ -79,7 +79,7 @@ description: Common DeepDoc failures and what they actually mean, covering model
     deepdoc generate --clean # delete owned files and state, then rebuild
     ```
   </Accordion>
-  <Accordion title="These generated files were edited by hand">
+  <Accordion title="These files were edited or added by hand">
     DeepDoc stops instead of overwriting your edit, and changes nothing. To keep
     the text, move it to a page of your own in the same folder. To drop it, delete
     the file. Then run the command again.

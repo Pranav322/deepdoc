@@ -14,6 +14,7 @@ import click
 
 from .config import CONFIG_FILE
 from .persistence_v2 import (
+    load_generation_ledger,
     load_plan,
     load_sync_state,
     pending_pages,
@@ -225,10 +226,18 @@ def deployment_quality_issues(
     if plan is not None and getattr(plan, "buckets", None):
         # The quality file describes the last full run. An update may have repaired
         # its pages since, so look at the pages themselves.
+        ledger = load_generation_ledger(repo_root)
         for slug in pending_pages(plan, repo_root, output_dir):
             bucket = next(b for b in plan.buckets if b.slug == slug)
             page = output_dir / bucket_output_path(bucket)
-            if page.is_file() and not _is_stub(page):
+            record = ledger.get(slug) or {}
+            if not page.is_file() and record.get("success"):
+                # Deleted by hand after it was written. The sidebar leaves it out.
+                message = f"{slug} was deleted; `deepdoc update` restores it"
+                (hard if bucket_output_path(bucket) == "index.md" else soft).append(
+                    message
+                )
+            elif page.is_file() and not _is_stub(page):
                 soft.append(f"{slug} could not be refreshed and shows an older version")
             else:
                 hard.append(f"page failed to generate: {slug}")

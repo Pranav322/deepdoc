@@ -46,7 +46,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "batch_size": 10,  # pages submitted per generation batch
     "max_parallel_workers": 6,  # concurrent LLM calls for generation, clustering, and decompose
     "rate_limit_pause": 0.5,  # seconds to pause between generation batches (0 = no pause)
-    "manifest_checkpoint_pages": 10,
+    "manifest_checkpoint_pages": 1,  # finished pages an interrupted run may write again
     "manifest_checkpoint_seconds": 15.0,
     # ── Integration detection ────────────────────────────────────────────
     "integration_detection": "auto",  # "auto" | "off"
@@ -66,7 +66,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "base_model": None,
         "context_window_tokens": None,
         "output_reserve_tokens": None,
-        # Seconds to wait for a reply before trying again. None means 600.
+        # Seconds to wait for a reply before trying again. None means 180, or 600 for Ollama.
         "request_timeout_seconds": None,
         "rate_limits": {
             "max_concurrency": 6,

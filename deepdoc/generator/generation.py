@@ -159,7 +159,7 @@ class BucketGenerationEngine(PageWorker):
         from ..manifest import Manifest
 
         _manifest = Manifest(self.output_dir)
-        checkpoint_pages = max(1, int(self.cfg.get("manifest_checkpoint_pages", 10)))
+        checkpoint_pages = max(1, int(self.cfg.get("manifest_checkpoint_pages", 1)))
         checkpoint_seconds = max(
             1.0,
             float(self.cfg.get("manifest_checkpoint_seconds", 15.0)),

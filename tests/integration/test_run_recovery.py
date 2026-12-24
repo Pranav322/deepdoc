@@ -6,12 +6,14 @@ from datetime import datetime
 import json
 from pathlib import Path
 import shutil
+import subprocess
 from unittest.mock import Mock
 
 from click.testing import CliRunner
 import pytest
 
 from deepdoc.cli import main
+from deepdoc.cli_workflows import deployment_quality_issues
 from deepdoc.generator.consistency import CONSISTENCY_SYSTEM
 from deepdoc.llm import LLMClient
 from deepdoc.persistence_v2 import load_plan, load_sync_state
@@ -149,7 +151,10 @@ def test_edited_page_stops_a_clean_before_anything_is_deleted(project) -> None:
     for command in (["generate", "--clean", "--yes"], ["update"], ["update"]):
         result = project.run(*command)
         assert result.exit_code == 1
-        assert "edited by hand" in result.output and "workflow.md" in result.output
+        assert (
+            "edited or added by hand" in result.output
+            and "workflow.md" in result.output
+        )
     assert sorted(project.docs.iterdir()) == before
     assert load_plan(project.root) is not None
 
@@ -266,3 +271,94 @@ def test_update_recovery_does_not_overwrite_a_handwritten_page(project) -> None:
 
     assert (project.docs / "workflow.md").read_text() == "# My own workflow\n"
     assert (project.docs / "workflow-2.md").is_file()
+
+
+def _commit_docs(project) -> None:
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "docs"]):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", *identity, *command], cwd=project.root, check=True)
+
+
+def test_clean_works_with_committed_docs_and_an_own_page(project) -> None:
+    project.ok("generate")
+    (project.docs / "my-notes.md").write_text("# Notes\n")
+    _commit_docs(project)
+    project.ok("generate", "--clean", "--yes")
+    assert (project.docs / "index.md").is_file()
+    assert (project.docs / "my-notes.md").read_text() == "# Notes\n"
+    project.ok("generate", "--force")
+
+
+def test_deleting_an_edited_home_page_gets_it_back(project) -> None:
+    project.ok("generate")
+    page = project.docs / "index.md"
+    page.write_text(page.read_text() + "\nMy edit.\n")
+    _commit_docs(project)
+    assert "index.md" in project.run("update").output
+    page.unlink()
+    project.ok("update")
+    assert "My edit." not in page.read_text()
+
+
+def test_deleted_committed_page_keeps_its_address(project) -> None:
+    project.ok("generate")
+    _commit_docs(project)
+    (project.docs / "workflow.md").unlink()
+    project.ok("update")
+    assert (project.docs / "workflow.md").is_file()
+    assert not (project.docs / "workflow-2.md").exists()
+
+
+def test_handwritten_home_page_stops_before_anything_is_deleted(project) -> None:
+    project.ok("generate")
+    index = project.docs / "index.md"
+    ownership_path = project.root / ".deepdoc/output_ownership.json"
+    ownership = json.loads(ownership_path.read_text())
+    ownership["output_files"].remove("deepdoc-docs/index.md")
+    del ownership["output_hashes"]["deepdoc-docs/index.md"]
+    ownership_path.write_text(json.dumps(ownership))
+    index.write_text("# My own home page\n")
+    ledger_path = project.root / ".deepdoc/ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    del ledger["overview"]
+    ledger_path.write_text(json.dumps(ledger))
+
+    result = project.run("generate", "--clean", "--yes")
+
+    assert result.exit_code == 1 and "index.md" in result.output
+    assert project.calls == []
+    assert (project.docs / "workflow.md").is_file()
+    assert index.read_text() == "# My own home page\n"
+
+
+def test_update_shows_the_model_what_changed(project) -> None:
+    project.ok("generate")
+    _commit_docs(project)
+    baseline = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=project.root, text=True
+    ).strip()
+    state_path = project.root / ".deepdoc/state.json"
+    state = json.loads(state_path.read_text())
+    state_path.write_text(json.dumps({**state, "last_synced_commit": baseline}))
+    source = project.root / "orders.py"
+    source.write_text("def price():\n    raise SystemExit(7)\n")
+    _commit_docs(project)
+    prompts: list[str] = []
+    reply = project.reply
+    project.reply = lambda system, user: prompts.append(user) or reply(system, user)
+    project.ok("update")
+    assert any("<diff>" in p and "+    raise SystemExit(7)" in p for p in prompts)
+
+
+def test_deploy_advice_matches_the_command_that_works(project) -> None:
+    project.failing = {"Workflow"}
+    project.run("generate")
+    assert "Run `deepdoc generate` to finish" in project.run("deploy").output
+    project.failing = set()
+    project.ok("generate")
+    (project.docs / "workflow.md").unlink()
+    hard, soft = deployment_quality_issues(project.root, project.docs)
+    assert hard == []
+    assert soft == ["workflow was deleted; `deepdoc update` restores it"]
+    (project.docs / "index.md").unlink()
+    assert "Run `deepdoc update`" in project.run("deploy").output

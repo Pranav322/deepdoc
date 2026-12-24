@@ -15,6 +15,7 @@ from typing import Any
 from rich.console import Console
 
 from ..llm import LLMClient
+from ..plan_contract import bucket_output_path, bucket_site_path
 from .generation import GenerationResult
 
 console = Console()
@@ -51,6 +52,7 @@ class CrossBucketConsistencyPass:
             return 0
 
         slug_to_title = {r.bucket.slug: r.bucket.title for r in successful}
+        buckets = {r.bucket.slug: r.bucket for r in successful}
 
         page_summaries = self._build_summaries(successful)
         user_prompt = self._build_prompt(page_summaries)
@@ -58,7 +60,9 @@ class CrossBucketConsistencyPass:
         try:
             response = self.llm.complete(CONSISTENCY_SYSTEM, user_prompt)
         except Exception as exc:
-            console.print(f"[dim yellow]  consistency pass: LLM call failed ({exc})[/dim yellow]")
+            console.print(
+                f"[dim yellow]  consistency pass: LLM call failed ({exc})[/dim yellow]"
+            )
             return 0
 
         cross_links = self._parse_response(response)
@@ -72,17 +76,19 @@ class CrossBucketConsistencyPass:
             reason = item.get("reason", "")
             if not from_slug or not to_slug or from_slug == to_slug:
                 continue
-            if to_slug not in slug_to_title:
+            if to_slug not in buckets or from_slug not in buckets:
                 continue
-            page_path = self.output_dir / f"{from_slug}.md"
+            page_path = self.output_dir / bucket_output_path(buckets[from_slug])
             if not page_path.exists():
                 continue
             content = page_path.read_text(encoding="utf-8")
-            if f"]({to_slug}.md" in content:
+            to_url = bucket_site_path(buckets[to_slug])
+            if f"]({to_url})" in content or f"]({to_url}#" in content:
                 continue
             to_title = slug_to_title[to_slug]
             callout = (
-                f"\n/// note | See also\n- [{to_title}]({to_slug}.md) — {reason}\n///\n"
+                f"\n\n> [!NOTE]\n> **See also:** [{to_title}]({to_url}) — "
+                f"{' '.join(str(reason).split())}\n"
             )
             page_path.write_text(content.rstrip() + callout, encoding="utf-8")
             patched += 1
@@ -124,5 +130,7 @@ class CrossBucketConsistencyPass:
             data = json.loads(text)
             return data.get("cross_links", [])
         except Exception:
-            console.print("[dim yellow]  consistency pass: could not parse LLM response[/dim yellow]")
+            console.print(
+                "[dim yellow]  consistency pass: could not parse LLM response[/dim yellow]"
+            )
             return None

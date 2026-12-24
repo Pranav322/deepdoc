@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+### Page planning
+
+- A planning call that fails or returns unusable JSON is tried up to three times. Previously one bad response dropped the whole repository to a one-page-per-folder plan.
+- When planning still fails, pages are sized by lines of code instead of by folder: large packages are split by subsystem and small folders share one "Tooling & Infrastructure" page. The run prints a warning saying the model was not used.
+- Pages are no longer titled after a dot-folder or a generic folder such as `root`, `scripts` or `src`. Existing slugs do not change.
+- In repositories with several services, `max_pages` is shared out by lines of code instead of by file count.
+
+### Generated sites
+
+- Pages in subfolders are now part of the static build, the sitemap and search. In repositories with several services, `deepdoc deploy` left out every page below the top level, so its sidebar link returned 404.
+- Internal links are checked against the published pages after every `generate` and `update`. Links to renamed pages are corrected, and links to pages that do not exist become plain text. "See also", glossary and endpoint links no longer point at `.md` files or an `/api/` prefix. Hand-written pages are never changed.
+- Links to source files, including the list at the top of every page, open the file on GitHub at the documented commit. They were relative paths that returned 404 on a published site. Without a GitHub remote they are shown as code.
+- The sidebar leaves out planned pages that were not written, and warns about them. `What's Changed` links only to pages that still exist.
+
 ## [0.7.3] - 2026-12-19
 
 ### License

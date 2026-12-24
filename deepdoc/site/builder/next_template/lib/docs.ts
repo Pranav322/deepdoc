@@ -170,10 +170,22 @@ function extractToc(html: string): TocItem[] {
 
 export function getAllSlugs(): string[][] {
   if (!fs.existsSync(DOCS_DIR)) return [];
-  return fs
-    .readdirSync(DOCS_DIR)
-    .filter(f => f.endsWith('.md'))
-    .map(f => (f === 'index.md' ? [] : [f.replace(/\.md$/, '')]));
+  // Repositories with several services publish pages in subfolders (`api/orders.md`).
+  // Every page has to be listed here: the static export skips anything that is not.
+  const slugs: string[][] = [];
+  const walk = (dir: string, parents: string[]) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (entry.isDirectory()) {
+        walk(path.join(dir, entry.name), [...parents, entry.name]);
+      } else if (entry.name.endsWith('.md')) {
+        const name = entry.name.replace(/\.md$/, '');
+        slugs.push(parents.length === 0 && name === 'index' ? [] : [...parents, name]);
+      }
+    }
+  };
+  walk(DOCS_DIR, []);
+  return slugs;
 }
 
 export interface SearchIndex {

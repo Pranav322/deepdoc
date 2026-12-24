@@ -5,6 +5,7 @@ JSX compiler) so LLM-generated content never causes build failures.
 
 Entry point: build_next_from_plan()
 """
+
 from __future__ import annotations
 
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from ...plan_contract import published_urls
 from ...v2_models import DocPlan
 
 # ── constants ────────────────────────────────────────────────────────────────
@@ -36,10 +38,26 @@ _TOC_STYLES = ("clerk", "normal")
 
 # The Fumadocs design tokens that may be overridden via site.theme.tokens.
 _FD_TOKENS = (
-    "background", "foreground", "muted", "muted-foreground", "popover",
-    "popover-foreground", "card", "card-foreground", "border", "primary",
-    "primary-foreground", "secondary", "secondary-foreground", "accent",
-    "accent-foreground", "ring", "error", "warning", "success", "info",
+    "background",
+    "foreground",
+    "muted",
+    "muted-foreground",
+    "popover",
+    "popover-foreground",
+    "card",
+    "card-foreground",
+    "border",
+    "primary",
+    "primary-foreground",
+    "secondary",
+    "secondary-foreground",
+    "accent",
+    "accent-foreground",
+    "ring",
+    "error",
+    "warning",
+    "success",
+    "info",
 )
 
 
@@ -86,12 +104,16 @@ def build_next_from_plan(
         (site_dir / rel).unlink(missing_ok=True)
     written = _copy_template_files(site_dir, skip)
     written |= _copy_brand_assets(site_dir, repo_root, cfg)
-    written.add(_write_deepdoc_config(site_dir, cfg, plan, has_openapi, repo_root, output_dir))
+    written.add(
+        _write_deepdoc_config(site_dir, cfg, plan, has_openapi, repo_root, output_dir)
+    )
     written.add(_write_docs_env(site_dir, output_dir))
     return written
 
 
-def _copy_brand_assets(site_dir: Path, repo_root: Path, cfg: dict[str, Any]) -> set[Path]:
+def _copy_brand_assets(
+    site_dir: Path, repo_root: Path, cfg: dict[str, Any]
+) -> set[Path]:
     """Copy the configured logo/favicon into ``<site_dir>/public/``.
 
     Paths are resolved against the repository root. Next serves ``public/`` at
@@ -180,7 +202,9 @@ def resolve_theme(cfg: dict[str, Any]) -> dict[str, Any]:
             key = str(name).strip().lstrip("-").removeprefix("color-fd-")
             text = str(value or "").strip()
             if key not in _FD_TOKENS:
-                _warn(f"site.theme.tokens.{mode}.{name}: unknown design token — ignored.")
+                _warn(
+                    f"site.theme.tokens.{mode}.{name}: unknown design token — ignored."
+                )
                 continue
             if not _valid_hex(text):
                 _warn(
@@ -266,14 +290,24 @@ def google_fonts_href(theme: dict[str, Any]) -> str:
     families = [f for f in (theme.get("fonts") or {}).values() if f]
     if not families:
         return ""
-    parts = "&".join(f"family={f.replace(' ', '+')}:wght@400;500;600;700" for f in families)
+    parts = "&".join(
+        f"family={f.replace(' ', '+')}:wght@400;500;600;700" for f in families
+    )
     return f"https://fonts.googleapis.com/css2?{parts}&display=swap"
 
 
 # Fumadocs' own UI strings (its `Translations` interface).
 _UI_LABELS = (
-    "search", "searchNoResult", "toc", "tocNoHeadings", "lastUpdate",
-    "chooseLanguage", "nextPage", "previousPage", "chooseTheme", "editOnGithub",
+    "search",
+    "searchNoResult",
+    "toc",
+    "tocNoHeadings",
+    "lastUpdate",
+    "chooseLanguage",
+    "nextPage",
+    "previousPage",
+    "chooseTheme",
+    "editOnGithub",
 )
 # DeepDoc's GitHub-style callout headings.
 _CALLOUT_LABELS = ("note", "tip", "warning", "danger", "info")
@@ -317,7 +351,9 @@ def resolve_site_url(cfg: dict[str, Any]) -> str:
     try:
         parsed = urlparse(raw)
         parsed.port  # raises ValueError for a non-numeric or out-of-range port
-    except ValueError:  # e.g. "https://[broken" (Invalid IPv6 URL) or "https://a.com:bad"
+    except (
+        ValueError
+    ):  # e.g. "https://[broken" (Invalid IPv6 URL) or "https://a.com:bad"
         parsed = None
     # "?" and "#" are rejected even when empty ("https://a.com/#"): page URLs are built by
     # appending to this value, so a stray delimiter would turn every path into a query/fragment.
@@ -363,13 +399,17 @@ def resolve_chrome(cfg: dict[str, Any], repo_url: str | None = None) -> dict[str
     except (TypeError, ValueError):
         levels = []
     if not levels:
-        _warn(f"site.chrome.toc_depth: {depth!r} is not a list of heading levels 1-6 — using [2, 3].")
+        _warn(
+            f"site.chrome.toc_depth: {depth!r} is not a list of heading levels 1-6 — using [2, 3]."
+        )
         levels = [2, 3]
     resolved["toc_depth"] = levels
 
     # An edit link without a repository URL would render a dead anchor.
-    effective_url = repo_url if repo_url is not None else str(
-        (cfg.get("site") or {}).get("repo_url") or ""
+    effective_url = (
+        repo_url
+        if repo_url is not None
+        else str((cfg.get("site") or {}).get("repo_url") or "")
     )
     if resolved.get("edit_link") and not effective_url.strip():
         _warn(
@@ -435,55 +475,71 @@ def _build_nav(plan: DocPlan, has_openapi: bool) -> list[dict]:
     # ── top-level Overview / intro page ──────────────────────────────────────
     overview_slug = _find_overview_slug(plan)
     if overview_slug:
-        nav.append({
-            "type": "page",
-            "title": slug_to_title.get(overview_slug, "Overview"),
-            "slug": "/",
-        })
+        nav.append(
+            {
+                "type": "page",
+                "title": slug_to_title.get(overview_slug, "Overview"),
+                "slug": "/",
+            }
+        )
 
     # ── nav sections ─────────────────────────────────────────────────────────
     for section_name, items in nav_structure.items():
         nav_items = []
         for entry in items:
             if isinstance(entry, dict):
-                parent_title = entry.get("display_title", _slug_to_title(entry["parent_slug"]))
+                parent_title = entry.get(
+                    "display_title", _slug_to_title(entry["parent_slug"])
+                )
                 parent_slug = entry["parent_slug"]
-                children = [{
-                    "type": "page",
-                    "title": slug_to_title.get(parent_slug, parent_title),
-                    "slug": parent_slug,
-                }]
+                children = [
+                    {
+                        "type": "page",
+                        "title": slug_to_title.get(parent_slug, parent_title),
+                        "slug": parent_slug,
+                    }
+                ]
                 for child_slug in entry.get("children", []):
                     if child_slug == overview_slug:
                         continue
-                    children.append({
-                        "type": "page",
-                        "title": slug_to_title.get(child_slug, _slug_to_title(child_slug)),
-                        "slug": child_slug,
-                    })
-                nav_items.append({
-                    "type": "section",
-                    "title": parent_title,
-                    "items": children,
-                })
+                    children.append(
+                        {
+                            "type": "page",
+                            "title": slug_to_title.get(
+                                child_slug, _slug_to_title(child_slug)
+                            ),
+                            "slug": child_slug,
+                        }
+                    )
+                nav_items.append(
+                    {
+                        "type": "section",
+                        "title": parent_title,
+                        "items": children,
+                    }
+                )
             elif isinstance(entry, str):
                 slug = entry
                 if slug == overview_slug:
                     continue
-                nav_items.append({
-                    "title": slug_to_title.get(slug, _slug_to_title(slug)),
-                    "slug": slug,
-                })
+                nav_items.append(
+                    {
+                        "title": slug_to_title.get(slug, _slug_to_title(slug)),
+                        "slug": slug,
+                    }
+                )
         if nav_items:
             nav.append({"type": "section", "title": section_name, "items": nav_items})
 
     # ── What's Changed (always present if it exists) ──────────────────────────
     if not _slug_in_nav(nav, "whats-changed"):
-        nav.append({
-            "type": "page",
-            "title": "What's Changed",
-            "slug": "whats-changed",
-        })
+        nav.append(
+            {
+                "type": "page",
+                "title": "What's Changed",
+                "slug": "whats-changed",
+            }
+        )
 
     # ── API Reference ─────────────────────────────────────────────────────────
     if has_openapi and not _slug_in_nav(nav, "api"):
@@ -511,6 +567,27 @@ def _walk_nav(nav: list[dict]):
         yield entry
         if entry.get("items"):
             yield from _walk_nav(entry["items"])
+
+
+def _drop_missing_pages(
+    nav: list[dict], published: set[str]
+) -> tuple[list[dict], list[str]]:
+    """Remove entries whose page was never written, and sections left empty."""
+    kept: list[dict] = []
+    missing: list[str] = []
+    for entry in nav:
+        if entry.get("items") is not None:
+            items, gone = _drop_missing_pages(entry["items"], published)
+            missing.extend(gone)
+            if items:
+                kept.append({**entry, "items": items})
+            continue
+        slug = entry.get("slug") or ""
+        if (slug.strip("/") or "index") in published:
+            kept.append(entry)
+        else:
+            missing.append(slug)
+    return kept, missing
 
 
 def apply_nav_overrides(
@@ -575,7 +652,9 @@ def apply_nav_overrides(
             continue
         slug, url = str(item.get("slug") or ""), str(item.get("url") or "")
         if not slug and not url:
-            warnings.append(f"site.nav.extra: {item['title']!r} needs a 'slug' or a 'url'")
+            warnings.append(
+                f"site.nav.extra: {item['title']!r} needs a 'slug' or a 'url'"
+            )
             continue
         if slug and slug not in known_slugs:
             warnings.append(f"site.nav.extra: no page named {slug!r}")
@@ -638,12 +717,22 @@ def _write_deepdoc_config(
     known_slugs = {
         str(getattr(page, "slug", "")) for page in getattr(plan, "pages", []) or []
     }
+    published: set[str] = set()
     if output_dir is not None and output_dir.is_dir():
-        known_slugs |= {p.stem for p in output_dir.glob("*.md")}
+        published = {url.lstrip("/") or "index" for url in published_urls(output_dir)}
+        known_slugs |= published
     known_slugs.discard("")
 
+    built_nav = _build_nav(plan, has_openapi)
+    if published:
+        built_nav, missing = _drop_missing_pages(built_nav, published)
+        if missing:
+            _warn(
+                f"{len(missing)} planned page(s) have no published file and were left "
+                f"out of the sidebar: {', '.join(missing[:5])}"
+            )
     nav, nav_warnings = apply_nav_overrides(
-        _build_nav(plan, has_openapi),
+        built_nav,
         (cfg.get("site") or {}).get("nav") or {},
         known_slugs,
     )
@@ -653,10 +742,13 @@ def _write_deepdoc_config(
     # Hand-written pages that render but are absent from the sidebar.
     if output_dir is not None and output_dir.is_dir():
         in_nav = {n.get("slug") for n in _walk_nav(nav)}
-        planned = {str(getattr(p, "slug", "")) for p in getattr(plan, "pages", []) or []}
+        planned = {
+            str(getattr(p, "slug", "")) for p in getattr(plan, "pages", []) or []
+        }
         orphans = sorted(
-            p.stem for p in output_dir.glob("*.md")
-            if p.stem not in in_nav and p.stem not in planned and p.stem != "index"
+            slug
+            for slug in published
+            if slug not in in_nav and slug not in planned and slug != "index"
         )
         if orphans:
             _warn(
@@ -668,6 +760,7 @@ def _write_deepdoc_config(
     backend_url = ""
     if chatbot_enabled:
         from ...chatbot.settings import chatbot_backend_base_url
+
         # Falls back to http://127.0.0.1:{port} when base_url is empty,
         # matching the old MkDocs builder behaviour.
         backend_url = chatbot_backend_base_url(cfg, site_dir.parent)
@@ -747,6 +840,7 @@ def _head_commit_sha(repo_root: Path) -> str:
     """Return the short (7-char) HEAD commit SHA, or empty string if not in a git repo."""
     try:
         import git as _git
+
         repo = _git.Repo(repo_root, search_parent_directories=True)
         return repo.head.commit.hexsha[:7]
     except Exception:

@@ -662,3 +662,29 @@ def test_template_applies_labels(tmp_path: Path):
 
     # Callout headings override the built-in map.
     assert "labels?.callouts" in (site / "lib" / "docs.ts").read_text()
+
+
+def test_sidebar_lists_only_pages_that_were_written(tmp_path, capsys):
+    docs = tmp_path / "docs"
+    (docs / "orders").mkdir(parents=True)
+    (docs / "index.md").write_text("# Home\n")
+    (docs / "orders" / "refunds.md").write_text("# Refunds\n")
+    plan = _make_plan(
+        {"Orders": ["orders/refunds", "orders/failed"], "Empty": [".github"]},
+        [_make_page("home", "Home", introduction=True)],
+    )
+
+    build_next_from_plan(tmp_path, docs, {"site_dir": "site"}, plan, has_openapi=True)
+
+    nav = json.loads((tmp_path / "site" / "deepdoc.config.json").read_text())["nav"]
+    assert [entry["title"] for entry in nav] == ["Home", "Orders"]
+    assert [item["slug"] for item in nav[1]["items"]] == ["orders/refunds"]
+
+
+def test_template_exports_pages_in_subfolders(tmp_path):
+    """The static export serves only what getAllSlugs lists."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    build_next_from_plan(tmp_path, docs, {"site_dir": "site"}, _make_plan(), False)
+    source = (tmp_path / "site" / "lib" / "docs.ts").read_text()
+    assert "walk(path.join(dir, entry.name)" in source

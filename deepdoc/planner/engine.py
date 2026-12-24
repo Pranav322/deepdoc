@@ -58,6 +58,7 @@ from .specializations import (
     _attach_flow_hints_to_cluster_buckets,
     _ensure_database_runtime_and_interface_buckets,
 )
+from .page_groups import descriptive_title, file_lines, is_folder_title
 from .unit_boundaries import (
     compute_boundary_stubs,
     local_call_edges,
@@ -171,7 +172,9 @@ def plan_docs(
     unit_metadata: list[dict[str, Any]] = []
     unit_files_by_slug: dict[str, set[str]] = {}
     repository_max_pages = int(cfg.get("max_pages", 0) or 0)
-    unit_page_budgets = _allocate_page_budgets(seeded_units, repository_max_pages)
+    unit_page_budgets = _allocate_page_budgets(
+        seeded_units, repository_max_pages, scan.file_line_counts
+    )
     for unit, page_budget in zip(seeded_units, unit_page_budgets):
         unit_cfg = dict(cfg)
         unit_cfg["max_pages"] = page_budget
@@ -221,12 +224,16 @@ def plan_docs(
 _MAX_RETRY_SPLITS = 16
 
 
-def _allocate_page_budgets(units: list[PlanningUnit], total_pages: int) -> list[int]:
+def _allocate_page_budgets(
+    units: list[PlanningUnit],
+    total_pages: int,
+    line_counts: dict[str, int] | None = None,
+) -> list[int]:
     """Allocate a finite repository page budget across units deterministically.
 
     Every independently planned unit needs at least one page. Unlimited
     repositories return ``0`` for each unit. Extra pages are distributed
-    by file count with stable unit-order tie breaking.
+    by source lines with stable unit-order tie breaking.
     """
     if total_pages <= 0:
         return [0] * len(units)
@@ -238,8 +245,12 @@ def _allocate_page_budgets(units: list[PlanningUnit], total_pages: int) -> list[
 
     budgets: list[int] = [1] * len(units)
     remaining = total_pages - len(units)
-    total_files = sum(max(1, len(unit.files)) for unit in units)
-    shares = [remaining * max(1, len(unit.files)) / total_files for unit in units]
+    weights = [
+        max(1, sum(file_lines(path, line_counts or {}) for path in unit.files))
+        for unit in units
+    ]
+    total_weight = sum(weights)
+    shares = [remaining * weight / total_weight for weight in weights]
     for index, share in enumerate(shares):
         budgets[index] += int(share)
     leftover = total_pages - sum(budgets)
@@ -330,7 +341,9 @@ def _plan_unit_with_retry(
                     _coarse_unit_plan(coarse_unit, make_sub_scan(scan, coarse_unit)),
                 )
             ]
-        child_budgets = _allocate_page_budgets(parts, page_budget or 0)
+        child_budgets = _allocate_page_budgets(
+            parts, page_budget or 0, scan.file_line_counts
+        )
         results: list[tuple[PlanningUnit, DocPlan]] = []
         for part, child_budget in zip(parts, child_budgets):
             results.extend(
@@ -482,6 +495,23 @@ def _plan_local(
     return plan
 
 
+def _rename_folder_pages(plan: DocPlan) -> DocPlan:
+    """Give pages and sections named after a folder a title a reader can use.
+
+    Slugs stay as they are, because saved plans and links depend on them.
+    """
+    for bucket in plan.buckets:
+        if (bucket.generation_hints or {}).get("is_introduction_page"):
+            continue
+        if is_folder_title(bucket.title):
+            taken = {other.title for other in plan.buckets}
+            title = descriptive_title(bucket.owned_files, bucket.section)
+            bucket.title = (
+                title if title not in taken else f"{title} ({bucket.title.strip('.')})"
+            )
+    return plan
+
+
 def _apply_global_plan_stage(
     plan: DocPlan,
     scan: RepoScan,
@@ -515,6 +545,7 @@ def _apply_global_plan_stage(
     plan = _assign_publication_tiers(plan, scan, classification)
     plan = _shape_plan_nav(plan, classification, scan)
     plan = _apply_page_contracts(plan, scan, classification)
+    plan = _rename_folder_pages(plan)
 
     step_start = time.perf_counter()
     plan = _attach_orphans_semantically(plan, scan, classification)

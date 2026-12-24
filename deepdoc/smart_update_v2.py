@@ -18,6 +18,7 @@ from rich.table import Table
 from .chatbot.chunker import is_artifact_file_path
 from .chatbot.indexer import chatbot_index_needs_refresh
 from .chatbot.settings import chatbot_enabled
+from .generator.site_links import repair_site_links
 from .generator import summarize_generation_results
 from .llm import LLMClient
 from .manifest import Manifest
@@ -367,6 +368,8 @@ class SmartUpdater:
 
         if executed_strategy != "noop":
             updated_plan = load_plan(self.repo_root) or plan
+            # Removed or renamed pages leave dead links on pages that did not change.
+            repair_site_links(self.repo_root, self.output_dir, updated_plan)
             self._rebuild_nav(updated_plan)
 
         # When full_replan fires (engine_mismatch / force_replan), pipeline_v2

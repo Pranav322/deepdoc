@@ -56,6 +56,8 @@ def test_load_changelog_returns_empty_list_if_missing(tmp_path):
 def test_write_whats_changed_page_generates_md(tmp_path):
     output_dir = tmp_path / "docs"
     output_dir.mkdir()
+    for slug in ("page-1", "page-2"):
+        (output_dir / f"{slug}.md").write_text("# Page\n", encoding="utf-8")
 
     append_changelog_entry(tmp_path, _make_entry(1, is_initial=True))
     append_changelog_entry(tmp_path, _make_entry(2))

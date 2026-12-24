@@ -33,6 +33,7 @@ from .generator import (
     BucketGenerationEngine,
     summarize_generation_results,
 )
+from .generator.site_links import repair_site_links
 from .llm import LLMClient
 from .manifest import Manifest
 from .output_safety import (
@@ -327,6 +328,7 @@ class PipelineV2:
         generation_summary = summarize_generation_results(gen_results)
         self._record_generation_stats(stats, generation_summary)
         self._link_glossary_if_available()
+        repair_site_links(self.repo_root, self.output_dir, plan)
         openapi_ready = self._stage_api_reference(scan, plan, phase_timings)
         stats["playground"] = int(bool(openapi_ready))
 
@@ -871,7 +873,7 @@ class PipelineV2:
 
         Single pass: parse `### term` headings from the glossary page, then for
         every other generated .md, replace the first occurrence of each term
-        with a link to domain-glossary.md#<slug>. Skips code blocks, headings,
+        with a link to /domain-glossary#<slug>. Skips code blocks, headings,
         existing links, and the glossary page itself.
         """
         from .generator.post_processors import (
@@ -891,7 +893,7 @@ class PipelineV2:
             return
 
         rewritten = 0
-        for md_path in self.output_dir.glob("*.md"):
+        for md_path in self.output_dir.rglob("*.md"):
             if md_path.name == "domain-glossary.md":
                 continue
             try:

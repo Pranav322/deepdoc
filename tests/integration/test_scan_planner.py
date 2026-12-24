@@ -229,7 +229,7 @@ def test_assignment_uses_local_ownership_without_a_model_answer(
     source = tmp_path / task
     source.parent.mkdir(parents=True)
     # A call edge gives the scanner a topology cluster. Without it the
-    # candidate must go through ASSIGN, then survive a malformed answer.
+    # candidate must go through ASSIGN, then survive malformed answers.
     source.write_text(
         "def dispatch():\n    pass\n"
         if needs_assignment
@@ -249,7 +249,7 @@ def test_assignment_uses_local_ownership_without_a_model_answer(
     plan = plan_docs(scan, {}, llm, repo_root=tmp_path)
     validate_plan_contract(plan)
     assert calls == [CLASSIFY_SYSTEM, PROPOSE_SYSTEM] + (
-        [ASSIGN_SYSTEM] if needs_assignment else []
+        [ASSIGN_SYSTEM] * 3 if needs_assignment else []
     )
     assert [b.owned_files for b in plan.buckets if b.slug == "workflow"] == [[task]]
 

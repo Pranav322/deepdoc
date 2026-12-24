@@ -13,7 +13,8 @@ from deepdoc.generator import (
     EvidenceAssembler,
     PageGenerator,
 )
-from deepdoc.llm import ModelCapabilities
+from deepdoc.generator.page_lifecycle import PageWorker
+from deepdoc.llm import ModelCapabilities, build_prompt_budget
 from deepdoc.parser.base import ParsedFile, Symbol
 from deepdoc.planner import RepoScan
 from tests.conftest import make_bucket, make_plan
@@ -118,6 +119,36 @@ def test_all_evidence_categories_share_one_budget(tmp_path: Path) -> None:
     )
     assert trimmed
     assert fitted["source_context"].endswith("[trimmed to model context budget]")
+
+
+def test_page_evidence_fits_a_small_model_without_explicit_limits(
+    tmp_path: Path,
+) -> None:
+    source = "".join(
+        f"def handler_{index}(request):\n    return request.value + {index}\n\n"
+        for index in range(4000)
+    )
+    (tmp_path / "app.py").write_text(source, encoding="utf-8")
+    bucket = make_bucket("Feature", "feature", ["app.py"])
+    scan = _make_scan(tmp_path)
+    scan.file_contents = {"app.py": source}
+    scan.file_line_counts = {"app.py": source.count("\n")}
+    scan.parsed_files = {
+        "app.py": ParsedFile(path=Path("app.py"), language="python", symbols=[])
+    }
+    llm = MagicMock()
+    llm.capabilities = ModelCapabilities("small", "small", 32768, 8192, "litellm")
+    llm.output_reserve_tokens = 8192
+    llm.prompt_budget = build_prompt_budget(llm.capabilities)
+    llm.complete.return_value = "# Feature\n"
+    cfg = deepcopy(DEFAULT_CONFIG)
+    cfg["giant_file_lines"] = cfg["large_file_lines"] = 100000
+
+    worker = PageWorker(tmp_path, cfg, llm, scan, make_plan([bucket]), tmp_path)
+    evidence = worker.assembler.assemble(bucket)
+
+    assert worker.generator.generate(evidence, "", "") == "# Feature\n"
+    assert evidence.prompt_input_tokens <= llm.prompt_budget.maximum_input_tokens
 
 
 def test_page_generator_rejects_oversized_final_prompt_before_llm(

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+### Model limits
+
+- Models that accept only their default temperature, such as OpenAI's o-series and GPT-5 and recent Claude models, work with the default config. Every request used to fail before it was sent because DeepDoc set `temperature`; unsupported parameters are now dropped.
+- Ollama requests state the context window DeepDoc planned for, so Ollama no longer cuts long prompts to its own default. The automatic window is the model's maximum up to 32,768 tokens; set `llm.context_window_tokens` for a different one. **Check existing Ollama configs:** `deepdoc init` may have written `context_window_tokens: 128000`, which is now requested from Ollama and can need far more memory. Lower or remove it if so.
+- `ollama/` models are called through LiteLLM's `ollama_chat/` route and streamed internally, so truncated output is detected.
+- GPT-5 family models with separate 272,000-token input and 128,000-token output limits no longer lose the output reserve from their input allowance.
+- Page evidence is sized from the resolved model limits instead of an assumed 128,000-token window. Pages for small models fit instead of failing, and larger models omit less supporting evidence. Raw source is still capped by `source_context_budget`.
+- The chatbot detects answers cut off by the provider. It continues them from the exact cut, keeps the partial answer if continuing fails, and says so if the answer is still incomplete.
+- The truncated-output error names the setting that controls output length.
+
 ## [0.7.3] - 2026-12-19
 
 ### License

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable
 
+from ..llm import LLMOutputTruncatedError
 from ..parser.registry import language_for_extension
 from ..source_metadata import classify_source_kind
 from . import answer_prompts
@@ -23,8 +25,24 @@ from .types import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+TRUNCATED_ANSWER_NOTICE = (
+    "\n\n_This answer was cut off at the model's output limit and may be incomplete._"
+)
+
+
 class AnswerMixin:
     """Mixin providing answer generation and evidence contract methods."""
+
+    def _complete_or_partial(self, system: str, user: str) -> tuple[str, bool]:
+        """Return the answer text and whether the provider cut it off."""
+        try:
+            return self.chat_client.complete(system, user), False
+        except LLMOutputTruncatedError as exc:
+            if not exc.partial_text.strip():
+                raise
+            return exc.partial_text, True
 
     def _complete_with_continuation(
         self,
@@ -46,45 +64,75 @@ class AnswerMixin:
         except (TypeError, ValueError):
             context_chars = 12000
 
+        truncated = False
         if token_callback is not None:
             chunks: list[str] = []
-            for token in self.chat_client.complete_stream(system, user):
-                token_callback(token)
-                chunks.append(token)
+            try:
+                for token in self.chat_client.complete_stream(system, user):
+                    token_callback(token)
+                    chunks.append(token)
+            except LLMOutputTruncatedError:
+                if not "".join(chunks).strip():
+                    raise
+                truncated = True
             answer = "".join(chunks)
         else:
-            answer = self.chat_client.complete(system, user)
+            answer, truncated = self._complete_or_partial(system, user)
         if not answer:
             return answer
 
         current = answer
         retries = 0
-        while retries < max_retries and self._answer_looks_incomplete(current):
-            instruction = (
-                "The previous answer appears incomplete and ended abruptly. "
-                "Continue from the exact point where it stopped. "
-                "Do not repeat earlier sections. Complete any unfinished bullets, "
-                "headings, or sentences, and end with `## Summary`."
-            )
+        while retries < max_retries and (
+            truncated or self._answer_looks_incomplete(current)
+        ):
+            if truncated:
+                instruction = (
+                    "The previous answer was cut off, possibly in the middle of a "
+                    "word or a code line. Reply with only the text that comes next, "
+                    "starting with the very next character. Include any leading "
+                    "space, indentation or newline it needs. Do not repeat earlier "
+                    "text, add an introduction, or reopen a code block that is "
+                    "already open."
+                )
+            else:
+                instruction = (
+                    "The previous answer appears incomplete and ended abruptly. "
+                    "Continue from the exact point where it stopped. "
+                    "Do not repeat earlier sections. Complete any unfinished bullets, "
+                    "headings, or sentences, and end with `## Summary`."
+                )
             fit_continuation = getattr(
                 self.chat_client, "fit_continuation_prompt", None
             )
-            continuation_prompt = (
-                fit_continuation(system, instruction, current, context_chars)
-                if callable(fit_continuation)
-                else instruction
-                + "\n\nPrevious answer tail:\n"
-                + current[-context_chars:]
-            )
-            continuation = self.chat_client.complete(system, continuation_prompt)
+            try:
+                continuation_prompt = (
+                    fit_continuation(system, instruction, current, context_chars)
+                    if callable(fit_continuation)
+                    else instruction
+                    + "\n\nPrevious answer tail:\n"
+                    + current[-context_chars:]
+                )
+                continuation, continuation_truncated = self._complete_or_partial(
+                    system, continuation_prompt
+                )
+            except Exception as exc:
+                # The user already has a usable partial answer; keep it.
+                logger.warning("Chatbot answer continuation failed: %s", exc)
+                break
             if not continuation or not continuation.strip():
                 break
-            merged = self._merge_continuation(current, continuation)
+            merged = (
+                self._append_at_cut(current, continuation)
+                if truncated
+                else self._merge_continuation(current, continuation)
+            )
             if merged == current:
                 break
             current = merged
+            truncated = continuation_truncated
             retries += 1
-        return current
+        return current + TRUNCATED_ANSWER_NOTICE if truncated else current
 
     def _answer_looks_incomplete(self, answer: str) -> bool:
         if not answer:
@@ -133,6 +181,14 @@ class AnswerMixin:
         }:
             score += 1
         return score >= 2
+
+    @staticmethod
+    def _append_at_cut(existing: str, continuation: str) -> str:
+        """Join text cut at an arbitrary character without changing whitespace."""
+        for size in range(min(len(existing), len(continuation), 800), 39, -1):
+            if existing.endswith(continuation[:size]):
+                return existing + continuation[size:]
+        return existing + continuation
 
     def _merge_continuation(self, existing: str, continuation: str) -> str:
         left = existing.rstrip()
@@ -252,9 +308,13 @@ class AnswerMixin:
                 errors,
                 system_prompt=system_prompt,
             )
-            corrected = self.chat_client.complete(system_prompt, correction_prompt)
+            corrected, corrected_truncated = self._complete_or_partial(
+                system_prompt, correction_prompt
+            )
             if corrected and corrected.strip():
                 response["answer"] = corrected.strip()
+                if corrected_truncated:
+                    response["answer"] += TRUNCATED_ANSWER_NOTICE
                 response.update(self._workspace_payload(question, response, mode=mode))
                 response = self._apply_evidence_contract(response, mode=mode)
                 retry_errors, retry_warnings = self._validate_answer_grounding(response)

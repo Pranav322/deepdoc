@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..llm import PromptBudget
 from ..parser.base import ParsedFile, Symbol
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
 from ..scanner import _classify_file_role
@@ -79,13 +80,16 @@ class EvidenceAssembler:
         plan: DocPlan,
         cfg: dict[str, Any],
         persistent_index: Any | None = None,
+        prompt_budget: PromptBudget | None = None,
     ):
         self.repo_root = repo_root
         self.scan = scan
         self.plan = plan
         self.cfg = cfg
         self._persistent_index = persistent_index
-        self.evidence_budget_chars, self.source_budget = evidence_limits(cfg)
+        self.evidence_budget_chars, self.source_budget = evidence_limits(
+            cfg, prompt_budget
+        )
         self.large_file_lines = int(cfg.get("large_file_lines", 500))
         self.giant_file_lines = int(cfg.get("giant_file_lines", 2000))
         # Pre-index: file → bucket slugs for cross-referencing

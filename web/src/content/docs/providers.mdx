@@ -107,6 +107,14 @@ llm:
 No API key, no per-token cost, and nothing leaves your machine. Slower than a
 hosted model, and quality varies — but for a private repository it is often the
 right trade.
+
+DeepDoc asks Ollama for a context window of up to 32,768 tokens. If your machine
+has the memory for more, set a larger one:
+
+```yaml title=".deepdoc.yaml"
+llm:
+  context_window_tokens: 65536
+```
   </Tab>
 </Tabs>
 

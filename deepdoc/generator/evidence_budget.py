@@ -4,9 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..llm import PromptBudget
 
-def evidence_limits(cfg: dict[str, Any]) -> tuple[int, int]:
-    """Return the total evidence and raw-source character limits."""
+
+def evidence_limits(
+    cfg: dict[str, Any], prompt_budget: PromptBudget | None = None
+) -> tuple[int, int]:
+    """Return the total evidence and raw-source character limits.
+
+    ``prompt_budget`` carries the limits resolved for the configured model.
+    Without it only explicit config values are known.
+    """
+    if prompt_budget is not None:
+        overhead = max(2048, int(prompt_budget.context_window_tokens * 0.15))
+        return _character_limits(
+            cfg, max(1024, prompt_budget.maximum_input_tokens - overhead)
+        )
     llm_cfg = cfg.get("llm", {}) or {}
 
     def _token_value(value: Any, default: int) -> int:
@@ -34,6 +47,10 @@ def evidence_limits(cfg: dict[str, Any]) -> tuple[int, int]:
         1024,
         context_tokens - output_reserve - safety_tokens - prompt_overhead_tokens,
     )
+    return _character_limits(cfg, evidence_tokens)
+
+
+def _character_limits(cfg: dict[str, Any], evidence_tokens: int) -> tuple[int, int]:
     evidence_budget_chars = evidence_tokens * 4
     configured_source_budget = cfg.get("source_context_budget")
     source_budget = min(

@@ -264,3 +264,64 @@ def test_planner_endpoint_formatter_keeps_every_endpoint() -> None:
 
     assert len(rendered.splitlines()) == 60
     assert "more endpoints" not in rendered
+
+
+def _metadata(monkeypatch, context: int | None, output: int | None) -> None:
+    fake = SimpleNamespace(
+        get_model_info=lambda model: {
+            "max_input_tokens": context,
+            "max_output_tokens": output,
+        }
+    )
+    monkeypatch.setattr("deepdoc.llm.token_budget.prepare_litellm", lambda: fake)
+
+
+def test_separate_input_limit_does_not_lose_the_output_reserve(monkeypatch) -> None:
+    _metadata(monkeypatch, 272000, 128000)
+    capabilities = resolve_completion_capabilities("separate-limits", {})
+
+    assert capabilities.context_window_tokens == 400000
+    assert build_prompt_budget(capabilities).maximum_input_tokens == 252000
+    # A small reserve must not push the prompt past the provider's input cap.
+    small = build_prompt_budget(capabilities, output_reserve_tokens=16000)
+    assert small.maximum_input_tokens == 272000 - small.safety_tokens
+
+
+def test_shared_window_still_subtracts_the_output_reserve(monkeypatch) -> None:
+    _metadata(monkeypatch, 200000, 64000)
+    capabilities = resolve_completion_capabilities("shared-window", {})
+
+    assert capabilities.context_window_tokens == 200000
+    assert build_prompt_budget(capabilities).maximum_input_tokens == 126000
+
+
+def test_explicit_context_overrides_separate_limits(monkeypatch) -> None:
+    _metadata(monkeypatch, 272000, 128000)
+    capabilities = resolve_completion_capabilities(
+        "explicit-limits", {"context_window_tokens": 100000}
+    )
+
+    assert capabilities.context_window_tokens == 100000
+    assert capabilities.max_input_tokens is None
+
+
+@pytest.mark.parametrize(
+    ("model_maximum", "configured", "expected"),
+    [
+        (131072, None, 32768),
+        (8192, None, 8192),
+        (None, None, 32768),
+        (131072, 65536, 65536),
+    ],
+)
+@pytest.mark.filterwarnings("ignore:Could not resolve:RuntimeWarning")
+def test_ollama_window_is_bounded_unless_configured(
+    monkeypatch, model_maximum, configured, expected
+) -> None:
+    _metadata(monkeypatch, model_maximum, model_maximum)
+    # Metadata lookups are cached by model name.
+    capabilities = resolve_completion_capabilities(
+        f"ollama/bounded-{model_maximum}", {"context_window_tokens": configured}
+    )
+
+    assert capabilities.context_window_tokens == expected

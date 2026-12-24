@@ -22,6 +22,30 @@ def patch_litellm_logging(litellm_logging: Any) -> None:
     setattr(logging_cls, _PATCH_ATTR, True)
 
 
+def is_ollama_model(model: str) -> bool:
+    """Return True for models LiteLLM sends to an Ollama server."""
+    return model.startswith(("ollama/", "ollama_chat/"))
+
+
+def completion_request_options(
+    model: str, context_window_tokens: int
+) -> dict[str, Any]:
+    """Return the provider-specific arguments every completion call must send."""
+    options: dict[str, Any] = {
+        "model": model,
+        # Reasoning models accept only their default temperature, and LiteLLM
+        # raises before sending unless unsupported parameters are dropped.
+        "drop_params": True,
+    }
+    if is_ollama_model(model):
+        # LiteLLM's `ollama/` route reports truncated output as a normal stop;
+        # `ollama_chat/` talks to the same server and keeps the real reason.
+        options["model"] = "ollama_chat/" + model.split("/", 1)[1]
+        # Ollama silently cuts prompts to its own default window without this.
+        options["num_ctx"] = context_window_tokens
+    return options
+
+
 def prepare_litellm():
     """Import LiteLLM and apply local compatibility guards."""
     import litellm

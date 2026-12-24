@@ -15,7 +15,7 @@ from typing import Any
 from rich.console import Console
 
 from .. import __version__ as DEEPDOC_VERSION
-from ..llm import LLMClient, is_retryable_llm_error
+from ..llm import LLMClient, PromptBudget, is_retryable_llm_error
 from ..openapi import parse_openapi_spec, spec_to_context_string
 from ..plan_contract import bucket_output_path
 from ..planner import DocBucket, DocPlan, RepoScan, tracked_bucket_files
@@ -141,12 +141,14 @@ class PageWorker:
         self.scan = scan
         self.plan = plan
         self.output_dir = output_dir
+        budget = getattr(llm, "prompt_budget", None)
         self.assembler = EvidenceAssembler(
             repo_root,
             scan,
             plan,
             cfg,
             persistent_index=self._load_persistent_index(repo_root, cfg),
+            prompt_budget=budget if isinstance(budget, PromptBudget) else None,
         )
         self.generator = PageGenerator(llm, cfg, repo_root)
         self.validator = PageValidator(repo_root, scan)

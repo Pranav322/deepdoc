@@ -33,6 +33,7 @@ from .output_safety import (
 from .parser import supported_extensions
 from .changelog_writer import record_and_write as _record_changelog
 from .plan_contract import bucket_output_path
+from .planner.page_budget import extra_kind, is_reference
 from .planner.plan_edits import (
     avoid_handwritten_pages,
     is_introduction,
@@ -673,7 +674,7 @@ class SmartUpdater:
 
         try:
             new_plan = bucket_plan_docs(
-                scan, mini_cfg, self.llm, repo_root=self.repo_root
+                scan, mini_cfg, self.llm, repo_root=self.repo_root, review=False
             )
         except Exception as e:
             console.print(
@@ -1576,6 +1577,24 @@ class SmartUpdater:
                     merged[section].append(slug)
         return merged
 
+    @staticmethod
+    def _page_about_same_files(plan: DocPlan, candidate: Any) -> Any | None:
+        """The published page that already explains most files of a planned one.
+
+        Published pages keep the name they got from the outline review, so the planner
+        can propose the same page again under another one.
+        """
+        files = set(candidate.owned_files)
+        shared = [
+            (len(files & set(page.owned_files)), page)
+            for page in plan.buckets
+            if not is_introduction(page)
+            and is_reference(page) == is_reference(candidate)
+            and extra_kind(page) == extra_kind(candidate)
+        ]
+        count, page = max(shared, key=lambda item: item[0], default=(0, None))
+        return page if count * 2 > len(files) else None
+
     def _merge_targeted_plan(
         self, existing_plan: DocPlan, new_plan: DocPlan, scan: Any
     ) -> tuple[DocPlan, list[Any], list[str]]:
@@ -1598,14 +1617,18 @@ class SmartUpdater:
             target = existing_by_slug.get(candidate.slug)
             if target is None:
                 target = existing_by_semantic.get(getattr(candidate, "semantic_id", ""))
+            renamed = target is None
+            if renamed:
+                target = self._page_about_same_files(existing_plan, candidate)
             if target is None:
                 added.append(candidate)
                 continue
 
             before_files = set(target.owned_files)
             target.title = target.title or candidate.title
-            target.description = candidate.description or target.description
-            target.section = candidate.section or target.section
+            if not renamed:
+                target.description = candidate.description or target.description
+            target.section = target.section or candidate.section
             target.bucket_type = candidate.bucket_type or target.bucket_type
             target.owned_files = sorted(
                 set(target.owned_files) | set(candidate.owned_files)

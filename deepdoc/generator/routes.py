@@ -13,13 +13,9 @@ from pathlib import PurePosixPath
 import re
 
 from ..planner import DocBucket, DocPlan, RepoScan
+from ..source_metadata import LOW_TRUST_KINDS, classify_source_kind
+from .route_text import RouteClaim, claims_in, rewrite_claims
 
-_METHODS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS"
-# "POST /orders", "**POST `/orders`**" and "| POST | /orders |".
-ROUTE_CLAIM = re.compile(
-    rf"\b(?P<method>{_METHODS})\b(?P<gap>[`*| \t]{{1,6}})"
-    r"(?P<path>/[\w\-./{}<>:$*~%+@\[\]]*)"
-)
 _PARAMETER = re.compile(r"^(?:\$?\{.*\}|<.*>|:.+|\[.*\]|\$\w+|\*+\w*)$")
 _CATCH_ALL = re.compile(r":path\b|path:|\.\.\.|^\*")
 _VERSION = re.compile(r"^(?:api|rest|v\d+(?:\.\d+)*)$")
@@ -34,7 +30,59 @@ _ROUTE_CALL = re.compile(
 _MAX_INLINE_LINES = 80
 _COMMENT = ("#", "//", "*", "/*", "--", "<!--")
 _PROSE = {".md", ".mdx", ".rst", ".txt", ".adoc"}
-_FENCE = re.compile(r"^\s*(?:```|~~~)")
+# Lines that put a prefix in front of other routes.
+_MOUNT = re.compile(
+    r"\.use\s*\(|\bmount|\b(?:include|register|nest|scope|namespace|route)\w*\s*\(|"
+    r"\bgroup\s*\(|\bnamespace\s+[:\"']|prefix\w*[\"']?\s*(?:[=:(]|=>)|"
+    r"(?:base|root|context)[_-]?(?:path|url)|\bservers?\b|\blocation\s",
+    re.IGNORECASE,
+)
+_METHOD_WORD = re.compile(
+    r"\b(?:Method)?(get|post|put|patch|delete|head|options)(?:Mapping)?\b",
+    re.IGNORECASE,
+)
+_ANY_METHOD = {"", "*", "ALL", "ANY"}
+_WEB_FILE = re.compile(r"\.(?:[cm]?[jt]sx?|vue|svelte|astro)$")
+_IMPORT = re.compile(
+    r"^\s*(?:import|from|use)\s+[\"']?@?([A-Za-z]\w+)"
+    r"|(?:require\(|\bfrom\s)\s*[\"']@?([A-Za-z][\w-]+)",
+    re.MULTILINE,
+)
+_API_HOST = re.compile(r"https?://(?:[\w-]+\.)*([\w-]+)\.[a-z]{2,}\b")
+# "Stripe's `POST /v1/charges`" and "the Stripe Charges API".
+_OWNER = re.compile(r"\b([A-Z][\w-]+)['’]s\b")
+_OTHER_API = re.compile(r"\b([A-Z][\w-]+)\s+(?:[A-Z]\w+\s+)?(?:APIs?|endpoints?)\b")
+_MANIFESTS = {
+    "Gemfile",
+    "Pipfile",
+    "composer.json",
+    "go.mod",
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+}
+_OWN_TOOLS = {
+    "axios",
+    "django",
+    "express",
+    "falcon",
+    "fastapi",
+    "fastify",
+    "flask",
+    "http",
+    "laravel",
+    "nestjs",
+    "next",
+    "nuxt",
+    "rails",
+    "react",
+    "requests",
+    "rest",
+    "spring",
+    "starlette",
+    "svelte",
+    "vue",
+}
 _STOP_WORDS = {"api", "and", "the", "for", "with", "on", "get", "post", "put", "delete"}
 
 
@@ -111,11 +159,16 @@ class RouteIndex:
     def __init__(self, scan: RepoScan, plan: DocPlan | None = None):
         self._scan = scan
         self._plan = plan
-        self._known = {
-            _segments(ep["path"])
-            for ep in getattr(scan, "api_endpoints", None) or []
-            if ep.get("path")
-        }
+        # Methods by path. Routes that only tests or examples register do not count.
+        self._known: dict[tuple[str, ...], set[str]] = defaultdict(set)
+        for ep in scan.api_endpoints:
+            # A path with capitals is not listed as published, but it does exist.
+            exists = ep.get("publication_ready", True) or (
+                ep.get("publication_reason") == "unexpected_uppercase_segment"
+            )
+            if ep.get("path") and exists:
+                methods = re.split(r"[,|\s]+", str(ep.get("method") or "ANY").upper())
+                self._known[_segments(ep["path"])].update(methods)
 
     def __bool__(self) -> bool:
         return bool(self._known)
@@ -123,64 +176,191 @@ class RouteIndex:
     # ── What exists ──────────────────────────────────────────────────────
 
     @cached_property
-    def _literals(self) -> set[tuple[str, ...]]:
-        """Paths written in the code: external APIs, clients, undetected routes."""
-        found: set[tuple[str, ...]] = set()
-        for path, content in self._scan.file_contents.items():
-            if PurePosixPath(path).suffix.lower() not in _PROSE:
-                found |= _paths_in(content)
-        return found
+    def _product_files(self) -> dict[str, str]:
+        kinds = self._scan.source_kind_by_file
+        return {
+            path: content
+            for path, content in self._scan.file_contents.items()
+            if PurePosixPath(path).suffix.lower() not in _PROSE
+            and kinds.get(path, classify_source_kind(path)) not in LOW_TRUST_KINDS
+        }
 
     @cached_property
-    def _file_paths(self) -> set[tuple[str, ...]]:
-        """Tails of source paths, because some frameworks route by file name."""
-        tails: set[tuple[str, ...]] = set()
-        for path in self._scan.file_summaries:
-            pure = PurePosixPath(path)
-            parts = _segments(str(pure.with_suffix("")))
-            if parts and parts[-1] in {"index", "route", "page"}:
-                parts = parts[:-1]
-            tails.update(parts[i:] for i in range(len(parts)))
-        return tails
+    def _literals(self) -> set[tuple[str, ...]]:
+        """Paths written in the code: external APIs, clients, undetected routes."""
+        return {p for text in self._product_files.values() for p in _paths_in(text)}
 
-    def is_real(self, path: str, evidence: str = "") -> bool:
+    @cached_property
+    def _requests(self) -> set[tuple[str, tuple[str, ...]]]:
+        """Methods and paths written next to each other in the code."""
+        return {r for text in self._product_files.values() for r in _requests_in(text)}
+
+    @cached_property
+    def _mounts(self) -> set[tuple[str, ...]]:
+        """Prefixes that the code mounts something under, where no known route is."""
+        found = {
+            path
+            for file, text in self._product_files.items()
+            if "lock" not in PurePosixPath(file).name
+            for path in _paths_in(text, only=_MOUNT)
+        }
+        return {
+            path
+            for path in found
+            if not any(route[: len(path)] == path for route in self._known)
+        }
+
+    def _is_mount(self, prefix: tuple[str, ...]) -> bool:
+        return prefix in self._mounts or any(
+            prefix[:i] in self._mounts and self._is_mount(prefix[i:])
+            for i in range(1, len(prefix))
+        )
+
+    @cached_property
+    def _routed_files(self) -> set[tuple[str, ...]]:
+        """Paths served by frameworks that route by file name, such as Nuxt."""
+        found = set()
+        for path in self._scan.file_summaries:
+            if not _WEB_FILE.search(path):
+                continue
+            parts = PurePosixPath(_WEB_FILE.sub("", path)).parts
+            name = re.sub(r"\.(?:get|post|put|patch|delete|server)$", "", parts[-1])
+            for i, part in enumerate(parts[:-1]):
+                served = (
+                    (part == "pages")
+                    or (part == "app" and name in {"route", "page"})
+                    or (part == "routes" and name.startswith("+"))
+                    or (part in {"api", "routes"} and parts[i - 1 : i] == ("server",))
+                    or (part == "api" and i == 0)
+                )
+                if served:
+                    folders = [*parts[i:-1]] if part == "api" else [*parts[i + 1 : -1]]
+                    if name not in {"index", "route", "page"} and name[0] != "+":
+                        folders.append(name)
+                    shown = [f for f in folders if not re.match(r"\(.*\)$", f)]
+                    found.add(_segments("/".join(shown)))
+        return found - {()}
+
+    @cached_property
+    def _rails_names(self) -> set[str]:
+        """Names in Rails route files, which build paths from ``resources :orders``."""
+        return {
+            word.lower()
+            for path, text in self._product_files.items()
+            if PurePosixPath(path).name == "routes.rb"
+            for quoted in re.findall(r":(\w+)|[\"']([^\"']+)[\"']", text)
+            for word in re.findall(r"\w+", " ".join(quoted))
+        }
+
+    def _tails(self, claim: tuple[str, ...]) -> dict[tuple[str, ...], set[str]]:
+        """Known routes, or their ends, that a claimed path can stand for."""
+        found: dict[tuple[str, ...], set[str]] = defaultdict(set)
+        for route, methods in self._known.items():
+            if _covers(route, claim):
+                found[route] |= methods
+            elif len(route) < len(claim):
+                # The page may know a prefix that the scan could not resolve.
+                rest = claim[-len(route) :]
+                if (
+                    _has_name(route)
+                    and _covers(route, rest)
+                    and self._is_mount(claim[: -len(route)])
+                ):
+                    found[route] |= methods
+            else:
+                # Leaving out the common prefix is fine, any other part is not:
+                # "/send-otp" is not "/change-mobile/send-otp".
+                head, tail = route[: -len(claim)], route[-len(claim) :]
+                if (
+                    _has_name(tail)
+                    and _covers(tail, claim)
+                    and (
+                        all(_VERSION.match(part) for part in head)
+                        or head in self._literals - set(self._known)
+                    )
+                ):
+                    found[tail] |= methods
+        return found
+
+    def is_real(self, path: str, method: str = "", evidence: str = "") -> bool:
+        """True when the code has this route. Without a method any will do."""
         claim = _segments(path)
         if not _has_name(claim):
             return True
-        for route in self._known:
-            if _covers(route, claim):
+        method = method.upper()
+        tails = self._tails(claim)
+        if tails:
+            allowed = set().union(*tails.values())
+            if not method or method in allowed or allowed & _ANY_METHOD:
                 return True
-            if len(route) < len(claim):
-                # The page may know a prefix that the scan could not resolve.
-                if _has_name(route) and _covers(route, claim[-len(route) :]):
-                    return True
-            # Leaving out the common prefix is fine, any other part is not:
-            # "/send-otp" is not "/change-mobile/send-otp".
-            elif (
-                _has_name(route[-len(claim) :])
-                and _covers(route[-len(claim) :], claim)
-                and (
-                    all(_VERSION.match(part) for part in route[: -len(claim)])
-                    or route[: -len(claim)] in self._literals - self._known
-                )
-            ):
+            if method == "OPTIONS" or (method == "HEAD" and "GET" in allowed):
                 return True
-        if claim in self._literals or claim in self._file_paths:
+        requests = self._requests | (_requests_in(evidence) if evidence else set())
+        if (method, claim) in requests:
             return True
-        # A prefix and a path that are both written in the code, joined by the page.
+        if any(claim[-len(tail) :] == tail for tail in tails):
+            return False  # The path exists, but not with this method.
+        if claim in self._literals or claim in self._routed_files:
+            return True
+        # A mounted prefix and a path that are both written in the code.
         if any(
-            claim[:i] in self._literals and claim[i:] in self._literals
+            self._is_mount(claim[:i])
+            and claim[i:] in self._literals
+            and claim[i:] not in self._known
             for i in range(1, len(claim))
         ):
             return True
+        named = {part for part in claim if part != "{}"} - {"new", "edit"}
+        if self._rails_names and named <= self._rails_names:
+            return True
         return bool(evidence) and claim in _paths_in(evidence)
 
+    @cached_property
+    def _outside_names(self) -> set[str]:
+        """Packages and hosts the code uses, by the name a reader knows them."""
+        own = {
+            PurePosixPath(part).stem.lower()
+            for path in self._scan.file_summaries
+            for part in PurePosixPath(path).parts
+        }
+        # "services/stripe.py" often wraps the package of the same name.
+        for path, text in self._scan.file_contents.items():
+            if PurePosixPath(path).name in _MANIFESTS:
+                own -= set(re.findall(r"[a-z][a-z0-9]+", text.lower()))
+        names, hosts = set(), set()
+        for text in self._product_files.values():
+            for match in _IMPORT.finditer(text):
+                names.add((match[1] or match[2]).split("-")[0].lower())
+            hosts.update(name.lower() for name in _API_HOST.findall(text))
+        return (names - own | hosts) - _OWN_TOOLS
+
+    def _is_external(self, claim: RouteClaim, line: str, headings: list[str]) -> bool:
+        """True when the text says that the route belongs to another product's API."""
+        said = _OWNER.findall(line[: claim.start]) + _OTHER_API.findall(line)
+        for heading in headings:
+            said += _OTHER_API.findall(heading)
+        return any(name.lower() in self._outside_names for name in said)
+
     def invented(self, content: str, evidence: str = "") -> list[str]:
-        """Paths the page presents as routes although nothing in the code has them."""
+        """Routes, as "POST /orders", that a page names although no code has them."""
         if not self:
             return []
-        paths = dict.fromkeys(m["path"] for m in ROUTE_CLAIM.finditer(content))
-        return [path for path in paths if not self.is_real(path, evidence)]
+        found: dict[str, bool] = {}
+        headings: list[str] = []
+        for line in content.split("\n"):
+            heading = re.match(r"(#+)\s", line)
+            if heading:
+                level = len(heading[1])
+                headings = [h for h in headings if len(h.split(" ")[0]) < level]
+                headings.append(line)
+            for claim in claims_in(line):
+                if found.get(claim.label) is None:
+                    found[claim.label] = self.is_real(
+                        claim.path, claim.method, evidence
+                    )
+                if not found[claim.label] and self._is_external(claim, line, headings):
+                    found[claim.label] = True
+        return [label for label, real in found.items() if not real]
 
     # ── How prominent it is, and which page it belongs to ────────────────
 
@@ -232,7 +412,7 @@ class RouteIndex:
         for path, content in self._scan.file_contents.items():
             if PurePosixPath(path).suffix.lower() in _PROSE:
                 continue
-            for found in _paths_in(content) & self._known:
+            for found in _paths_in(content) & set(self._known):
                 uses[found].add(path)
         return uses
 
@@ -284,10 +464,28 @@ class RouteIndex:
                 about = named + 0.25 * len(words & texts[slug])
                 return (about + owner, -len(owned[slug]), slug)
 
-            best = max(pages, key=score, default=None)
+            nearby = [page for page in pages if self._serves(page, route)]
+            best = max(nearby, key=score, default=None)
             if best is not None and score(best)[0] >= 0.5:
                 home[route] = best.slug
         return home
+
+    def _serves(self, bucket: DocBucket, route: Route) -> bool:
+        """True when a page is about the service that a route belongs to."""
+        return self.near(bucket, route.file)
+
+    def near(self, bucket: DocBucket, file: str) -> bool:
+        """True when a file is on the page, or in the same service as its files."""
+        if file in bucket.owned_files:
+            return True
+        services = self._scan.file_services
+
+        def area(path: str) -> str:
+            # Without known services, the first folder is the closest thing to one.
+            folder = path.split("/", 1)[0] if "/" in path else ""
+            return services.get(path, "") if services else folder
+
+        return area(file) in {area(path) for path in bucket.owned_files}
 
     def for_page(self, bucket: DocBucket) -> list[Route]:
         """Routes this page is about, most prominent first."""
@@ -307,26 +505,21 @@ class RouteIndex:
     # ── Repair ───────────────────────────────────────────────────────────
 
     def correct(self, content: str, invented: list[str]) -> str:
-        """Replace invented paths whose real route is beyond doubt."""
+        """Replace invented routes whose real path is beyond doubt."""
         wrong = set(invented)
-        lines = content.split("\n")
-        for number, line in enumerate(lines):
-            for match in reversed(list(ROUTE_CLAIM.finditer(line))):
-                if match["path"] not in wrong:
-                    continue
-                # A heading names its handler on one of the next lines.
-                nearby = line
-                if line.lstrip().startswith("#"):
-                    nearby = "\n".join(lines[number : number + 5])
-                real = self._by_handler(match["method"], nearby) or self._by_name(
-                    match["path"]
-                )
-                if real:
-                    line = (
-                        line[: match.start("path")] + real + line[match.end("path") :]
-                    )
-            lines[number] = line
-        return "\n".join(lines)
+
+        def change(claim: RouteClaim, number: int, lines: list[str]):
+            if claim.label not in wrong:
+                return None
+            # A heading names its handler on one of the next lines.
+            heading = lines[number].lstrip().startswith("#")
+            nearby = "\n".join(lines[number : number + (5 if heading else 1)])
+            real = self._by_handler(claim.method, nearby) or self._by_name(
+                claim.method, claim.path
+            )
+            return (claim.method, real) if real else None
+
+        return rewrite_claims(content, change)
 
     def _by_handler(self, method: str, text: str) -> str:
         paths = {
@@ -340,115 +533,67 @@ class RouteIndex:
         }
         return paths.pop() if len(paths) == 1 else ""
 
-    def _by_name(self, path: str) -> str:
+    def _by_name(self, method: str, path: str) -> str:
         """``/send-otp`` for ``/api/v2/sendotp``: the same words, spelled differently."""
 
         def compact(value: str) -> str:
-            named = [
-                part
-                for part in _segments(value)
-                if part not in {"{}", "**"} and not _VERSION.match(part)
-            ]
-            return re.sub(r"[^a-z0-9/]", "", "/".join(named))
+            # Parameters count: "/orders/{id}" is not "/orders".
+            parts = [p for p in _segments(value) if not _VERSION.match(p)]
+            return re.sub(r"[^a-z0-9/{}*]", "", "/".join(parts))
 
         wanted = compact(path)
-        paths = {route.path for route in self.routes if compact(route.path) == wanted}
-        return paths.pop() if wanted and len(paths) == 1 else ""
+        paths = {
+            route.path
+            for route in self.routes
+            if compact(route.path) == wanted and route.method in {method, *_ANY_METHOD}
+        }
+        return paths.pop() if _has_name(_segments(path)) and len(paths) == 1 else ""
 
 
-def _paths_in(text: str) -> set[tuple[str, ...]]:
+def _code_lines(text: str) -> list[str]:
+    return [x for x in text.splitlines() if not x.lstrip().startswith(_COMMENT)]
+
+
+def _paths_on(line: str) -> set[tuple[str, ...]]:
     found = set()
-    for line in text.splitlines():
-        if line.lstrip().startswith(_COMMENT):
-            continue
-        if "/" in line:
-            found.update(map(_segments, _SLASHED.findall(_HOST.sub("", line))))
-        if _ROUTE_CALL.search(line):
-            found.update(map(_segments, _QUOTED.findall(line)))
+    if "/" in line:
+        found.update(map(_segments, _SLASHED.findall(_HOST.sub("", line))))
+    if _ROUTE_CALL.search(line):
+        found.update(map(_segments, _QUOTED.findall(line)))
     return {path for path in found if path}
 
 
+def _paths_in(text: str, only: re.Pattern | None = None) -> set[tuple[str, ...]]:
+    return {
+        path
+        for line in _code_lines(text)
+        if only is None or only.search(line)
+        for path in _paths_on(line)
+    }
+
+
+def _requests_in(text: str) -> set[tuple[str, tuple[str, ...]]]:
+    """``client.delete("/orders")`` as a method and a path, also over two lines."""
+    found = set()
+    previous = ""
+    for line in _code_lines(text):
+        methods = _METHOD_WORD.findall(line)
+        if not methods and previous.rstrip().endswith(("(", "{", ",")):
+            methods = _METHOD_WORD.findall(previous)
+        if methods:
+            found.update((m.upper(), p) for p in _paths_on(line) for m in methods)
+        previous = line
+    return found
+
+
 def replace_routes(content: str, mapping: dict[str, str]) -> str:
-    """Rename the claimed paths that have a real counterpart."""
+    """Rename claimed routes to real ones, both written like "POST /orders"."""
 
-    def swap(match: re.Match) -> str:
-        real = mapping.get(match["path"])
-        return f"{match['method']}{match['gap']}{real}" if real else match[0]
+    def change(claim: RouteClaim, _number: int, _lines: list[str]):
+        real = mapping.get(claim.label)
+        return tuple(real.split(" ", 1)) if real else None
 
-    return ROUTE_CLAIM.sub(swap, content)
-
-
-def remove_routes(content: str, invented: list[str]) -> str:
-    """Take invented routes out of a page together with what is said about them."""
-    wrong = set(invented)
-    lines = content.split("\n")
-    kept: list[str] = []
-    fenced = False
-    skip_level = 0
-    skip_indent = -1
-    for line in lines:
-        is_fence = bool(_FENCE.match(line))
-        heading = re.match(r"(#+)\s", line) if not fenced else None
-        if is_fence:
-            fenced = not fenced
-        if skip_level:
-            # The section of an invented route goes up to the next heading.
-            if not heading or len(heading[1]) > skip_level:
-                continue
-            skip_level = 0
-        if skip_indent >= 0:
-            indent = len(line) - len(line.lstrip())
-            if line.strip() and indent > skip_indent:
-                continue
-            skip_indent = -1
-        claims = [m for m in ROUTE_CLAIM.finditer(line) if m["path"] in wrong]
-        if not claims:
-            kept.append(line)
-            continue
-        others = [m for m in ROUTE_CLAIM.finditer(line) if m["path"] not in wrong]
-        if heading and not others:
-            skip_level = len(heading[1])
-        elif re.match(r"\s*(?:[-*+]|\d+\.)\s", line) and not others and not fenced:
-            skip_indent = len(line) - len(line.lstrip())
-        elif line.lstrip().startswith("|") and not others:
-            continue
-        else:
-            kept.append(_without_claims(line, wrong))
-    return without_empty_sections("\n".join(kept))
+    return rewrite_claims(content, change)
 
 
-def _without_claims(line: str, wrong: set[str]) -> str:
-    def plain(match: re.Match) -> str:
-        return "the endpoint" if match["path"] in wrong else match[0]
-
-    line = re.sub(rf"`({ROUTE_CLAIM.pattern})`", plain, line)
-    line = ROUTE_CLAIM.sub(plain, line)
-    return line.replace("the endpoint`", "the endpoint")
-
-
-def without_empty_sections(content: str) -> str:
-    """Drop headings that lost everything below them."""
-    lines = content.split("\n")
-    result: list[str] = []
-    fenced = False
-    for number, line in enumerate(lines):
-        if _FENCE.match(line):
-            fenced = not fenced
-        heading = None if fenced else re.match(r"(#{2,})\s", line)
-        if heading:
-            following = next((x for x in lines[number + 1 :] if x.strip()), "")
-            after = re.match(r"(#+)\s", following)
-            if not following or (after and len(after[1]) <= len(heading[1])):
-                continue
-        result.append(line)
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(result))
-
-
-__all__ = [
-    "ROUTE_CLAIM",
-    "Route",
-    "RouteIndex",
-    "remove_routes",
-    "replace_routes",
-    "without_empty_sections",
-]
+__all__ = ["Route", "RouteIndex", "replace_routes"]

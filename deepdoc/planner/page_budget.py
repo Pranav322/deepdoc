@@ -222,12 +222,20 @@ def cover_product_code(
     topics = [b for b in plan.buckets if not is_introduction(b) and not _is_extra(b)]
     covered = {path for bucket in topics for path in bucket.owned_files}
     missing: dict[tuple[str, str, bool], list[str]] = defaultdict(list)
+    product: Counter[bool] = Counter()
+    for path in scan.file_summaries:
+        kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
+        if kind == SOURCE_KIND_CORE:
+            is_markup = path.lower().endswith(_MARKUP_SUFFIXES)
+            product[is_markup] += file_lines(path, scan.file_line_counts)
+    # In a style or template library they are the product.
+    left_out = () if product[True] > product[False] else _MARKUP_SUFFIXES
     for path in sorted(scan.file_summaries):
         kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
         if (
             path in covered
             or kind != SOURCE_KIND_CORE
-            or path.lower().endswith(_MARKUP_SUFFIXES)
+            or path.lower().endswith(left_out)
             or file_lines(path, scan.file_line_counts) < _SUBSTANTIAL_LINES
         ):
             continue
@@ -288,7 +296,7 @@ def _page_for(plan, unit, folder, files, scan, commands) -> DocBucket:
                 break
             if name and name not in title:
                 title = f"{name} {title}"
-    taken = {bucket.slug for bucket in plan.buckets}
+    taken = {"index", *(bucket.slug for bucket in plan.buckets)}
     slug = base = f"{unit}/{page_slug(title)}" if unit else page_slug(title)
     count = 2
     while slug in taken:

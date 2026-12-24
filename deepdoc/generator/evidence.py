@@ -147,6 +147,11 @@ class EvidenceAssembler:
 
     def assemble(self, bucket: DocBucket) -> AssembledEvidence:
         """Build the complete evidence package for one bucket."""
+        routes = self.route_index.for_page(bucket)
+        if (bucket.generation_hints or {}).get("is_endpoint_family"):
+            # A change in any of these files makes the page out of date.
+            files = {r.file for r in routes if r.file} - set(bucket.owned_files)
+            bucket.generation_hints["handler_files"] = sorted(files)
         (
             source_ctx,
             compressed_cards_ctx,
@@ -154,8 +159,9 @@ class EvidenceAssembler:
             compressed_file_paths,
             coverage_total,
         ) = self._build_source_context(bucket)
-        routes = self.route_index.for_page(bucket)
-        endpoints_detail = contexts.endpoints_detail(self.scan, bucket, routes)
+        endpoints_detail = contexts.endpoints_detail(
+            self.scan, bucket, routes, self.route_index.near
+        )
         routes_ctx = "" if endpoints_detail else contexts.routes_context(routes)
         integration_ctx = contexts.integration_context(self.scan, bucket)
         cluster_ctx = contexts.cluster_context(self.scan, bucket)

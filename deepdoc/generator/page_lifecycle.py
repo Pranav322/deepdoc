@@ -42,7 +42,8 @@ from .post_processors import (
     repair_unbalanced_code_fences,
     strip_leaked_provenance_fields,
 )
-from .routes import remove_routes, replace_routes, without_empty_sections
+from .route_text import claims_in, remove_routes, without_empty_sections
+from .routes import replace_routes
 from .validation import PageValidator, ValidationResult
 from .wording import drop_evidence_talk
 
@@ -606,7 +607,7 @@ class PageWorker:
                 f"  [dim]{bucket.title}: removed {len(invented)} endpoint(s) that the code "
                 f"does not have: {', '.join(invented[:4])}[/dim]"
             )
-            content = remove_routes(content, invented)
+            content = remove_routes(content, invented, bucket.title)
         return content
 
     def _match_routes(
@@ -619,17 +620,18 @@ class PageWorker:
         lines = [
             line.strip()[:300]
             for line in content.splitlines()
-            if any(path in line for path in invented)
+            if any(claim.label in invented for claim in claims_in(line))
         ]
         prompt = (
-            "A documentation page names API paths that do not exist. Find the real path "
+            "A documentation page names API routes that do not exist. Find the real route "
             "each one stands for. Go by the handler and by what the page says about it. "
-            "Use null when no real path does the same thing.\n\n"
-            "Wrong paths:\n" + "\n".join(f"- {path}" for path in invented[:40]) + "\n\n"
+            "Use null when no real route does the same thing. Reading, changing and "
+            "deleting something are never the same thing.\n\n"
+            "Wrong routes:\n" + "\n".join(f"- {x}" for x in invented[:40]) + "\n\n"
             "Where the page uses them:\n" + "\n".join(lines[:60]) + "\n\n"
             "Real routes:\n"
             + "\n".join(route.describe() for route in routes[:200])
-            + '\n\nReturn only JSON such as {"/wrong/path": "/real/path", "/other": null}'
+            + '\n\nReturn only JSON such as {"GET /wrong": "GET /real/path", "POST /x": null}'
         )
         try:
             answer = re.search(
@@ -638,11 +640,20 @@ class PageWorker:
             mapping = json.loads(answer[0]) if answer else {}
         except Exception:
             return {}
-        real = {route.path for route in routes}
+        # A route without a known method keeps the one the page uses.
+        real = {route.label for route in routes} | {
+            f"{wrong.split(' ', 1)[0]} {route.path}"
+            for route in routes
+            for wrong in invented
+            if route.method == "ANY"
+        }
         return {
-            wrong: path
-            for wrong, path in mapping.items()
-            if wrong in invented and isinstance(path, str) and path in real
+            wrong: label
+            for wrong, label in mapping.items()
+            if wrong in invented
+            and isinstance(label, str)
+            and label in real
+            and not label.startswith("ANY ")
         }
 
     def _shorten(

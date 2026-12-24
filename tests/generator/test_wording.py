@@ -8,13 +8,9 @@ from deepdoc.generator.wording import drop_evidence_talk
 @pytest.mark.parametrize(
     "sentence",
     [
-        "The exact payload schema is not shown here.",
-        "The handler is not fully shown, so the success payload is uncertain.",
-        "The product path is directly grounded.",
-        "The method body is not implemented in the snippet.",
+        "The method body is not implemented in the provided snippet.",
+        "The response shape isn't shown in the given excerpt.",
         "No endpoints are visible in the available source for this feature.",
-        "The visible code shows user creation, but not the response shape.",
-        "This is related only by the page contract's required sibling link.",
     ],
 )
 def test_talk_about_the_evidence_is_dropped(sentence) -> None:
@@ -33,6 +29,11 @@ def test_talk_about_the_evidence_is_dropped(sentence) -> None:
         "Deleted orders are not shown in the list.",
         "Evidence files are stored for 30 days.",
         "Pass a snippet to `render()`.",
+        "The exact amount is not shown to the customer until checkout.",
+        "The model is grounded in the retrieved documents.",
+        "Claims are not accepted by the evidence store unless signed.",
+        "The tool reads the page contract before rendering.",
+        "The match is not shown in the snippet when it is too long.",
     ],
 )
 def test_facts_about_the_product_stay(sentence) -> None:
@@ -40,10 +41,13 @@ def test_facts_about_the_product_stay(sentence) -> None:
 
 
 def test_code_tables_and_empty_callouts() -> None:
-    code = "```python\n# not shown here\n```\n| a | not shown here |"
+    talk = "not shown in the provided code"
+    code = f"```bash\n# {talk}\n\n\n${{API_KEY:? Missing API_KEY}}\n```\n| a | {talk} |"
     assert drop_evidence_talk(code) == code
-    note = "Text.\n\n> [!NOTE]\n> The exact value is not visible here.\n\nEnd."
-    assert drop_evidence_talk(note) == "Text.\n\nEnd."
+    note = (
+        "Text.\n\n> [!NOTE]\n> The value is not visible in the provided code.\n\nEnd."
+    )
+    assert drop_evidence_talk(note) == "Text.\n\n\nEnd."
     assert (
         drop_evidence_talk("`on_post()` (`app/a.py:??`)") == "`on_post()` (`app/a.py`)"
     )

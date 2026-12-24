@@ -62,6 +62,7 @@ def test_titles_sections_and_repeated_topics() -> None:
     "answer",
     [
         {"merge": [{"page": 8, "into": 2}]},  # API reference stays
+        {"merge": [{"page": 2, "into": 8}]},  # and gets no guide
         {"merge": [{"page": 2, "into": 2}, {"page": 99, "into": 1}, "x"]},
         {"merge": "all", "titles": [], "sections": ["x"]},
         {"titles": {"2": "Topic 3"}},  # already taken
@@ -94,6 +95,12 @@ def test_pages_of_different_services_stay_apart() -> None:
     assert len(plan.buckets) == 9
 
 
+@pytest.mark.parametrize("title", ["Index", "Whats Changed"])
+def test_a_title_never_takes_the_address_of_a_system_page(title) -> None:
+    plan = review_outline(_plan(), _make_scan(), _llm({"titles": {"1": title}}))
+    assert {b.title: b.slug for b in plan.buckets}[title] == "couponvalidation"
+
+
 def test_small_outlines_need_no_review() -> None:
     llm = _llm({})
     review_outline(make_plan(_plan().buckets[2:5]), _make_scan(), llm)
@@ -106,6 +113,8 @@ def test_sections_are_never_file_paths() -> None:
     assert reader_section("middleware-init-py", slugs) == ""
     assert reader_section("middleware-init-py-2 > Guards", slugs) == "Guards"
     assert reader_section("Order > Refunds", slugs) == "Order > Refunds"
+    assert reader_section("order", slugs) == "Order"
+    assert reader_section("docs", slugs) == ""
 
 
 def test_group_does_not_repeat_its_section() -> None:
@@ -127,3 +136,11 @@ def test_certificates_and_templates_get_no_page() -> None:
     cover_product_code(plan, scan)
     assert [b.owned_files for b in plan.buckets] == [["app/orders.py"]]
     assert plan.buckets[0].generation_hints["named_after_files"]
+
+
+def test_styles_get_pages_when_they_are_the_product() -> None:
+    lines = {"scss/grid.scss": 900, "scss/buttons.scss": 700, "build.js": 200}
+    scan = _make_scan(file_summaries=dict.fromkeys(lines, "s"), file_line_counts=lines)
+    plan = make_plan([])
+    cover_product_code(plan, scan)
+    assert {f for b in plan.buckets for f in b.owned_files} == set(lines)

@@ -116,7 +116,13 @@ def test_single_unit_repo_uses_the_original_scan_with_no_prefixing() -> None:
     calls: list[RepoScan] = []
 
     def _record(
-        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+        passed_scan,
+        cfg,
+        passed_llm,
+        repo_root,
+        apply_global_stage=True,
+        unit=None,
+        review=True,
     ):
         calls.append(passed_scan)
         from deepdoc.v2_models import DocBucket, DocPlan
@@ -161,7 +167,13 @@ def test_multi_unit_repo_bounds_each_unit_to_its_own_files() -> None:
     seen_files: list[set[str]] = []
 
     def _record(
-        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+        passed_scan,
+        cfg,
+        passed_llm,
+        repo_root,
+        apply_global_stage=True,
+        unit=None,
+        review=True,
     ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
@@ -346,7 +358,13 @@ def test_single_unit_repo_has_no_boundary_stubs() -> None:
     captured_units: list[PlanningUnit] = []
 
     def _record(
-        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+        passed_scan,
+        cfg,
+        passed_llm,
+        repo_root,
+        apply_global_stage=True,
+        unit=None,
+        review=True,
     ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
@@ -403,7 +421,13 @@ def test_multi_unit_units_receive_recomputed_boundary_stubs() -> None:
     captured_units: list[PlanningUnit] = []
 
     def _record(
-        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+        passed_scan,
+        cfg,
+        passed_llm,
+        repo_root,
+        apply_global_stage=True,
+        unit=None,
+        review=True,
     ):
         from deepdoc.v2_models import DocBucket, DocPlan
 
@@ -518,7 +542,13 @@ def test_split_retry_recomputes_boundary_stubs_without_stale_parent_leak() -> No
     calls = 0
 
     def _fail_then_split(
-        passed_scan, cfg, passed_llm, repo_root, apply_global_stage=True, unit=None
+        passed_scan,
+        cfg,
+        passed_llm,
+        repo_root,
+        apply_global_stage=True,
+        unit=None,
+        review=True,
     ):
         nonlocal calls
         calls += 1

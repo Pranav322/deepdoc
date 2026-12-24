@@ -91,9 +91,16 @@ def scan_repo(
 
 
 def plan_docs(
-    scan: RepoScan, cfg: dict[str, Any], llm: LLMClient, repo_root: Path = Path(".")
+    scan: RepoScan,
+    cfg: dict[str, Any],
+    llm: LLMClient,
+    repo_root: Path = Path("."),
+    review: bool = True,
 ) -> DocPlan:
     """Run the multi-step planner.
+
+    ``review`` lets the model improve the finished outline. An update turns it off,
+    because it matches new pages to published ones that must keep their names.
 
     Phase 2 scans (giant-file clustering, endpoint bundles, integration discovery)
     run once on the full repo scan. `build_planning_units()` then groups files by
@@ -153,7 +160,9 @@ def plan_docs(
 
     if len(raw_units) == 1 and unit_likely_fits_budget(scan, llm):
         try:
-            return _plan_local(scan, cfg, llm, repo_root, unit=raw_units[0])
+            return _plan_local(
+                scan, cfg, llm, repo_root, unit=raw_units[0], review=review
+            )
         except UnitNeedsSplit as exc:
             console.print(
                 f"[yellow]Preflight expected this repo to fit as one unit, but the "
@@ -218,7 +227,13 @@ def plan_docs(
 
     plan = merge_unit_plans(unit_plans)
     plan = _apply_global_plan_stage(
-        plan, scan, cfg, plan.classification, llm, units=unit_files_by_slug
+        plan,
+        scan,
+        cfg,
+        plan.classification,
+        llm,
+        units=unit_files_by_slug,
+        review=review,
     )
     plan = normalize_plan_disposition(plan, unit_files_by_slug)
 
@@ -422,6 +437,7 @@ def _plan_local(
     *,
     apply_global_stage: bool = True,
     unit: PlanningUnit | None = None,
+    review: bool = True,
 ) -> DocPlan:
     """Run classify → propose → assign → refine for one phase-2-enriched scan.
 
@@ -501,7 +517,9 @@ def _plan_local(
     )
 
     if apply_global_stage:
-        plan = _apply_global_plan_stage(plan, scan, cfg, classification, llm)
+        plan = _apply_global_plan_stage(
+            plan, scan, cfg, classification, llm, review=review
+        )
 
     scan.planner_timings["total"] = time.perf_counter() - phase_start
     summary = ", ".join(
@@ -560,6 +578,7 @@ def _apply_global_plan_stage(
     classification: dict[str, Any],
     llm: LLMClient,
     units: dict[str, set[str]] | None = None,
+    review: bool = True,
 ) -> DocPlan:
     """Global-only bucket injection and final shaping — runs exactly once.
 
@@ -589,7 +608,8 @@ def _apply_global_plan_stage(
     # Sidebar groups copy the page titles, so rename before shaping them.
     plan = _place_supporting_pages(plan, classification)
     plan = fit_page_budget(plan, scan, cfg, units)
-    plan = review_outline(plan, scan, llm, units)
+    if review:
+        plan = review_outline(plan, scan, llm, units)
     plan = _rename_folder_pages(plan, scan)
     plan = _shape_plan_nav(plan, classification, scan)
     plan = _apply_page_contracts(plan, scan, classification)

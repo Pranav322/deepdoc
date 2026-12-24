@@ -165,3 +165,23 @@ def test_merge_targeted_plan_adds_genuinely_new_bucket(tmp_repo_with_plan):
     assert added[0].slug == "payment"
     assert len(merged.buckets) == 2
     assert updated_slugs == []
+
+
+def test_replanned_page_joins_the_renamed_published_one(tmp_repo_with_plan):
+    """The outline review named the page, and an update proposes it by file name."""
+    from tests.conftest import make_bucket, make_plan
+    from tests.planner.builders import _make_scan
+
+    root, _ = tmp_repo_with_plan
+    files = ["engine_core.py"]
+    published = make_bucket("Invoice Rules", "invoice-rules", files, section="Billing")
+    again = make_bucket("Engine Core", "engine-core", [*files], section="Src")
+    apart = make_bucket("Mail", "mail", ["engine_core.py", "mail.py"], section="Src")
+
+    merged, added, _ = _make_updater(root)._merge_targeted_plan(
+        make_plan([published]), make_plan([again, apart]), _make_scan()
+    )
+
+    assert [b.slug for b in added] == ["mail"]
+    assert (published.title, published.section) == ("Invoice Rules", "Billing")
+    assert {b.slug for b in merged.buckets} == {"invoice-rules", "mail"}

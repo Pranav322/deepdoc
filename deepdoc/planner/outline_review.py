@@ -157,7 +157,9 @@ def _apply_titles(plan, titles: Any, pages: dict[str, DocBucket], units) -> None
         bucket.description = f"What {title} covers and how it works"
         unit = unit_of(bucket, units)
         slug = f"{unit}/{page_slug(title)}" if unit else page_slug(title)
-        if slug not in {b.slug for b in plan.buckets}:
+        # "index" is the home page and "whats-changed" is written on every run.
+        reserved = {"index", "whats-changed"} | {b.slug.lower() for b in plan.buckets}
+        if slug not in reserved:
             rename_slug(plan, bucket, slug)
 
 
@@ -180,6 +182,7 @@ def _apply_merges(plan, merges: Any, pages: dict[str, DocBucket], units) -> None
             or page is target
             or id(page) in into
             or is_reference(page)
+            or is_reference(target)
             or unit_of(page, units) != unit_of(target, units)
             or len({*page.owned_files, *target.owned_files}) > _MAX_MERGED_FILES
         ):

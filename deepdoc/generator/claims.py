@@ -265,11 +265,15 @@ class ClaimValidator:
         claim_path = ClaimValidator._normalize_route(claim.claim_text)
         if not claim_path:
             return
-        if self._route_index and self._route_index.is_real(claim_path):
-            result.grounded_claims += 1
-        elif any(
-            ClaimValidator._normalize_route(r) == claim_path for r in self._known_routes
-        ):
+        method = re.match(r"[`*]*([A-Z]+)\b", claim.claim_text)
+        if self._route_index is not None:
+            real = self._route_index.is_real(claim_path, method[1] if method else "")
+        else:
+            real = any(
+                ClaimValidator._normalize_route(route) == claim_path
+                for route in self._known_routes
+            )
+        if real:
             result.grounded_claims += 1
         else:
             result.ungrounded_route_claims += 1

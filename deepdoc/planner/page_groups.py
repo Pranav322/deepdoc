@@ -114,7 +114,10 @@ def path_slugs(paths: Iterable[str]) -> set[str]:
 
 
 def reader_section(section: str, slugs: set[str]) -> str:
-    """Drop the parts of a section name that are file paths, not words."""
+    """Drop the parts of a section name that are file paths, not words.
+
+    A folder such as "payments" does name a topic, so it is only written properly.
+    """
 
     def is_path(part: str) -> bool:
         # "docs-architecture-md" and its numbered copies, never "Order Management".
@@ -123,7 +126,13 @@ def reader_section(section: str, slugs: set[str]) -> str:
         )
 
     parts = [part.strip() for part in section.split(" > ")]
-    return " > ".join(part for part in parts if part and not is_path(part))
+    named = [
+        humanize(part)
+        if part.isalpha() and part.islower() and part not in GENERIC_FOLDER_NAMES
+        else part
+        for part in parts
+    ]
+    return " > ".join(part for part in named if part and not is_path(part))
 
 
 def is_folder_title(title: str) -> bool:

@@ -50,6 +50,8 @@ class SourceCollection:
         for src_file in tracked_bucket_files(bucket):
             if not eligible_source(self.scan, src_file):
                 continue
+            if src_file not in {*bucket.owned_files, *bucket.artifact_refs}:
+                continue  # The handlers themselves are shown in a part of their own.
             src_path = self.repo_root / src_file
             if not src_path.exists():
                 continue

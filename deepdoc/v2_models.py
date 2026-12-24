@@ -182,7 +182,10 @@ class RepoScan:
 
 def tracked_bucket_files(bucket: DocBucket) -> list[str]:
     """Return all repo files whose changes should invalidate this bucket."""
-    return sorted({f for f in [*bucket.owned_files, *bucket.artifact_refs] if f})
+    # Handlers of the routes on an API page can be in files that another page owns.
+    handlers = (bucket.generation_hints or {}).get("handler_files") or []
+    files = [*bucket.owned_files, *bucket.artifact_refs, *handlers]
+    return sorted({f for f in files if f})
 
 
 def endpoint_owned_files(endpoint: dict[str, Any]) -> list[str]:

@@ -14,7 +14,7 @@ you can read straight from the code do not belong here.
 - The worktree may be dirty. Never revert changes you didn't make.
 
 ## What this repo is
-- `deepdoc` (v0.7.4): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
+- `deepdoc` (v0.7.5): a Python ≥3.10 CLI (`deepdoc = deepdoc.cli:main`) that
   scans a codebase, plans a set of doc pages with an LLM, generates them, and
   builds a static Next.js + Fumadocs site with an optional chatbot.
 - Output goes to `deepdoc-docs/` (Markdown) and `deepdoc-site/` (site; `next build`
@@ -44,6 +44,11 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - A missing tracked path counts as deleted only if it had a recorded generation
   hash. Manifest ownership is per page and resets when the source hash changes.
 - `SmartUpdater._handle_deleted_files` is the only place orphaned buckets are removed.
+- `.deepdoc/plan.json` and the ledger are saved while a run is going, so that plain
+  `generate` can continue it. `planned_commit` in `state.json` marks an unfinished run.
+- A failed page keeps its published version. Only a page that never existed gets a stub.
+- Only edited generated files block a run. Files that people or build tools add to the
+  output directories never do, and are never written to.
 - `update` must call `record_output_ownership()` after its last write. Otherwise the
   next run sees changed hashes and refuses to start.
 - **Call order**: stale-page cleanup, then `repair_site_links()`, then the chatbot sync
@@ -64,6 +69,9 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - Prompts are fitted with `fit_prompt_sections()`. Required inventories are never
   sliced. If they don't fit, the unit splits (`UnitNeedsSplit`) or the run fails
   before the LLM call. Never fall back to a partial plan.
+- `planner/page_budget.py` decides how many pages a repository gets. Change the budget
+  there, not in prompts. Edit plans through `planner/plan_edits.py`, which keeps nav,
+  `parent_slug` and `depends_on` valid.
 - `_llm_step` retries a failed or unparseable planning response, in JSON mode when the
   provider supports it: models repeat the same JSON mistake on long plans. If it still fails,
   `_fallback_plan` sizes pages by code through `page_groups.py`. Never go back to one
@@ -124,6 +132,10 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
 - `deepdoc deploy` blocks on failed pages. It publishes invalid or stub pages
   with a warning unless `quality.strict: true`. `--allow-invalid` overrides
   strict mode for one run.
+- Page length targets live in `prompts/length.py`. Do not ask for exhaustive coverage in
+  a template: pages grow until nobody reads them.
+- `update` passes the published page to the model to revise (`revise_published`). Full
+  runs write from scratch.
 - Generated pages are plain CommonMark rendered by remark/rehype. There is no
   MDX compiler and no JSX, so don't add MDX escaping. Callouts are GitHub alerts
   (`> [!NOTE]`); accordions are `<details>`.

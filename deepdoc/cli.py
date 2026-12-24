@@ -490,7 +490,7 @@ def generate(
 
     \b
     When to use which mode:
-      deepdoc generate              First run in a repo
+      deepdoc generate              First run in a repo, or finish an interrupted one
       deepdoc generate --force      Full refresh of existing DeepDoc docs
       deepdoc generate --clean      Remove DeepDoc-owned output + saved state, then rebuild
 
@@ -528,8 +528,8 @@ def generate(
     output_dir = paths.output_dir
     output_state = _inspect_output_state(repo_root, output_dir)
 
-    unfinished = [] if effective_force else _unfinished_pages(repo_root, output_dir)
-    if unfinished:
+    unfinished = None if effective_force else _unfinished_pages(repo_root, output_dir)
+    if unfinished is not None:
         console.print(
             f"[cyan]Continuing the last run: {len(unfinished)} page(s) left.[/cyan] "
             "[dim]The saved plan and finished pages are reused.[/dim]"
@@ -555,7 +555,8 @@ def generate(
     pipeline = PipelineV2(repo_root, cfg)
     stats = (
         pipeline.run(
-            force=effective_force, reconcile=(force and not clean) or bool(unfinished)
+            force=effective_force,
+            reconcile=(force and not clean) or unfinished is not None,
         )
         or {}
     )

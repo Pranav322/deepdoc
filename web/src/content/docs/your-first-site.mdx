@@ -24,7 +24,7 @@ your-project/
 
 **`deepdoc-docs/`** is plain Markdown, one file per page. It is readable, diffable and reviewable in a pull request like any other file.
 
-**`deepdoc-site/`** is the site that renders it. Treat it as build output: DeepDoc owns every file in there and rewrites them on each run.
+**`deepdoc-site/`** is the site that renders it. Treat it as build output: DeepDoc rewrites its own files on each run and leaves files you add alone.
 
 **`.deepdoc/`** is the saved state, and it is the reason theming is free. `plan.json` holds the page structure, so changing colours or reordering the sidebar rebuilds the site from that file instead of re-reading your code.
 
@@ -62,7 +62,7 @@ DeepDoc tells you when this applies to you:
     `.deepdoc.yaml`, and any Markdown file you added to `deepdoc-docs/` yourself. Neither is ever overwritten.
   </Accordion>
   <Accordion title="Overwritten every run">
-    Everything in `deepdoc-site/`, and any page DeepDoc generated. Editing a generated page by hand is lost on the next run. Change the config or the source code instead.
+    DeepDoc's own files in `deepdoc-site/`, and any page DeepDoc generated. If you edited one of those by hand, the next run stops and names it before changing anything. Change the config or the source code instead.
   </Accordion>
   <Accordion title="Removed by deepdoc clean">
     Only files DeepDoc created, tracked against its own manifest. Your hand-written pages and `chatbot_backend/` are preserved.

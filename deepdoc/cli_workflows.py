@@ -111,13 +111,17 @@ def inspect_output_state(repo_root: Path, output_dir: Path) -> dict[str, bool]:
     }
 
 
-def unfinished_pages(repo_root: Path, output_dir: Path) -> list[str]:
-    """Pages still owed by a run that was interrupted or had failures."""
+def unfinished_pages(repo_root: Path, output_dir: Path) -> list[str] | None:
+    """Pages still owed by an unfinished full run, or None when there is no such run.
+
+    The list is empty when every page is written but a later step, such as the
+    chatbot index, failed.
+    """
     if not unfinished_commit(load_sync_state(repo_root)):
-        return []
+        return None
     plan = load_plan(repo_root)
     if plan is None or not getattr(plan, "buckets", None):
-        return []
+        return None
     return pending_pages(plan, repo_root, output_dir)
 
 

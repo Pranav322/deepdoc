@@ -128,6 +128,18 @@ def test_setup_and_glossary_do_not_displace_product_pages() -> None:
     assert len(plan.buckets) == 10
 
 
+def test_notes_page_that_repeats_the_readme_is_dropped() -> None:
+    notes = make_bucket("Development Notes", "notes", [], "research-context")
+    notes.artifact_refs = ["README.md"]
+    design = make_bucket("Design History", "design", [], "research-context")
+    design.artifact_refs = ["docs/design.md"]
+    design.publication_tier = "supporting"
+    orders = make_bucket("Orders", "orders", ["app/orders.py"])
+    scan = _scan({"app/orders.py": 900})
+    plan = fit_page_budget(make_plan([_intro(), orders, notes, design]), scan, {})
+    assert _slugs(plan) == ["overview", "orders", "design"]
+
+
 def test_glossary_pages_are_joined() -> None:
     lines = {f"app/{i}.py": 300 for i in range(3)}
     pages = [

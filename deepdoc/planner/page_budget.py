@@ -8,7 +8,12 @@ from math import ceil
 from ..source_metadata import LOW_TRUST_KINDS, classify_source_kind
 from ..v2_models import DocBucket, DocPlan, RepoScan
 from .page_groups import SMALL_GROUP_LINES, file_lines
-from .plan_edits import fold_bucket, is_introduction, rename_slug
+from .plan_edits import (
+    fold_bucket,
+    is_introduction,
+    remove_from_nav,
+    rename_slug,
+)
 
 MIN_PAGES = 7
 MAX_PAGES = 40
@@ -89,6 +94,7 @@ def fit_page_budget(
     def size(bucket: DocBucket) -> int:
         return sum(file_lines(f, scan.file_line_counts) for f in bucket.owned_files)
 
+    _drop_readme_copies(plan)
     _keep_one_of_a_kind(plan, "glossary")
     _collapse_supporting_pages(plan, keep=cfg.get("include_supporting_pages", True))
     if units:
@@ -157,6 +163,23 @@ def _nearest(bucket, candidates, unit_slugs, size) -> DocBucket | None:
 def _words(bucket: DocBucket) -> set[str]:
     folders = {part for path in bucket.owned_files for part in path.split("/")[:-1]}
     return {w for w in bucket.title.lower().split() if len(w) > 3} | folders
+
+
+def _drop_readme_copies(plan: DocPlan) -> None:
+    """Notes pages made only from the README or changelog repeat the home page."""
+    copies = {
+        bucket.slug
+        for bucket in plan.buckets
+        if bucket.bucket_type == "research-context"
+        and not bucket.owned_files
+        and all(
+            path.rsplit("/", 1)[-1].lower().startswith(("readme", "changelog"))
+            for path in bucket.artifact_refs
+        )
+    }
+    if len(copies) < len(plan.buckets):
+        plan.buckets = [b for b in plan.buckets if b.slug not in copies]
+        remove_from_nav(plan, copies)
 
 
 def _keep_one_of_a_kind(plan: DocPlan, kind: str) -> None:

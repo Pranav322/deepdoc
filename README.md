@@ -131,12 +131,17 @@ disable the local index and fact cache.
 
 ## Page structure
 
-DeepDoc asks the model to plan the pages and retries a reply it cannot read. If
-planning still fails, it warns you and sizes pages by lines of code instead.
+DeepDoc asks the model to plan the pages, in proportion to the amount of code: 7 to
+40 product pages, plus setup, glossary, debugging and one short page each for tests,
+examples and tooling. Set `max_pages` for a different number, or
+`include_supporting_pages: false` to leave the last group out. If planning fails, it
+warns you and sizes pages by lines of code instead.
 Every `generate`, and every `update` that finds changes, also repairs links
 between generated pages and links source files to GitHub.
 
-`deepdoc update` keeps the existing page structure. To plan it again after an
+If a run is interrupted or some pages fail, run `deepdoc generate` again to write
+only what is missing. `deepdoc update` edits the published pages where the code
+changed, and keeps the existing page structure. To plan it again after an
 upgrade, run `deepdoc generate --clean`, which regenerates every page.
 
 ## Keep docs current in CI

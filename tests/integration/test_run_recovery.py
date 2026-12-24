@@ -202,6 +202,19 @@ def test_generate_continues_after_a_failed_page(project) -> None:
     project.ok("update")
 
 
+def test_generate_retries_a_failed_chatbot_index(project, monkeypatch) -> None:
+    config = json.loads((project.root / ".deepdoc.yaml").read_text())
+    config["chatbot"] = {"enabled": True}
+    (project.root / ".deepdoc.yaml").write_text(json.dumps(config))
+    sync = Mock(side_effect=[RuntimeError("index offline"), {}])
+    monkeypatch.setattr("deepdoc.chatbot.indexer.ChatbotIndexer.sync_full", sync)
+    project.run("generate")
+    assert "last_synced_commit" not in load_sync_state(project.root)
+    project.ok("generate")
+    assert "plan" not in project.calls
+    assert load_sync_state(project.root)["last_synced_commit"]
+
+
 def test_generate_continues_after_an_interruption(project, monkeypatch) -> None:
     with monkeypatch.context() as patch:
         patch.setattr(

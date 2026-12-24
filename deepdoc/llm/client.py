@@ -9,7 +9,11 @@ from typing import Any
 
 from ..config import resolve_api_key
 from ..telemetry import RunTelemetry
-from .litellm_compat import prepare_litellm
+from .litellm_compat import (
+    completion_request_options,
+    prepare_litellm,
+    request_completion,
+)
 from .rate_limit import ProviderRateLimiter
 from .token_budget import (
     build_prompt_budget,
@@ -20,6 +24,34 @@ from .token_budget import (
 
 class LLMOutputTruncatedError(RuntimeError):
     """A provider stopped output before the requested response completed."""
+
+    def __init__(self, message: str, partial_text: str = "") -> None:
+        super().__init__(message)
+        self.partial_text = partial_text
+
+
+def output_was_truncated(response: Any) -> bool:
+    """Return True when a response or stream chunk stopped at a token limit."""
+    try:
+        finish_reason = response.choices[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        return False
+    return str(finish_reason or "").lower() == "length"
+
+
+def truncation_message(max_tokens: int | None, config_prefix: str) -> str:
+    """Explain a truncated response and which setting can lengthen it."""
+    if max_tokens is None:
+        return (
+            "LLM output was truncated by the provider's output limit. Set "
+            f"{config_prefix}.max_tokens if the model allows more output, or "
+            "choose a model with a larger output limit."
+        )
+    return (
+        f"LLM output was truncated by the configured max_tokens={max_tokens}. "
+        f"Increase {config_prefix}.max_tokens and, if it is lower, "
+        f"{config_prefix}.output_reserve_tokens before retrying."
+    )
 
 
 class LLMClient:
@@ -179,11 +211,8 @@ class LLMClient:
         """Like ``complete``, but constrain output to valid JSON where supported.
 
         The prompt must mention JSON, because providers reject the mode otherwise.
+        LiteLLM drops the option for providers that do not support it.
         """
-        litellm = prepare_litellm()
-        supported = litellm.get_supported_openai_params(model=self.model) or []
-        if "response_format" not in supported:
-            return self._complete(system, user)
         return self._complete(system, user, response_format={"type": "json_object"})
 
     def _complete(self, system: str, user: str, **options: Any) -> str:
@@ -196,7 +225,7 @@ class LLMClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                "model": self.model,
+                **completion_request_options(self.model, self.context_window_tokens),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -215,7 +244,7 @@ class LLMClient:
                 kwargs["api_key"] = self.api_key
 
             with self.rate_limiter.slot(input_tokens):
-                response = litellm.completion(**kwargs)
+                response = request_completion(litellm, kwargs)
             self._raise_if_truncated(response)
             return response.choices[0].message.content or ""
 
@@ -254,7 +283,7 @@ class LLMClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                "model": self.model,
+                **completion_request_options(self.model, self.context_window_tokens),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -318,35 +347,18 @@ class LLMClient:
         estimated_input_tokens, _ = count_message_tokens(
             system, user, self.capabilities
         )
-        max_input_tokens = (
-            self.context_window_tokens
-            - self.output_reserve_tokens
-            - self.prompt_budget.safety_tokens
-        )
+        max_input_tokens = self.prompt_budget.maximum_input_tokens
         if estimated_input_tokens > max_input_tokens:
             raise ValueError(
                 "LLM prompt exceeds configured context window "
-                f"({estimated_input_tokens:,} input + {self.output_reserve_tokens:,} "
-                f"reserved output > {self.context_window_tokens:,} total tokens)."
+                f"({estimated_input_tokens:,} input tokens > {max_input_tokens:,} "
+                f"available; {self.output_reserve_tokens:,} reserved for output of "
+                f"{self.context_window_tokens:,} total tokens)."
             )
 
     def _raise_if_truncated(self, response: Any) -> None:
-        try:
-            finish_reason = str(response.choices[0].finish_reason or "").lower()
-        except (AttributeError, IndexError, TypeError):
-            return
-        if finish_reason != "length":
-            return
-        cap = (
-            f"the configured max_tokens={self.max_tokens}"
-            if self.max_tokens is not None
-            else "the provider's output limit"
-        )
-        raise LLMOutputTruncatedError(
-            "LLM output was truncated by "
-            f"{cap}. Increase llm.output_reserve_tokens and, when set, "
-            "llm.max_tokens before retrying."
-        )
+        if output_was_truncated(response):
+            raise LLMOutputTruncatedError(truncation_message(self.max_tokens, "llm"))
 
     def _apply_provider_cooldown(self, error: Exception) -> None:
         if not self.adaptive_backoff:

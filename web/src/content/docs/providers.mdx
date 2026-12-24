@@ -88,6 +88,9 @@ if either is missing.
       with `azure/`. This is the name you chose, not the underlying model name.
     - **`api_version`** — the API version your deployment targets, e.g.
       `2024-02-01`
+    - **`temperature`** — set it to `null` if the deployment runs a reasoning
+      model but its name doesn't say so. DeepDoc can't tell from the name, and
+      Azure rejects the default value
   </Accordion>
 </Accordions>
   </Tab>
@@ -107,6 +110,14 @@ llm:
 No API key, no per-token cost, and nothing leaves your machine. Slower than a
 hosted model, and quality varies — but for a private repository it is often the
 right trade.
+
+DeepDoc asks Ollama for a context window of up to 32,768 tokens. If your machine
+has the memory for more, set a larger one:
+
+```yaml title=".deepdoc.yaml"
+llm:
+  context_window_tokens: 65536
+```
   </Tab>
 </Tabs>
 

@@ -118,8 +118,8 @@ def test_llm_client_records_provider_tokens(monkeypatch, tmp_path: Path) -> None
     client = LLMClient(
         {
             "llm": {
-                "provider": "ollama",
-                "model": "ollama/test",
+                "provider": "openai",
+                "model": "openai/test",
                 "context_window_tokens": 128000,
                 "output_reserve_tokens": 16000,
             }

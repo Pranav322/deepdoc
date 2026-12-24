@@ -129,11 +129,13 @@ def test_init_persists_explicit_provider_limits(tmp_path: Path, monkeypatch) -> 
 def test_init_noninteractive_writes_default_context_for_unknown_model(
     tmp_path: Path, monkeypatch
 ) -> None:
-    # An unknown model (LiteLLM has no metadata for ollama/llama3.2) no longer
-    # blocks init; it writes a conservative default context window into the
-    # config so a non-expert user can generate immediately, and says so.
+    # An unknown model no longer blocks init; it writes a conservative default
+    # context window into the config so a non-expert user can generate
+    # immediately, and says so.
     monkeypatch.chdir(tmp_path)
-    result = CliRunner().invoke(main, ["init", "--provider", "ollama"])
+    result = CliRunner().invoke(
+        main, ["init", "--provider", "openai", "--model", "openai/private-model"]
+    )
 
     assert result.exit_code == 0, result.output
     assert "default context window" in result.output
@@ -180,8 +182,8 @@ def test_llm_null_output_cap_uses_provider_default(monkeypatch) -> None:
     client = LLMClient(
         {
             "llm": {
-                "provider": "ollama",
-                "model": "ollama/test",
+                "provider": "openai",
+                "model": "openai/test",
                 "max_tokens": None,
                 "context_window_tokens": 128000,
                 "output_reserve_tokens": 16000,
@@ -210,8 +212,8 @@ def test_llm_length_finish_reason_raises_actionable_error(monkeypatch) -> None:
     client = LLMClient(
         {
             "llm": {
-                "provider": "ollama",
-                "model": "ollama/test",
+                "provider": "openai",
+                "model": "openai/test",
                 "max_tokens": 2048,
                 "context_window_tokens": 128000,
                 "output_reserve_tokens": 16000,

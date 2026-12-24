@@ -573,11 +573,7 @@ def unit_likely_fits_budget(scan: RepoScan, llm) -> bool:
     budget = build_prompt_budget(
         capabilities, output_reserve_tokens=getattr(llm, "output_reserve_tokens", None)
     )
-    maximum_input = (
-        budget.context_window_tokens
-        - budget.output_reserve_tokens
-        - budget.safety_tokens
-    )
+    maximum_input = budget.maximum_input_tokens
 
     propose_tokens, _ = count_message_tokens(
         PROPOSE_SYSTEM, _propose_required_text(scan), capabilities

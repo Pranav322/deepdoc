@@ -11,7 +11,16 @@ from ..llm import (
     fit_prompt_sections,
     resolve_completion_capabilities,
 )
-from ..llm.litellm_compat import prepare_litellm
+from ..llm.client import (
+    LLMOutputTruncatedError,
+    output_was_truncated,
+    truncation_message,
+)
+from ..llm.litellm_compat import (
+    completion_request_options,
+    prepare_litellm,
+    request_completion,
+)
 from .embedding_capabilities import (
     EmbeddingCapabilityError,
     fit_embedding_text,
@@ -99,16 +108,17 @@ class LiteLLMChatClient:
 
     def _validate_prompt_size(self, system: str, user: str) -> None:
         input_tokens, _ = count_message_tokens(system, user, self.capabilities)
-        maximum_input = (
-            self.context_window_tokens
-            - self.output_reserve_tokens
-            - self.prompt_budget.safety_tokens
-        )
+        maximum_input = self.prompt_budget.maximum_input_tokens
         if input_tokens > maximum_input:
             raise ModelCapabilityError(
                 "Chatbot prompt exceeds the resolved answer-model context window "
                 f"({input_tokens:,} input tokens > {maximum_input:,} available)."
             )
+
+    def _truncated(self, partial_text: str) -> LLMOutputTruncatedError:
+        return LLMOutputTruncatedError(
+            truncation_message(self.max_tokens, "chatbot.answer"), partial_text
+        )
 
     def complete(self, system: str, user: str) -> str:
         try:
@@ -116,7 +126,7 @@ class LiteLLMChatClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                "model": self.model,
+                **completion_request_options(self.model, self.context_window_tokens),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -133,13 +143,16 @@ class LiteLLMChatClient:
             if api_key:
                 kwargs["api_key"] = api_key
 
-            response = litellm.completion(**kwargs)
-            return response.choices[0].message.content or ""
+            response = request_completion(litellm, kwargs)
+            text = response.choices[0].message.content or ""
+            if output_was_truncated(response):
+                raise self._truncated(text)
+            return text
         except ImportError as exc:
             raise RuntimeError(
                 "litellm not installed. Install deepdoc[chatbot]."
             ) from exc
-        except ModelCapabilityError:
+        except (LLMOutputTruncatedError, ModelCapabilityError):
             raise
         except Exception as exc:
             model = self.service_cfg.get("model", "unknown")
@@ -155,7 +168,7 @@ class LiteLLMChatClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                "model": self.model,
+                **completion_request_options(self.model, self.context_window_tokens),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -173,16 +186,22 @@ class LiteLLMChatClient:
             if api_key:
                 kwargs["api_key"] = api_key
 
+            parts: list[str] = []
+            truncated = False
             for chunk in litellm.completion(**kwargs):
+                truncated = truncated or output_was_truncated(chunk)
                 delta = chunk.choices[0].delta
                 text = getattr(delta, "content", None) or ""
                 if text:
+                    parts.append(text)
                     yield text
+            if truncated:
+                raise self._truncated("".join(parts))
         except ImportError as exc:
             raise RuntimeError(
                 "litellm not installed. Install deepdoc[chatbot]."
             ) from exc
-        except ModelCapabilityError:
+        except (LLMOutputTruncatedError, ModelCapabilityError):
             raise
         except Exception as exc:
             model = self.service_cfg.get("model", "unknown")
@@ -277,6 +296,7 @@ class LiteLLMEmbeddingClient:
             or ("requested" in message and "tokens" in message)
         )
 
+
 def build_chat_client(cfg: dict[str, Any]) -> LiteLLMChatClient:
     answer_cfg = get_chatbot_cfg(cfg).get("answer", {})
     provider = (answer_cfg.get("provider") or "").strip()
@@ -293,12 +313,16 @@ def build_chat_client(cfg: dict[str, Any]) -> LiteLLMChatClient:
                 **answer_cfg,
                 "provider": llm_provider,
                 "model": llm_model,
-                "api_key_env": llm_cfg.get("api_key_env") or answer_cfg.get("api_key_env", ""),
+                "api_key_env": llm_cfg.get("api_key_env")
+                or answer_cfg.get("api_key_env", ""),
                 "base_url": llm_cfg.get("base_url") or answer_cfg.get("base_url", ""),
-                "api_version": llm_cfg.get("api_version") or answer_cfg.get("api_version", ""),
+                "api_version": llm_cfg.get("api_version")
+                or answer_cfg.get("api_version", ""),
                 "base_model": answer_cfg.get("base_model") or llm_cfg.get("base_model"),
-                "context_window_tokens": answer_cfg.get("context_window_tokens") or llm_cfg.get("context_window_tokens"),
-                "output_reserve_tokens": answer_cfg.get("output_reserve_tokens") or llm_cfg.get("output_reserve_tokens"),
+                "context_window_tokens": answer_cfg.get("context_window_tokens")
+                or llm_cfg.get("context_window_tokens"),
+                "output_reserve_tokens": answer_cfg.get("output_reserve_tokens")
+                or llm_cfg.get("output_reserve_tokens"),
             }
             provider, model = llm_provider, llm_model
 

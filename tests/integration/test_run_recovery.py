@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 import json
 from pathlib import Path
+import shutil
 from unittest.mock import Mock
 
 from click.testing import CliRunner
@@ -151,6 +152,13 @@ def test_edited_page_stops_a_clean_before_anything_is_deleted(project) -> None:
         assert "edited by hand" in result.output and "workflow.md" in result.output
     assert sorted(project.docs.iterdir()) == before
     assert load_plan(project.root) is not None
+
+
+def test_generate_works_after_the_state_folder_was_deleted(project) -> None:
+    project.ok("generate")
+    shutil.rmtree(project.root / ".deepdoc")
+    project.ok("generate", "--force")
+    project.ok("update")
 
 
 def test_two_introductions_become_one(project) -> None:

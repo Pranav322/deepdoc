@@ -23,6 +23,8 @@ OWNERSHIP_FILE = "output_ownership.json"
 # Version 1 records were not refreshed by `deepdoc update`; see _rewritten_by_update.
 _OWNERSHIP_SCHEMA_VERSION = 2
 
+_CHANGELOG_PAGE_MARKER = "`deepdoc update`, this page is regenerated automatically"
+
 # Build output and dependencies. Never DeepDoc's files, and too many to walk.
 _BUILD_ARTIFACT_DIRS = frozenset(
     {".next", "node_modules", "out", ".turbo", ".cache", "__pycache__"}
@@ -477,6 +479,8 @@ def _is_legacy_deepdoc_markdown(path: Path) -> bool:
         header = path.read_text(encoding="utf-8", errors="replace")[:20_000]
     except OSError:
         return False
+    if path.name == "whats-changed.md" and _CHANGELOG_PAGE_MARKER in header:
+        return True
     return any(marker in header for marker in _DEEPDOC_MARKERS)
 
 
@@ -526,11 +530,11 @@ def _is_legacy_deepdoc_site_file(root: Path, path: Path) -> bool:
             return False
     if rel == "app/globals.css":
         try:
-            return "Brand colors — overwritten by `deepdoc generate`" in path.read_text(
-                encoding="utf-8", errors="replace"
-            )
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return False
+        if "Brand colors — overwritten by `deepdoc generate`" in text:
+            return True
     if rel.startswith("openapi/deepdoc-openapi-") or rel == "openapi/manifest.json":
         return True
     from .site.builder.next_builder import _TEMPLATE_DIR

@@ -24,6 +24,15 @@ from .routes import Route, RouteIndex
 
 # Route handlers of one very large file that are shown with most of their code.
 _MAX_HANDLERS = 20
+# Share of the source budget for the handlers of an API page, and lines from each.
+_HANDLER_SHARE = 0.5
+_HANDLER_LINES = 60
+_HANDLER_FACTS = 30
+# Where a handler reads its input, fails or answers.
+_HANDLER_FACT = re.compile(
+    r"""\.get\(\s*['"]|\[\s*['"]\w+['"]\s*\]|get_param|\breq(?:uest)?\.(?:body|query|params)"""
+    r"""|\braise\b|\bthrow\b|\babort\(|\bres(?:p|ponse)?\.\w+|\breturn\s+\S"""
+)
 
 
 @dataclass
@@ -248,8 +257,9 @@ class EvidenceAssembler:
         Returns (raw_source_context, compressed_cards_context, raw_count, compressed_paths, coverage_total).
         """
         max_chars = self.source_budget
-        total_chars = 0
-        parts: list[str] = []
+        handler_source = self._handler_source(bucket)
+        parts: list[str] = [handler_source] if handler_source else []
+        total_chars = len(handler_source)
         included = 0
         compressed_cards: list[FileEvidenceCard] = []
 
@@ -311,6 +321,43 @@ class EvidenceAssembler:
             compressed_paths,
             len(ranked_files),
         )
+
+    def _handler_source(self, bucket: DocBucket) -> str:
+        """Code of the handlers an API page is about, the most prominent first.
+
+        Files are fitted into the budget as a whole, so on a page with many files the
+        handlers, which hold the request fields and errors, would not make it.
+        """
+        if not (bucket.generation_hints or {}).get("is_endpoint_family"):
+            return ""
+        budget = int(self.source_budget * _HANDLER_SHARE)
+        by_handler: dict[tuple[str, int], list[Route]] = defaultdict(list)
+        for route in self.route_index.for_page(bucket):
+            if route.start_line and route.lines:
+                by_handler[(route.file, route.start_line)].append(route)
+        parts = ["\n## Handlers of the Most Prominent Endpoints\n"]
+        for (file, start), routes in by_handler.items():
+            source = self._file_lines.get(file, [])
+            end = start - 1 + routes[0].lines
+            cut = min(end, start - 1 + _HANDLER_LINES)
+            code = source[start - 1 : cut]
+            facts = [
+                f"{number}: {source[number - 1].strip()}"
+                for number in range(cut + 1, min(end, len(source)) + 1)
+                if _HANDLER_FACT.search(source[number - 1])
+            ][:_HANDLER_FACTS]
+            if facts:
+                code += ["# later in this handler, by line number:", *facts]
+            labels = ", ".join(route.label for route in routes)
+            part = (
+                f"\n### {labels}\n`{routes[0].handler}` (`{file}:{start}`)\n"
+                "```\n" + "\n".join(code) + "\n```\n"
+            )
+            if len(part) > budget:
+                break
+            budget -= len(part)
+            parts.append(part)
+        return "".join(parts) if len(parts) > 1 else ""
 
     # ── Helper/utility resolution ────────────────────────────────────────
 

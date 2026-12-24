@@ -124,7 +124,9 @@ What auth is required. Reference the exact middleware and link to the auth page 
 ## Endpoints
 
 You decide which endpoints readers need. Judge by what each one does, how much logic its \
-handler has and how many files use its path. Document those in full, the most used first. \
+handler has and how many files use its path. Document those in full, the most used first, with \
+the fields and errors its handler really has. Never write a row such as "request payload | object": \
+when you do not know the fields, the endpoint belongs in the table at the end. \
 Put endpoints that are worth knowing but simple in one table at the end (method and path, what \
 it does), and leave out the rest. When you leave some out, say in one sentence where they are \
 registered. Never write a path that is not in the list above.

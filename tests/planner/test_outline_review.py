@@ -65,6 +65,7 @@ def test_titles_sections_and_repeated_topics() -> None:
         {"merge": [{"page": 2, "into": 2}, {"page": 99, "into": 1}, "x"]},
         {"merge": "all", "titles": [], "sections": ["x"]},
         {"titles": {"2": "Topic 3"}},  # already taken
+        {"titles": {"2": "Vague Name"}},  # the current title is fine
         {"sections": {"src/orders": [2], "controllers": [3], "Start Here": [4]}},
         RuntimeError("down"),
     ],

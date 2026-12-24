@@ -106,7 +106,7 @@ class PageGenerator:
 
         # Format required sections/diagrams/coverage
         required_sections = (
-            ", ".join(bucket.required_sections)
+            ", ".join(name.replace("_", " ") for name in bucket.required_sections)
             if bucket.required_sections
             else "default"
         )

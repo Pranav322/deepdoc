@@ -31,6 +31,7 @@ _ROUTE_CALL = re.compile(
     r"resources?|scope|group|mount|map)\w*\s*[(:]",
     re.IGNORECASE,
 )
+_MAX_INLINE_LINES = 80
 _COMMENT = ("#", "//", "*", "/*", "--", "<!--")
 _PROSE = {".md", ".mdx", ".rst", ".txt", ".adoc"}
 _FENCE = re.compile(r"^\s*(?:```|~~~)")
@@ -186,6 +187,12 @@ class RouteIndex:
     @cached_property
     def routes(self) -> list[Route]:
         uses = self._uses()
+        starts: dict[str, set[int]] = defaultdict(set)
+        for ep in self._scan.published_api_endpoints:
+            if ep.get("line"):
+                starts[ep.get("route_file") or ep.get("file") or ""].add(
+                    int(ep["line"])
+                )
         routes = []
         for ep in self._scan.published_api_endpoints:
             if not ep.get("path"):
@@ -193,6 +200,10 @@ class RouteIndex:
             file = ep.get("handler_file") or ep.get("file") or ""
             handler = str(ep.get("handler") or "")
             start, lines = self._span(file, handler)
+            if not lines and ep.get("line") and ep.get("route_file", file) == file:
+                # A handler written inline in the registration, without a name.
+                start = int(ep["line"])
+                lines = self._lines_until_next(starts[file], start, file)
             routes.append(
                 Route(
                     method=str(ep.get("method") or "ANY").upper(),
@@ -208,6 +219,11 @@ class RouteIndex:
                 )
             )
         return routes
+
+    def _lines_until_next(self, starts: set[int], start: int, file: str) -> int:
+        total = self._scan.file_contents.get(file, "").count("\n") + 1
+        following = min((line for line in starts if line > start), default=total + 1)
+        return max(min(following - start, _MAX_INLINE_LINES), 0)
 
     def _uses(self) -> dict[tuple[str, ...], set[str]]:
         uses: dict[tuple[str, ...], set[str]] = defaultdict(set)
@@ -227,6 +243,9 @@ class RouteIndex:
             return 0, 0
         classes = [s for s in symbols if s.kind == "class"]
         owner = next((c for c in classes if c.name in parts[:-1]), None)
+        if owner is None and sum(s.name == parts[-1] for s in symbols) > 1:
+            # One of several "on_post" methods, and no way to tell which.
+            return 0, 0
         after = owner.start_line if owner else 0
         until = min(
             (c.start_line for c in classes if owner and c.start_line > after),
@@ -257,16 +276,14 @@ class RouteIndex:
             def score(bucket: DocBucket) -> tuple:
                 slug = bucket.slug
                 named = sum(1 / spread[w] for w in words & names[slug])
-                return (
-                    route.file in owned[slug],
-                    named + 0.25 * len(words & texts[slug]),
-                    -len(owned[slug]),
-                    slug,
-                )
+                # A controller can serve several topics, so owning its file is only
+                # one sign of where a route belongs.
+                owner = 0.6 if route.file in owned[slug] else 0
+                about = named + 0.25 * len(words & texts[slug])
+                return (about + owner, -len(owned[slug]), slug)
 
             best = max(pages, key=score, default=None)
-            # Without the file, a page needs more than a word in common.
-            if best is not None and (score(best)[0] or score(best)[1] >= 0.75):
+            if best is not None and score(best)[0] >= 0.5:
                 home[route] = best.slug
         return home
 
@@ -395,7 +412,7 @@ def remove_routes(content: str, invented: list[str]) -> str:
             continue
         else:
             kept.append(_without_claims(line, wrong))
-    return _without_empty_sections("\n".join(kept))
+    return without_empty_sections("\n".join(kept))
 
 
 def _without_claims(line: str, wrong: set[str]) -> str:
@@ -407,7 +424,7 @@ def _without_claims(line: str, wrong: set[str]) -> str:
     return line.replace("the endpoint`", "the endpoint")
 
 
-def _without_empty_sections(content: str) -> str:
+def without_empty_sections(content: str) -> str:
     """Drop headings that lost everything below them."""
     lines = content.split("\n")
     result: list[str] = []
@@ -431,4 +448,5 @@ __all__ = [
     "RouteIndex",
     "remove_routes",
     "replace_routes",
+    "without_empty_sections",
 ]

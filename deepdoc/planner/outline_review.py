@@ -6,6 +6,7 @@ The model proposes changes here and this module decides which of them are safe.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..llm import fit_prompt_sections
@@ -97,6 +98,14 @@ def _named_after_files(bucket: DocBucket) -> bool:
     return bool((bucket.generation_hints or {}).get(NAMED_AFTER_FILES))
 
 
+def _is_code_name(bucket: DocBucket) -> bool:
+    """True for "CouponValidation" or "utils.py", not for a title a person would write."""
+    return _named_after_files(bucket) or bool(
+        re.search(r"[a-z][A-Z]|_|\.\w{1,4}\b|/", bucket.title)
+        and not re.search(r"\s\S+\s", bucket.title)
+    )
+
+
 def _line(number: int, bucket: DocBucket, scan: RepoScan) -> str:
     files = sorted(
         bucket.owned_files, key=lambda f: -file_lines(f, scan.file_line_counts)
@@ -136,7 +145,7 @@ def _apply_titles(plan, titles: Any, pages: dict[str, DocBucket], units) -> None
     for number, title in titles.items():
         bucket = pages.get(str(number))
         title = " ".join(str(title or "").split())
-        if bucket is None or not 3 <= len(title) <= 70:
+        if bucket is None or not 3 <= len(title) <= 70 or not _is_code_name(bucket):
             continue
         if title.lower() in {b.title.lower() for b in plan.buckets if b is not bucket}:
             continue

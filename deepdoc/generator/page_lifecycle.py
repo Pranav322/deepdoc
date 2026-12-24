@@ -42,7 +42,7 @@ from .post_processors import (
     repair_unbalanced_code_fences,
     strip_leaked_provenance_fields,
 )
-from .routes import remove_routes, replace_routes
+from .routes import remove_routes, replace_routes, without_empty_sections
 from .validation import PageValidator, ValidationResult
 from .wording import drop_evidence_talk
 
@@ -551,7 +551,13 @@ class PageWorker:
 
     def _clean(self, content: str, bucket: DocBucket) -> str:
         """Repair Markdown, paths and links in a draft."""
-        content = drop_evidence_talk(content)
+        content = without_empty_sections(drop_evidence_talk(content))
+        for name in bucket.required_sections:
+            # Plans name sections like "order_history", which is no heading for a reader.
+            title = name.replace("_", " ").strip().capitalize()
+            content = re.sub(
+                rf"^(#+ ){re.escape(name)}\s*$", rf"\g<1>{title}", content, flags=re.M
+            )
         content = fix_mermaid_diagrams(content)
         content = fix_diagram_paths(content, self.repo_root, self._repo_file_paths)
         content = fix_file_references(

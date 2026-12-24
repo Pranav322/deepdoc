@@ -124,6 +124,31 @@ def test_routes_are_ranked_by_logic_and_use(tmp_path) -> None:
     assert "path used in 1 other file(s)" in routes[0].describe()
 
 
+def test_inline_handlers_are_located_by_their_registration(tmp_path) -> None:
+    source = (
+        "router.get('/items', async (req, res) => {\n  res.json([]);\n});\n"
+        "router.post('/items', async (req, res) => {\n  save(req.body);\n"
+        "  notify();\n  res.json({});\n});\n"
+    )
+    endpoints = [
+        {**_endpoint(method, "/items", "inline_handler", "items.ts"), "line": line}
+        for method, line in (("GET", 1), ("POST", 4))
+    ]
+    for endpoint in endpoints:
+        endpoint["route_file"] = "items.ts"
+    routes = RouteIndex(_scan(tmp_path, {"items.ts": source}, endpoints)).routes
+    assert [(r.start_line, r.lines) for r in routes] == [(1, 3), (4, 6)]
+
+
+def test_api_pages_show_the_handlers_first(tmp_path) -> None:
+    hints = {"is_endpoint_family": True, "include_endpoint_detail": True}
+    page = "# Orders\n\n" + "Orders are priced here. " * 60
+    _, prompts = _generate(tmp_path, [page], hints)
+    handlers = prompts[0].index("## Handlers of the Most Prominent Endpoints")
+    assert handlers < prompts[0].index("### File: `orders.py`")
+    assert "### POST /api/v2/order\n`orders.Order.on_post`" in prompts[0]
+
+
 def test_every_route_has_one_reference_page(tmp_path) -> None:
     hints = {"is_endpoint_family": True, "include_endpoint_detail": True}
     files = ["orders.py"]

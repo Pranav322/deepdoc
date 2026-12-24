@@ -43,7 +43,7 @@ from .post_processors import (
     strip_leaked_provenance_fields,
 )
 from .route_text import claims_in, remove_routes, without_empty_sections
-from .routes import replace_routes
+from .routes import replace_routes, shared_words
 from .validation import PageValidator, ValidationResult
 from .wording import drop_evidence_talk
 
@@ -615,6 +615,12 @@ class PageWorker:
     ) -> dict[str, str]:
         """Ask which real route each invented one stands for. May match none."""
         routes = evidence.routes or self.assembler.route_index.routes
+        paths = {label: label.split(" ", 1)[1] for label in invented}
+        # The list is cut for the prompt, so the likely ones come first.
+        routes = sorted(
+            (r for r in routes if any(shared_words(p, r) for p in paths.values())),
+            key=lambda r: -max(shared_words(p, r) for p in paths.values()),
+        )
         if not routes:
             return {}
         lines = [
@@ -640,20 +646,23 @@ class PageWorker:
             mapping = json.loads(answer[0]) if answer else {}
         except Exception:
             return {}
-        # A route without a known method keeps the one the page uses.
-        real = {route.label for route in routes} | {
-            f"{wrong.split(' ', 1)[0]} {route.path}"
-            for route in routes
-            for wrong in invented
-            if route.method == "ANY"
+        # Models tend to pick the closest route even when it does something else, so the
+        # real one must have every word of the wrong one: "/cache/orders" is not "/orders".
+        real = {
+            wrong: {
+                # A route without a known method keeps the one the page uses.
+                f"{wrong.split(' ', 1)[0]} {route.path}"
+                if route.method == "ANY"
+                else route.label
+                for route in routes
+                if shared_words(path, route) == 1
+            }
+            for wrong, path in paths.items()
         }
         return {
             wrong: label
             for wrong, label in mapping.items()
-            if wrong in invented
-            and isinstance(label, str)
-            and label in real
-            and not label.startswith("ANY ")
+            if wrong in invented and isinstance(label, str) and label in real[wrong]
         }
 
     def _shorten(

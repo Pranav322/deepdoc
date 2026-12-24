@@ -7,7 +7,7 @@ import pytest
 from deepdoc.generator.evidence import EvidenceAssembler
 from deepdoc.generator.generation import BucketGenerationEngine
 from deepdoc.generator.route_text import remove_routes
-from deepdoc.generator.routes import RouteIndex
+from deepdoc.generator.routes import RouteIndex, shared_words
 from deepdoc.parser import parse_file
 from deepdoc.planner import RepoScan, tracked_bucket_files
 from tests.conftest import make_bucket, make_plan, make_planner_llm
@@ -372,6 +372,22 @@ def test_what_cannot_be_matched_is_removed_with_its_text() -> None:
 )
 def test_text_around_a_removed_route_stays_intact(text, expected) -> None:
     assert remove_routes(text, ["POST /ghost"], "Orders").strip() == expected
+
+
+def test_a_match_needs_every_word_of_the_wrong_path(tmp_path) -> None:
+    order, _, cancel, otp = RouteIndex(_scan(tmp_path)).routes
+    assert shared_words("/order-cancellation", cancel) == 1
+    assert shared_words("/send-otp", otp) == 1
+    assert shared_words("/account-delete/send-otp", otp) < 1
+    assert shared_words("/cache-reset/order", order) < 1
+
+
+def test_a_model_cannot_force_a_match(tmp_path) -> None:
+    page = "# Orders\n\n" + "Orders are priced here. " * 60
+    page += "\n\n- `GET /cache-reset/order` clears the cache\n"
+    answer = '{"GET /cache-reset/order": "GET /api/v2/order"}'
+    content, _ = _generate(tmp_path, [page, answer])
+    assert "clears the cache" not in content
 
 
 def _generate(root, replies, hints=None):

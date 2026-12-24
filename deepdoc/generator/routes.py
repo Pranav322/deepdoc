@@ -550,6 +550,24 @@ class RouteIndex:
         return paths.pop() if _has_name(_segments(path)) and len(paths) == 1 else ""
 
 
+def _parts(path: str) -> list[str]:
+    names = [p for p in _segments(path) if p != "{}" and not _VERSION.match(p)]
+    return [w for w in re.findall(r"[a-z0-9]+", " ".join(names)) if len(w) > 2]
+
+
+def shared_words(path: str, route: Route) -> float:
+    """Share of the words in a path that a route has in its own path or handler."""
+    own = _words(f"{route.path} {route.handler}")
+    joined = re.sub(r"[^a-z0-9]", "", f"{route.path}{route.handler}".lower())
+    words = _parts(path)
+    found = [
+        # "cancellation" is "cancel", and "send-otp" can be written "sendotp".
+        w in joined or any(len(o) > 3 and w.startswith(o) for o in own)
+        for w in words
+    ]
+    return sum(found) / len(words) if words else 0.0
+
+
 def _code_lines(text: str) -> list[str]:
     return [x for x in text.splitlines() if not x.lstrip().startswith(_COMMENT)]
 
@@ -596,4 +614,4 @@ def replace_routes(content: str, mapping: dict[str, str]) -> str:
     return rewrite_claims(content, change)
 
 
-__all__ = ["Route", "RouteIndex", "replace_routes"]
+__all__ = ["Route", "RouteIndex", "replace_routes", "shared_words"]

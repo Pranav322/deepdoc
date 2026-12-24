@@ -17,6 +17,7 @@ This release makes `generate`, `update` and `deploy` safe to run in any order, a
 - `deepdoc generate --clean` checks that it can rebuild before it deletes anything. It could delete the docs and the saved plan, and then refuse to continue.
 - Pages you add to the docs folder no longer block a run, as the documentation always said. A generated page never replaces one of them.
 - If you edited a generated page, the run stops, names the file and changes nothing.
+- A generated page that you delete comes back at the same address with the next `update`, and does not stop a deploy.
 - An interrupted run, or one with failed pages, continues when you run `deepdoc generate` again. The plan and the finished pages are reused, so you do not pay for them twice.
 - `generate` and `update` exit with an error when pages fail, and name them. They reported success before, even when every page had failed.
 - When a page cannot be refreshed, its published version stays. It was replaced by a stub.
@@ -36,7 +37,7 @@ This release makes `generate`, `update` and `deploy` safe to run in any order, a
 
 ### Accuracy
 
-- `deepdoc update` edits the published page instead of writing it again. In a test, a one-line code change rewrote 4 lines of one page.
+- `deepdoc update` edits the published page instead of writing it again, and shows the model what changed in the code. In a test, a one-line code change rewrote 4 lines of one page.
 - Command-line pages have their own template. They used the one for HTTP APIs, which made up authentication and status codes.
 - File paths in diagrams are checked. A path that does not exist is corrected or removed, and `[path-not-found]` no longer appears in pages.
 - Sidebar sections are not named after folders such as `src` or `scripts`.

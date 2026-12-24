@@ -7,44 +7,62 @@ by ":" and details. ``explain`` turns it into an instruction for the correction 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from http import HTTPStatus
 import re
 from typing import Any
 
 from .constants import REFERENCE_PATH_PATTERN
 
 _IDS = r"\[[ED]\d+(?:\s*[,;]\s*[ED]\d+)*\]"
-_GROUP = rf"(?:{_IDS}[\s,;]{{0,2}})+"
+# On one line: an ID never belongs to a file in the next bullet.
+_GROUP = rf"{_IDS}(?:[ \t,;]{{0,2}}{_IDS})*"
 _LOCATION = (
     REFERENCE_PATH_PATTERN + r"(?:(?::|#L)(?P<start>\d+)(?:[-–](?:L)?(?P<end>\d+))?)?"
 )
 # "`a.py:3-9` [E1]" and "[E1] (`a.py:3-9`)".
 _CITED_AFTER = re.compile(
-    rf"{_LOCATION}(?![\w/])[`*)\]\s,:]{{0,4}}(?P<ids>{_GROUP})", re.IGNORECASE
+    rf"{_LOCATION}(?![\w/])[`*)\] \t,:]{{0,4}}(?P<ids>{_GROUP})", re.IGNORECASE
 )
 _CITED_BEFORE = re.compile(
-    rf"(?P<ids>{_GROUP})\s?(?:[(:]|[-–—]\s)\s?[`*]{{0,3}}{_LOCATION}(?![\w/])",
-    re.IGNORECASE,
+    rf"(?P<ids>{_GROUP})[ \t]?[(:][ \t]?[`*]{{0,3}}{_LOCATION}(?![\w/])", re.IGNORECASE
 )
 _FENCE = re.compile(r"^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", re.MULTILINE | re.DOTALL)
+# The whole message, so that "Hey, what is the limit?" is still a question.
 _SMALL_TALK = re.compile(
-    r"^\W*(?:hi|hello|hey|yo|thanks|thank you|ok(?:ay)?|bye|good (?:morning|evening)|"
-    r"who are you|what can you do|help)\b",
+    r"\W*(?:(?:hi|hello|hey|yo|good (?:morning|afternoon|evening)|thanks|thank you|bye|"
+    r"ok(?:ay)?|great|cool|there|all|everyone|again|a lot|so much|very much|how are you|"
+    r"who are you|what can you do(?: for me)?|(?:can you )?help(?: me)?)\W*)+",
     re.IGNORECASE,
 )
-_SOURCES = (
-    r"(?:context|evidence|sources?|repository|repo|codebase|documentation|docs|"
-    r"snippets?|excerpts?|files)"
-)
+# What the model was given. "The codebase does not include discounts" is an answer,
+# "the context does not include the closing time" is not.
+_INPUT = r"(?:context|evidence|sources?|snippets?|excerpts?|passages?)"
+_ANY_SOURCE = rf"(?:{_INPUT}|repository|repo|codebase|project|documentation|docs|documents?|files)"
+_NOT = r"(?:\bnot?\b|\bnone\b|n't\b)"
 _ABSTAINS = re.compile(
-    rf"\b{_SOURCES}\b[^.]{{0,80}}(?:\bnot?\b|n't\b)[^.]{{0,40}}\b(?:contain|include|mention|"
-    r"document|say|specify|provide|show|cover|answer|information|evidence)"
-    rf"|(?:\bnot?\b|n't\b)[^.]{{0,80}}\b(?:in|from|by) (?:the|this|these|your) [^.]{{0,20}}{_SOURCES}\b"
-    r"|\b(?:I|we) (?:could|can|do|did)(?:not| not|n't) (?:find|answer|determine|confirm|"
-    r"tell|know|have|see)\b"
+    rf"\b{_INPUT}\b[^.]{{0,80}}{_NOT}[^.]{{0,30}}\b(?:contain|include|mention|document|say|"
+    r"specify|state|describe|provide|show|cover|answer|give|have)"
+    rf"|\b{_ANY_SOURCE}\b[^.]{{0,80}}{_NOT}[^.]{{0,30}}\b(?:mention|document|say|specify|"
+    r"state|describe|information|evidence)"
+    rf"|{_NOT}[^.]{{0,40}}\b(?:documented|mentioned|specified|stated|described|shown|"
+    rf"covered|found|answerable|evident|clear) (?:anywhere )?(?:in|from|by) [^.]{{0,30}}\b{_ANY_SOURCE}\b"
+    rf"|{_NOT} (?:see|find) [^.]{{0,60}}\bin [^.]{{0,30}}\b{_ANY_SOURCE}\b"
+    r"|\b(?:I|we) (?:could|can|do|did)(?:not| not|n't|'t) (?:find|answer|determine|confirm|"
+    r"tell|know|have|say)\b"
     r"|\bno (?:evidence|information|mention|indication|relevant (?:code|sources))\b"
     r"|n[o']t appear to be related",
     re.IGNORECASE,
 )
+# Values that a correct answer uses although the code writes them in another way.
+_CONSTANTS = {"true", "false", "none", "null", "nil", "undefined", "self", "this"}
+_UNITS = {
+    "60": r"minute|second|hour",
+    "24": r"day|hour",
+    "3600": r"hour",
+    "86400": r"day",
+    "1000": r"\bms\b|milli|second",
+    "1024": r"byte|kb|mb",
+}
 
 _EXPLANATIONS = {
     "answer_contains_line_unknown": "Never write `line unknown`.",
@@ -184,29 +202,27 @@ def citation_errors(
 
 
 def is_small_talk(question: str) -> bool:
-    return bool(_SMALL_TALK.match(question)) and len(question.split()) <= 6
+    return bool(_SMALL_TALK.fullmatch(question.strip()))
 
 
 def needs_sources(question: str, answer: str) -> bool:
     """False for small talk, a question back, and an answer that declines."""
-    if is_small_talk(question):
-        return False
-    text = answer.strip()
-    return bool(text) and not text.endswith("?") and not abstains(text)
+    # "The limit is 9000. Would you like to see the code?" does state something.
+    stated = re.sub(r"[^.!?\n]*\?\s*", "", answer).strip()
+    return bool(stated) and not is_small_talk(question) and not abstains(answer)
 
 
 def abstains(answer: str) -> bool:
-    """True when the answer as a whole says that the sources do not answer it.
-
-    An answer that cites a source and names one gap is an answer.
-    """
+    """True when the answer only says that the sources do not answer the question."""
     text = " ".join(answer.replace("’", "'").split())
-    if cited_ids(text):
-        # "The sources do not say when it closes. They are about orders [E1][E2]."
-        first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
-        declines = _ABSTAINS.search(first) and not cited_ids(first)
-        return bool(declines) and len(text.split()) <= 60 and "`" not in text
-    return bool(_ABSTAINS.search(text[:400]))
+    return not cited_ids(text) and bool(_ABSTAINS.search(text[:400]))
+
+
+def opens_with_refusal(answer: str) -> bool:
+    """True for "The sources do not say it. They only mention ... [E5]"."""
+    text = " ".join(answer.replace("’", "'").split())
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    return bool(_ABSTAINS.search(first)) and not cited_ids(first)
 
 
 def unsupported_values(answer: str, shown: str) -> list[str]:
@@ -218,24 +234,59 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
     shown = shown.lower().replace(",", "")
     prose = _FENCE.sub("\n\n", answer)
     blocks = [b for b in re.split(r"\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)", prose) if b]
-    known = shown + "\n".join(b.lower() for b in blocks if cited_ids(b))
+    cited = [b.lower().replace(",", "") for b in blocks if cited_ids(b)]
+    known = "\n".join([shown, *cited])
+    numbers = {float(n) for n in re.findall(r"\d+(?:\.\d+)?|\.\d+", known)}
     found: dict[str, None] = {}
     for block in blocks:
         if cited_ids(block) or block.lstrip().startswith("#"):
             continue
         text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", block)
         text = re.sub(_LOCATION, " ", text, flags=re.IGNORECASE)
+        example = False
         for name in re.findall(r"`([^`\n]+)`", text):
-            plain = name.strip().lower().replace(",", "").removesuffix("()")
-            last = re.split(r"[.:/]+", plain)[-1]
-            if len(plain) > 2 and plain not in known and (last or plain) not in known:
+            plain = name.strip().lower().replace(",", "")
+            called, bracket, arguments = plain.partition("(")
+            last = re.split(r"[.:/]+", called)[-1]
+            is_known = plain in known or called in known or (last and last in known)
+            if bracket and is_known:
+                # "`total([10, 20])` gives 30" is worked out from the cited code.
+                example |= bool(cited) and bool(re.search(r"\d", arguments))
+            if (
+                len(plain) > 2
+                and not is_known
+                and not _known_value(plain, known, numbers)
+            ):
                 found[name] = None
         text = re.sub(r"`[^`\n]*`", " ", text)
         for number in re.findall(r"(?<![\w.#])\d[\d,]*(?:\.\d+)?", text):
             plain = number.replace(",", "")
-            if len(plain) > 1 and not re.search(rf"(?<!\d){re.escape(plain)}", known):
+            if (
+                len(plain) > 1
+                and not example
+                and not _known_value(plain, known, numbers)
+            ):
                 found[number.rstrip(",")] = None
     return list(found)
+
+
+def _known_value(value: str, known: str, numbers: set[float]) -> bool:
+    if value in _CONSTANTS:
+        return True
+    if not re.fullmatch(r"\d+(?:\.\d+)?", value):
+        return False
+    if float(value) in numbers:
+        return True
+    unit = _UNITS.get(value)
+    if unit and re.search(unit, known):
+        return True
+    try:  # 404 for `NotFound` or `HTTP_404_NOT_FOUND`
+        phrase = HTTPStatus(int(value)).phrase if value.isdigit() else ""
+    except ValueError:
+        return False
+    return bool(phrase) and re.sub(r"\W", "", phrase.lower()) in re.sub(
+        r"[\W_]", "", known
+    )
 
 
 __all__ = [
@@ -248,6 +299,7 @@ __all__ = [
     "explain",
     "is_small_talk",
     "needs_sources",
+    "opens_with_refusal",
     "same_file",
     "unsupported_values",
 ]

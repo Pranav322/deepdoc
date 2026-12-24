@@ -304,6 +304,9 @@ class AnswerMixin:
                 errors += self._unsupported_claims(
                     question, answer, response["answer"], items, shown_text
                 )
+            if self._answer_is_abstention(answer):
+                # It can name what it looked at, but it cannot slip in a value.
+                errors = [e for e in errors if "unsupported_values" in e]
             self._merge_validation_diagnostics(
                 response, errors=errors, warnings=warnings
             )
@@ -318,11 +321,9 @@ class AnswerMixin:
             )
             if corrected:
                 errors = check(corrected)
-                if self._answer_is_abstention(corrected):
-                    errors = []
         response["diagnostics"]["validation_retried"] = retried
         response["diagnostics"]["validation_errors"] = errors
-        if errors and not self._answer_is_abstention(response["answer"]):
+        if errors:
             response["diagnostics"]["validation_failed_closed"] = True
             response["answer"] = self._conservative_grounded_answer(
                 question, response, errors
@@ -370,10 +371,14 @@ class AnswerMixin:
         items: list[dict[str, Any]],
         shown_text: str,
     ) -> list[str]:
-        if not grounding.needs_sources(question, answer):
+        if grounding.is_small_talk(question):
             return []
         errors = []
-        if items and not grounding.cited_ids(answer_with_sources):
+        if (
+            items
+            and grounding.needs_sources(question, answer)
+            and not grounding.cited_ids(answer_with_sources)
+        ):
             errors.append("answer_has_no_sources")
         snippets = "\n".join(str(item.get("snippet", "")) for item in items)
         values = grounding.unsupported_values(answer, f"{shown_text}\n{snippets}")
@@ -534,11 +539,12 @@ class AnswerMixin:
             for row in response.get(key, []) or []
         }
         shown, extra = [], 0
+        only_cited = grounding.opens_with_refusal(answer)
         for item in response["prompt_evidence"]:
             wanted = item.id in cited or any(
                 grounding.same_file(item.file_path, path) for path in named
             )
-            if not wanted and extra < 8:
+            if not wanted and not only_cited and extra < 8:
                 wanted = (item.file_path, item.start_line, item.end_line) in strong
                 extra += wanted
             if wanted:

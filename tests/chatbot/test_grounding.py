@@ -30,6 +30,10 @@ EVIDENCE = [
         ("It is 5 [E1] (`shop/cart.py:3-9`), then taxed `shop/tax.py:6` [E2].", ""),
         ("Both `shop/cart.py` [E1, E2] matter.", ""),
         ("See [E1]. `shop/tax.py` adds tax.", ""),
+        ("- Limit is 5 [E1]\n- `shop/tax.py` sets the rate [E2]", ""),
+        ("Limit is 5 [E1] - `shop/tax.py` sets the rate [E2].", ""),
+        ("1. Limit is 5 [E1]\n2. `shop/tax.py`\n[E1] is the cart", ""),
+        ("The limit is 5 [E1]: `shop/tax.py:6`", "E1=shop/tax.py:6-6"),
         ("The limit is 5 [E1] (`shop/tax.py:99999`).", "E1=shop/tax.py:99999-99999"),
         ("The limit is 5 `shop/tax.py` [E1].", "E1=shop/tax.py"),
         ("The limit is 5 `shop/cart.py:45` [E1].", "E1=shop/cart.py:45-45"),
@@ -79,7 +83,14 @@ def test_uncited_values_must_be_in_the_sources(answer, values) -> None:
         ("I can’t determine the closing time from this context.", True),
         ("This is not documented in the retrieved sources.", True),
         ("Orders are saved [E1]. The sources do not show who reads them.", False),
-        ("The sources do not say when it closes. They cover orders [E1][E2].", True),
+        ("The sources do not say when it closes. They cover orders [E1][E2].", False),
+        ("No, the codebase does not include discounts. It is a sum [E1].", False),
+        ("No, the codebase does not include discounts.", False),
+        ("The limit is not read from the config files. It is fixed.", False),
+        ("Files are not deleted in this repository.", False),
+        ("I don't see anything in the provided context about a cafeteria.", True),
+        ("The repository contains no information about opening hours.", True),
+        ("It isn't documented anywhere in the docs.", True),
         ("The sources do not show who calls it. `pay()` is in [E1].", False),
         ("The function does not include tax.", False),
         ("No tax is added for exports.", False),
@@ -89,8 +100,30 @@ def test_declining_is_about_the_whole_answer(answer, declines) -> None:
     assert grounding.abstains(answer) is declines
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The factor is 0.5 and it lasts 3600 seconds.",
+        "It answers with 404 and `null`, never `True` or `False`.",
+        "It adds up [E1].\n\n`total([10, 20])` gives 30.",
+    ],
+)
+def test_true_values_in_another_notation_are_accepted(answer) -> None:
+    shown = "FACTOR = .5\ntimedelta(hours=1)\nraise NotFound()\ndef total(items): ..."
+    assert grounding.unsupported_values(answer, shown) == []
+    assert grounding.unsupported_values("`total([10])` gives 9000.", shown) == ["9000"]
+
+
 def test_small_talk_and_questions_need_no_source() -> None:
-    assert not grounding.needs_sources("hello", "Hi! Ask me about the code.")
+    for text in ("hello", "Hey there!", "ok, thanks a lot", "What can you do?"):
+        assert not grounding.needs_sources(text, "Hi! Ask me about the code.")
+    for text in (
+        "Hey, what is the cart limit?",
+        "ok and what is the timeout?",
+        "Help me fix the login error",
+    ):
+        assert grounding.needs_sources(text, "The limit is 9000.")
+    assert grounding.needs_sources("Which?", "It is 9000. Do you want to see the code?")
     assert not grounding.needs_sources("How is it done?", "Which order do you mean?")
     assert grounding.needs_sources("Is it cached?", "Yes, for an hour.")
 
@@ -264,6 +297,36 @@ def test_declining_shows_no_sources(tmp_path) -> None:
     assert result["answer"].startswith("The provided sources")
     assert result["evidence"] == [] and result["references"] == []
     assert len(chat.prompts) == 1
+
+
+@pytest.mark.parametrize(
+    ("question", "draft"),
+    [
+        ("Is it read?", "It is not read from the config files. It is fixed at 9000."),
+        ("What LIMIT?", "The limit is 9000. Would you like to see the code?"),
+        ("Hey, what is the LIMIT?", "The limit is 9000."),
+        ("What LIMIT?", "The context does not say it. It is usually 9000."),
+    ],
+)
+def test_a_wrong_value_is_checked_however_it_is_wrapped(tmp_path, question, draft):
+    chat = _Chat(draft, "The limit is 1500 [E1].")
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query(question)
+    assert result["answer"] == "The limit is 1500 [E1]."
+
+
+def test_a_cited_no_keeps_its_sources(tmp_path) -> None:
+    answer = "No, the codebase does not include discounts. It is a plain sum [E1]."
+    result = _service(tmp_path, _Chat(answer), [_hit("shop/cart.py")]).query("Any?")
+    assert result["answer"] == answer
+    assert [e["id"] for e in result["evidence"]] == ["E1"]
+
+
+def test_a_refusal_shows_only_what_it_cites(tmp_path) -> None:
+    answer = "The sources do not say who reads it. `send` is related [E2]."
+    code = [_hit("shop/cart.py"), _hit("shop/mail.py"), _hit("shop/tax.py")]
+    result = _service(tmp_path, _Chat(answer), code).query("Who reads the mail?")
+    assert result["answer"] == answer
+    assert [e["id"] for e in result["evidence"]] == ["E2"]
 
 
 def test_small_talk_shows_no_sources(tmp_path) -> None:

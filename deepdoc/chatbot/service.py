@@ -406,9 +406,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
         answer = self._complete_with_continuation(
             self._system_prompt(), prompt, token_callback
         )
-        if self._answer_is_abstention(answer) or (
-            is_small_talk(question) and not cited_ids(answer)
-        ):
+        if is_small_talk(question) and not cited_ids(answer):
             return self._abstained(question, answer, mode)
         all_selected_hits = (
             selected_code + selected_artifacts + selected_docs + selected_relationships
@@ -575,7 +573,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             return [self._citation_payload(hit) for hit in hits]
 
         declined = result.confidence == "out_of_scope_confidence" and not result.steps
-        if declined or self._answer_is_abstention(result.final_answer):
+        if declined:
             response = self._abstained(question, result.final_answer, "deep")
         else:
             response = self._finalize_answer_response(
@@ -608,6 +606,8 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
                 original_prompt=result.synthesis_prompt,
                 evidence=evidence,
             )
+            if self._answer_is_abstention(response["answer"]):
+                response = self._abstained(question, response["answer"], "deep")
         response.update(
             {
                 "used_chunks": sum(step.chunks_used for step in result.steps),

@@ -140,6 +140,36 @@ def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> list[
     return changed
 
 
+def dead_links_in_handwritten_pages(
+    output_dir: Path, generated: set[Path]
+) -> dict[str, list[str]]:
+    """Page links without a target, by hand-written page. Those are never edited."""
+    published = published_urls(output_dir)
+    dead: dict[str, list[str]] = {}
+    for path in sorted(set(output_dir.rglob("*.md")) - generated):
+        relative = path.relative_to(output_dir)
+        if any(p.startswith(".") or p == "node_modules" for p in relative.parts):
+            continue
+        fence = ""
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
+            marker = _FENCE_RE.match(line)
+            if marker:
+                fence = "" if fence else marker["marks"]
+            elif not fence:
+                for match in _LINK_RE.finditer(line):
+                    target = match.group("target")
+                    if (
+                        target
+                        and not _is_external(target)
+                        and _is_page_link(target)
+                        and not _published_page(
+                            target, relative.as_posix(), published, {}
+                        )
+                    ):
+                        dead.setdefault(relative.as_posix(), []).append(target)
+    return dead
+
+
 def repair_page_links(
     content: str,
     page_path: str,
@@ -230,4 +260,4 @@ def _published_page(
     return None
 
 
-__all__ = ["repair_page_links", "repair_site_links"]
+__all__ = ["dead_links_in_handwritten_pages", "repair_page_links", "repair_site_links"]

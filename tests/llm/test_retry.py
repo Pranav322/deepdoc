@@ -7,7 +7,12 @@ fatal and permanently stubbed a page on the first failure (retries: 0).
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
+
 from deepdoc.llm import is_retryable_llm_error
+from deepdoc.llm.retry import PromptExceedsRateLimitError, rate_limit_below_prompt
 
 
 class APIError(Exception):
@@ -88,3 +93,30 @@ def test_auth_error_wins_over_chain():
 
 def test_invalid_model_message_not_retryable():
     assert is_retryable_llm_error("model_not_found: no such model gpt-99") is False
+
+
+def _rate_limited(message: str, limit: str = "") -> RateLimitError:
+    error = RateLimitError(message)
+    headers = {"x-ratelimit-limit-tokens": limit} if limit else {}
+    error.response = SimpleNamespace(headers=headers)
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "limit"),
+    [
+        (_rate_limited("exceeded token rate limit", limit="20000"), 20000),
+        (_rate_limited("too large. Limit 10000, Requested 45000."), 10000),
+        (_rate_limited("exceeded token rate limit", limit="200000"), None),
+        (_rate_limited("Limit 30000, Used 29000, Requested 45."), None),
+        (RuntimeError("Limit 10, Requested 20"), None),
+    ],
+)
+def test_prompt_that_never_fits_the_quota_is_recognized(error, limit) -> None:
+    assert rate_limit_below_prompt(error, 45_000) == limit
+
+
+def test_prompt_that_never_fits_is_not_retried() -> None:
+    error = PromptExceedsRateLimitError("needs more quota")
+    error.__cause__ = RateLimitError("429")
+    assert not is_retryable_llm_error(error)

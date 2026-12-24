@@ -42,6 +42,7 @@ from .llm import resolve_completion_capabilities
 from .output_safety import (
     assert_safe_for_generation,
     inspect_output_root,
+    generated_output_files,
     record_output_ownership,
     resolve_output_paths,
 )
@@ -1320,6 +1321,15 @@ def _deploy(allow_invalid):
             )
         )
     if not strict:
+        from .generator.site_links import dead_links_in_handwritten_pages
+
+        for page, targets in dead_links_in_handwritten_pages(
+            output_dir, generated_output_files(output_dir)
+        ).items():
+            console.print(
+                f"[yellow]⚠ {page} links to pages that do not exist: "
+                f"{', '.join(targets[:5])}[/yellow]"
+            )
         for warning in _deployment_quality_soft_issues(repo_root, output_dir):
             console.print(f"[yellow]Publishing anyway: {warning}[/yellow]")
 

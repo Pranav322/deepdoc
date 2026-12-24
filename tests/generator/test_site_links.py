@@ -6,7 +6,10 @@ import subprocess
 import pytest
 
 from deepdoc.changelog_writer import _build_md, _page_urls
-from deepdoc.generator.site_links import repair_site_links
+from deepdoc.generator.site_links import (
+    dead_links_in_handwritten_pages,
+    repair_site_links,
+)
 from deepdoc.persistence_v2 import save_plan
 from tests.conftest import make_bucket, make_plan
 
@@ -165,3 +168,16 @@ def test_bare_file_names_resolve_only_when_unambiguous(tmp_path) -> None:
     assert _repair(tmp_path, "[tax.py](tax.py) [the x file](x.py)") == (
         "`tax.py` the x file"
     )
+
+
+def test_dead_links_in_handwritten_pages_are_reported(tmp_path) -> None:
+    docs, _ = _site(tmp_path, "")
+    (docs / "guide.md").write_text(
+        "[ok](/billing) [md](billing.md) [web](https://a.dev)\n"
+        "```md\n[x](/gone)\n```\n[bad](/old-page)\n"
+    )
+    generated = {docs / "index.md", docs / "billing.md", docs / "api/orders.md"}
+    assert dead_links_in_handwritten_pages(docs, generated) == {
+        "guide.md": ["/old-page"],
+        "handwritten.md": ["/missing"],
+    }

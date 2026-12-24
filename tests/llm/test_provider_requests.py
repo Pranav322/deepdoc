@@ -151,3 +151,21 @@ def test_json_mode_reaches_the_provider(provider, model, field, expected) -> Non
     with_json, plain = [body for _, body in provider.requests if "messages" in body]
     assert with_json[field] == expected
     assert field not in plain
+
+
+def test_every_request_has_a_timeout(provider, monkeypatch) -> None:
+    import litellm
+
+    seen = []
+    original = litellm.completion
+
+    def completion(**kwargs):
+        seen.append(kwargs["timeout"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(litellm, "completion", completion)
+    service = _service(provider, "gpt-4o")
+    for config in (service, {**service, "request_timeout_seconds": 45}):
+        LLMClient({"llm": config}).complete("system", "user")
+        LiteLLMChatClient(config).complete("system", "user")
+    assert seen == [600.0, 600.0, 45.0, 45.0]

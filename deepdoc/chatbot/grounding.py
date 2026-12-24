@@ -13,7 +13,8 @@ from typing import Any
 
 from .constants import REFERENCE_PATH_PATTERN
 
-_IDS = r"\[[ED]\d+(?:\s*[,;]\s*[ED]\d+)*\]"
+# "[E1]", "[E1, E2]", "[E1 and E2]", "[E1-E3]" and "[E1: shop/cart.py:1-9]".
+_IDS = r"\[[^\[\]\n]*?(?<![\w/.-])[ED]\d+\b[^\[\]\n]*\]"
 # On one line: an ID never belongs to a file in the next bullet.
 _GROUP = rf"{_IDS}(?:[ \t,;]{{0,2}}{_IDS})*"
 _LOCATION = (
@@ -55,6 +56,7 @@ _ABSTAINS = re.compile(
 )
 # Values that a correct answer uses although the code writes them in another way.
 _CONSTANTS = {"true", "false", "none", "null", "nil", "undefined", "self", "this"}
+_KEYWORDS = {"and", "or", "not", "is", "in", "if", "else", "return", "new", "bool"}
 _UNITS = {
     "60": r"minute|second|hour",
     "24": r"day|hour",
@@ -104,13 +106,33 @@ def same_file(left: str, right: str) -> bool:
 
 
 def cited_ids(text: str) -> set[str]:
-    """IDs in brackets, outside code blocks. A plain ``D1`` can be a name in the code."""
-    groups = re.findall(
-        r"(?<!\w)[\[(]([ED]\d+(?:\s*[,;]\s*[ED]\d+)*)[\])]",
-        _FENCE.sub("\n\n", text),
-        re.IGNORECASE,
+    """IDs in brackets, with whatever else a model writes between them.
+
+    Code is left out, because ``D1`` and ``cells[E1]`` can be names in it.
+    """
+
+    def keep(span: re.Match[str]) -> str:
+        code = span[1]
+        only_ids = re.fullmatch(r"[\s\[\]ED\d,;-]+", code, re.IGNORECASE)
+        # "`shop/cart.py:3 [E1]`" is a citation, "`cells[E1]`" is not.
+        located = re.search(_LOCATION, code, re.IGNORECASE)
+        return code if only_ids or located else " "
+
+    text = re.sub(r"`([^`\n]*)`", keep, _FENCE.sub("\n\n", text))
+    found: set[str] = set()
+    groups = re.findall(_IDS, text, re.IGNORECASE)
+    groups += re.findall(
+        r"\((?:[ED]\d+(?:[\s,;&–-]|and)*)+\)", text, flags=re.IGNORECASE
     )
-    return {value.upper() for ids in groups for value in re.findall(r"\w+", ids)}
+    for group in groups:
+        for kind, first, last in re.findall(
+            r"(?<![\w/.-])([ED])(\d+)(?:\s*(?:-|–|to)\s*\1(\d+))?\b",
+            group,
+            re.IGNORECASE,
+        ):
+            end = min(int(last or first), int(first) + 30)
+            found.update(f"{kind.upper()}{n}" for n in range(int(first), end + 1))
+    return found
 
 
 @dataclass(frozen=True)
@@ -127,8 +149,27 @@ class Citation:
 def citations(answer: str) -> list[Citation]:
     """File locations that stand next to an ID."""
     found: list[Citation] = []
+    for group in re.finditer(_IDS, answer, re.IGNORECASE):
+        for match in re.finditer(_LOCATION, group[0], re.IGNORECASE):
+            offset = group.start()
+            start = int(match["start"] or 0)
+            last = match.end("end") if match["end"] else match.end("start")
+            found.append(
+                Citation(
+                    ids=tuple(sorted(cited_ids(group[0]))),
+                    path=match[1],
+                    start=start,
+                    end=int(match["end"] or start),
+                    lines_at=(offset + match.start("start"), offset + last)
+                    if start
+                    else (-1, -1),
+                    span=group.span(),
+                )
+            )
     for pattern in (_CITED_AFTER, _CITED_BEFORE):
         for match in pattern.finditer(answer):
+            if re.search(_LOCATION, match["ids"], re.IGNORECASE):
+                continue  # "`a.py` [E1: b.py:3]": the ID has its own file.
             path_at = match.span(1) if pattern is _CITED_AFTER else match.span(2)
             if any(c.span[0] < path_at[1] and path_at[0] < c.span[1] for c in found):
                 continue  # "`a.py` [E1] (`b.py` [E2])": b.py has its own ID.
@@ -254,7 +295,12 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
             plain = name.strip().lower().replace(",", "")
             called, bracket, arguments = plain.partition("(")
             last = re.split(r"[.:/]+", called)[-1]
-            is_known = plain in known or called in known or (last and last in known)
+            is_known = (
+                plain in known
+                or called in known
+                or bool(last and last in known)
+                or _known_expression(plain, known, numbers | _results_in(block))
+            )
             if bracket and is_known:
                 # "`total([10, 20])` gives 30" is worked out from the cited code.
                 example |= bool(cited) and bool(re.search(r"\d", arguments))
@@ -270,10 +316,40 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
             if (
                 len(plain) > 1
                 and not example
-                and not _known_value(plain, known, numbers)
+                and not _known_value(plain, known, numbers | _results_in(block))
             ):
                 found[number.rstrip(",")] = None
     return list(found)
+
+
+def _known_expression(code: str, known: str, numbers: set[float]) -> bool:
+    """True for "price = 100 > limit" when each name and value in it is known."""
+    if not re.search(r"[=<>+*/%\s-]", code):
+        return False
+    parts = re.findall(r"\d+(?:\.\d+)?|[a-z_][\w.]*", code)
+    return bool(parts) and all(
+        part in _KEYWORDS
+        or len(part) == 1
+        or _known_value(part, known, numbers)
+        or (not part[0].isdigit() and part.split(".")[-1] in known)
+        for part in parts
+    )
+
+
+def _results_in(text: str) -> set[float]:
+    """Results of sums that the text spells out, such as "100 - 20"."""
+    results = set()
+    for left, sign, right in re.findall(
+        r"(\d+(?:\.\d+)?)\s*([-+*/×])\s*(\d+(?:\.\d+)?)", text.replace(",", "")
+    ):
+        a, b = float(left), float(right)
+        if sign in "+-":
+            results.add(round(a + b if sign == "+" else a - b, 6))
+        elif sign in "*×":
+            results.add(round(a * b, 6))
+        elif b:
+            results.add(round(a / b, 6))
+    return results
 
 
 def _known_value(value: str, known: str, numbers: set[float]) -> bool:

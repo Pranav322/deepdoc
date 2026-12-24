@@ -4,20 +4,20 @@ description: Point DeepDoc at Anthropic, OpenAI, Gemini, Azure, or a local model
 ---
 
 DeepDoc talks to models through [LiteLLM](https://docs.litellm.ai/docs/providers),
-so anything LiteLLM supports works. `deepdoc init --provider` picks sensible
-defaults for the common ones.
+so anything LiteLLM supports works. Run `deepdoc init` and answer with the model
+name; the examples below skip the question.
 
 <Tabs items={['Anthropic', 'OpenAI', 'Gemini', 'Azure', 'Ollama']}>
   <Tab value="Anthropic">
 ```bash
-deepdoc init --provider anthropic
+deepdoc init --model claude-sonnet-5-5
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 ```yaml title=".deepdoc.yaml"
 llm:
   provider: anthropic
-  model: claude-sonnet-4-20250514
+  model: claude-sonnet-5-5
   api_key_env: ANTHROPIC_API_KEY
 ```
 
@@ -29,28 +29,28 @@ llm:
 
   <Tab value="OpenAI">
 ```bash
-deepdoc init --provider openai
+deepdoc init --model gpt-5.4-mini
 export OPENAI_API_KEY=sk-...
 ```
 
 ```yaml title=".deepdoc.yaml"
 llm:
   provider: openai
-  model: gpt-4o
+  model: gpt-5.4-mini
   api_key_env: OPENAI_API_KEY
 ```
   </Tab>
 
   <Tab value="Gemini">
 ```bash
-deepdoc init --provider gemini
+deepdoc init --model gemini/gemini-3.8-flash
 export GEMINI_API_KEY=...
 ```
 
 ```yaml title=".deepdoc.yaml"
 llm:
   provider: gemini
-  model: gemini/gemini-2.0-flash
+  model: gemini/gemini-3.8-flash
   api_key_env: GEMINI_API_KEY
 ```
 
@@ -62,8 +62,8 @@ llm:
 
   <Tab value="Azure">
 ```bash
-deepdoc init --provider azure
 export AZURE_API_KEY=...
+deepdoc init --provider azure
 ```
 
 ```yaml title=".deepdoc.yaml"
@@ -73,7 +73,12 @@ llm:
   api_key_env: AZURE_API_KEY
   base_url: "https://your-resource.openai.azure.com"
   api_version: "2024-02-01"
+  base_model: gpt-5.4-mini   # the model behind the deployment
 ```
+
+`init` asks for the deployment name, the endpoint and, when the name does not say it,
+the model behind the deployment. DeepDoc needs that model to know the context window
+and which settings it accepts.
 
 Azure needs `base_url` and `api_version` as well as the key. DeepDoc says so
 if either is missing.
@@ -97,8 +102,8 @@ if either is missing.
 
   <Tab value="Ollama">
 ```bash
-deepdoc init --provider ollama
 ollama pull llama3.2
+deepdoc init --model ollama/llama3.2
 ```
 
 ```yaml title=".deepdoc.yaml"
@@ -123,12 +128,11 @@ llm:
 
 ## Any other provider
 
-`--provider` is not restricted to the list above. Any LiteLLM alias works:
+Any model from the [LiteLLM list](https://docs.litellm.ai/docs/providers) works. Write it
+as `provider/model`:
 
 ```bash
-deepdoc init --provider groq
-deepdoc config set llm.model "groq/llama-3.3-70b-versatile"
-deepdoc config set llm.api_key_env GROQ_API_KEY
+deepdoc init --model groq/llama-3.3-70b-versatile
 ```
 
 ## Rate limits

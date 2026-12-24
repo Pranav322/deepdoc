@@ -102,8 +102,8 @@ def test_init_persists_explicit_provider_limits(tmp_path: Path, monkeypatch) -> 
         main,
         [
             "init",
-            "--provider",
-            "ollama",
+            "--model",
+            "ollama/llama3.2",
             "--llm-max-concurrency",
             "3",
             "--llm-rpm",
@@ -138,7 +138,7 @@ def test_init_noninteractive_writes_default_context_for_unknown_model(
     )
 
     assert result.exit_code == 0, result.output
-    assert "default context window" in result.output
+    assert "assumed" in result.output
 
     import yaml
     from deepdoc.llm.token_budget import DEFAULT_FALLBACK_CONTEXT_TOKENS

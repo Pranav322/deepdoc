@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## [0.7.6] - 2026-12-24
+
+### Setup
+
+- `deepdoc init` asks which model to use, and works out the provider, the API key it needs and the context window. It used to pick a model without telling you, `gpt-4o` for Azure and OpenAI for example, and then ask for the limits of a model you had not chosen.
+- For Azure it asks for the deployment and the endpoint, and for the model behind the deployment when the name does not say it. Reasoning models behind a deployment work without setting `temperature: null` by hand.
+- When the API key is already set, it offers to send one short request to check that everything works.
+- `deepdoc generate` offers the setup in a repository that does not have a config yet.
+- Every LiteLLM provider works: `deepdoc init --model groq/llama-3.3-70b-versatile`. Providers without a built-in default used to get a config without a model.
+- New options: `--base-url`, `--api-version` and `--base-model`. `--provider` is only needed when the model name does not say it.
+- **Changed for scripts:** where `init` cannot ask, `--model` is required, and an existing config is not overwritten.
+
+### Updates
+
+- When a page fails, the next `deepdoc update` of the same commit writes only what is missing. It wrote every changed page again, and you paid for them twice.
+
 ## [0.7.5] - 2026-12-24
 
 This release makes `generate`, `update` and `deploy` safe to run in any order, and writes far fewer and shorter pages. On `python-dotenv` it plans about 7 pages where 0.7.4 wrote 51.

@@ -43,10 +43,12 @@ from .persistence_v2 import (
     cleanup_stale_generated_files,
     deepdoc_state_lock,
     find_stale_buckets,
+    finished_pages,
     ledger_summary,
     load_generation_ledger,
     load_plan,
     load_scan_cache,
+    load_sync_receipt,
     load_sync_state,
     pending_pages,
     prune_generation_ledger,
@@ -428,6 +430,12 @@ class SmartUpdater:
         """Build one shared update plan for docs and chatbot refresh."""
         target_commit = self._resolve_head_commit()
         change_set = self._classify_changes(plan, since)
+        if (
+            sync_state.get("status") in {"partial", "failed"}
+            and sync_state.get("last_attempted_commit") == target_commit
+            and since == sync_state.get("last_synced_commit")
+        ):
+            self._keep_finished_pages(plan, change_set, target_commit)
         strategy = change_set.strategy
         chatbot_recovery_needed = (
             chatbot_enabled(self.cfg)
@@ -450,6 +458,30 @@ class SmartUpdater:
             chatbot_recovery_needed=chatbot_recovery_needed,
             force_replan=force_replan,
         )
+
+    def _keep_finished_pages(
+        self, plan: DocPlan, change_set: ChangeSet, target_commit: str
+    ) -> None:
+        """Leave out what the failed update of this same commit already wrote.
+
+        The baseline stays behind until every page is written, so the diff still
+        contains all changes, and every page would be paid for a second time.
+        """
+        finished = finished_pages(plan, self.repo_root, self.output_dir)
+        repeated = finished & set(change_set.stale_bucket_slugs)
+        change_set.stale_bucket_slugs = [
+            slug for slug in change_set.stale_bucket_slugs if slug not in finished
+        ]
+        receipt = load_sync_receipt(self.repo_root) or {}
+        if receipt.get("replanned") and receipt.get("target_commit") == target_commit:
+            # The failed attempt planned these. When planning itself failed, it fell
+            # back to an incremental update, and they still need a page.
+            change_set.new_integration_signals = []
+        if repeated:
+            console.print(
+                f"[dim]Keeping {len(repeated)} page(s) that the last update already "
+                "wrote for this commit.[/dim]"
+            )
 
     # ── Strategy implementations ─────────────────────────────────────────
 

@@ -55,7 +55,7 @@ def test_cli_repo_env_does_not_override_existing_exports(
 def test_init_uses_safe_output_defaults(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
 
-    result = CliRunner().invoke(cli.main, ["init", "--provider", "anthropic"])
+    result = CliRunner().invoke(cli.main, ["init", "--model", "claude-sonnet-5-5"])
 
     assert result.exit_code == 0, result.output
     config = (tmp_path / ".deepdoc.yaml").read_text(encoding="utf-8")
@@ -70,8 +70,8 @@ def test_init_accepts_site_dir(monkeypatch, tmp_path: Path) -> None:
         cli.main,
         [
             "init",
-            "--provider",
-            "anthropic",
+            "--model",
+            "claude-sonnet-5-5",
             "--output-dir",
             "guide",
             "--site-dir",

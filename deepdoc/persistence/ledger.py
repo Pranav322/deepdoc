@@ -197,6 +197,32 @@ def cleanup_stale_generated_files(
     return deleted
 
 
+def _sources_changed(bucket: Any, record: dict[str, Any], repo_root: Path) -> bool:
+    """True when the page was written from other contents than its files have now."""
+    recorded = record.get("file_hashes", {})
+    for src_file in tracked_bucket_files(bucket):
+        path = repo_root / src_file
+        if not path.exists():
+            if src_file in recorded:
+                return True
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return True
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+        if recorded.get(src_file) != digest:
+            return True
+    return False
+
+
+def finished_pages(plan: DocPlan, repo_root: Path, output_dir: Path) -> set[str]:
+    """Valid pages on disk that were written from the current contents of their files."""
+    stale = set(find_stale_buckets(plan, repo_root, output_dir=output_dir))
+    stale.update(pending_pages(plan, repo_root, output_dir))
+    return {bucket.slug for bucket in plan.buckets} - stale
+
+
 def find_stale_buckets(
     plan: DocPlan,
     repo_root: Path,
@@ -233,29 +259,7 @@ def find_stale_buckets(
                     stale.append(slug)
                     continue
 
-        recorded_hashes = record.get("file_hashes", {})
-        changed = False
-        for src_file in tracked_bucket_files(bucket):
-            src_path = repo_root / src_file
-            if not src_path.exists():
-                if src_file in recorded_hashes:
-                    changed = True
-                    break
-                continue
-            try:
-                content = src_path.read_text(encoding="utf-8", errors="replace")
-                current_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
-                if (
-                    src_file not in recorded_hashes
-                    or recorded_hashes[src_file] != current_hash
-                ):
-                    changed = True
-                    break
-            except Exception:
-                changed = True
-                break
-
-        if changed:
+        if _sources_changed(bucket, record, repo_root):
             stale.append(slug)
 
     return stale

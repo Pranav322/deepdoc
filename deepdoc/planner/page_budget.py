@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from math import ceil
+from pathlib import PurePosixPath
+import re
 
-from ..source_metadata import LOW_TRUST_KINDS, classify_source_kind
+from ..source_metadata import (
+    LOW_TRUST_KINDS,
+    SOURCE_KIND_CORE,
+    classify_source_kind,
+)
 from ..v2_models import DocBucket, DocPlan, RepoScan
-from .page_groups import SMALL_GROUP_LINES, file_lines
+from .page_groups import SMALL_GROUP_LINES, file_lines, humanize, page_slug
 from .plan_edits import (
     fold_bucket,
     is_introduction,
@@ -20,6 +26,11 @@ MAX_PAGES = 40
 _LINES_PER_PAGE = 2000
 # Fewer lines of code than this cannot fill a page of their own.
 _MIN_PAGE_LINES = 60
+# A product file of this size must be described somewhere.
+_SUBSTANTIAL_LINES = 150
+# Uncovered files of one folder become a page of their own from this size on.
+_OWN_PAGE_LINES = 600
+_COMMAND_FILES = {"cli", "command", "commands"}
 
 SUPPORTING_TITLES = {
     "Testing": "Testing",
@@ -97,6 +108,7 @@ def fit_page_budget(
     _drop_readme_copies(plan)
     _keep_one_of_a_kind(plan, "glossary")
     _collapse_supporting_pages(plan, keep=cfg.get("include_supporting_pages", True))
+    cover_product_code(plan, scan, units)
     if units:
         _share_page_between_small_services(plan, units, size)
     unit_slugs = sorted(units or {}, key=len, reverse=True)
@@ -163,6 +175,93 @@ def _nearest(bucket, candidates, unit_slugs, size) -> DocBucket | None:
 def _words(bucket: DocBucket) -> set[str]:
     folders = {part for path in bucket.owned_files for part in path.split("/")[:-1]}
     return {w for w in bucket.title.lower().split() if len(w) > 3} | folders
+
+
+def cover_product_code(
+    plan: DocPlan, scan: RepoScan, units: dict[str, set[str]] | None = None
+) -> None:
+    """Give every substantial product file a page about it.
+
+    Models leave files out, or list them as skipped, without any sign that a central
+    part of the product is missing. Being cited on the home page, in the glossary or on
+    a testing page does not count as documentation.
+    """
+    topics = [b for b in plan.buckets if not is_introduction(b) and not _is_extra(b)]
+    covered = {path for bucket in topics for path in bucket.owned_files}
+    missing: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for path in sorted(scan.file_summaries):
+        kind = scan.source_kind_by_file.get(path, classify_source_kind(path))
+        if (
+            path in covered
+            or kind != SOURCE_KIND_CORE
+            or file_lines(path, scan.file_line_counts) < _SUBSTANTIAL_LINES
+        ):
+            continue
+        unit = next((u for u, files in (units or {}).items() if path in files), "")
+        is_command = PurePosixPath(path).stem.lower() in _COMMAND_FILES
+        folder = "commands" if is_command else str(PurePosixPath(path).parent)
+        missing[(unit, folder)].append(path)
+
+    for (unit, folder), files in missing.items():
+        plan.skipped_files = [f for f in plan.skipped_files if f not in files]
+        plan.orphaned_files = [f for f in plan.orphaned_files if f not in files]
+        lines = sum(file_lines(f, scan.file_line_counts) for f in files)
+        neighbors = [
+            (sum(str(PurePosixPath(f).parent) == folder for f in b.owned_files), b)
+            for b in topics
+            if not _is_reference(b)
+            and _unit_of(b, sorted(units or {}, key=len, reverse=True)) == unit
+        ]
+        shared, nearest = max(neighbors, key=lambda item: item[0], default=(0, None))
+        if nearest is not None and shared and lines < _OWN_PAGE_LINES:
+            nearest.owned_files = [*nearest.owned_files, *files]
+            continue
+        topics.append(_page_for(plan, unit, folder, files, scan))
+
+
+def _page_for(plan, unit, folder, files, scan) -> DocBucket:
+    commands = folder == "commands"
+    files = sorted(files, key=lambda f: (-file_lines(f, scan.file_line_counts), f))
+    if commands:
+        title = "Command Line"
+    else:
+        # Named after its largest files. "pipeline_v2.py" is about the pipeline.
+        stems = [re.sub(r"[_-]?v\d+$", "", PurePosixPath(f).stem) for f in files[:2]]
+        parent = PurePosixPath(folder).name
+        names = [
+            humanize(parent if stem in {"index", "main", "__init__"} else stem)
+            for stem in stems
+        ]
+        title = " and ".join(dict.fromkeys(filter(None, names))) or "Core Functionality"
+    taken = {bucket.slug for bucket in plan.buckets}
+    slug = base = f"{unit}/{page_slug(title)}" if unit else page_slug(title)
+    count = 2
+    while slug in taken:
+        slug = f"{base}-{count}"
+        count += 1
+    sections = Counter(b.section for b in plan.buckets if b.publication_tier == "core")
+    sections.pop("Start Here", None)
+    sections.pop("__root__", None)
+    page = DocBucket(
+        bucket_type="cli-commands" if commands else "feature",
+        title=title,
+        slug=slug,
+        section=(
+            "Command Line"
+            if commands
+            else (sections.most_common(1)[0][0] if sections else "Architecture")
+        ),
+        description=(
+            "The commands, their options, and what each one does"
+            if commands
+            else f"What {title} does and how it is used"
+        ),
+        owned_files=list(files),
+        generation_hints={"prompt_style": "command_line" if commands else "feature"},
+        priority=5 if commands else 12,
+    )
+    plan.buckets.append(page)
+    return page
 
 
 def _drop_readme_copies(plan: DocPlan) -> None:
@@ -259,4 +358,10 @@ def _share_page_between_small_services(plan, units, size) -> None:
     page.parent_slug = None
 
 
-__all__ = ["MAX_PAGES", "MIN_PAGES", "fit_page_budget", "page_budget"]
+__all__ = [
+    "MAX_PAGES",
+    "MIN_PAGES",
+    "cover_product_code",
+    "fit_page_budget",
+    "page_budget",
+]

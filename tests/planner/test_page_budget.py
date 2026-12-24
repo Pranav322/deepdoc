@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from deepdoc.planner.bucket_injection import _assign_publication_tiers
 from deepdoc.planner.engine import _rename_folder_pages
 from deepdoc.planner.local_steps import _page_limit
 from deepdoc.planner.page_budget import MAX_PAGES, fit_page_budget, page_budget
@@ -145,7 +146,7 @@ def test_glossary_pages_are_joined() -> None:
     pages = [
         make_bucket("Terms", "status-glossary", ["app/0.py"]),
         make_bucket("Domain Glossary", "domain-glossary", ["app/1.py"]),
-        make_bucket("Orders", "orders", ["app/2.py"]),
+        make_bucket("Orders", "orders", list(lines)),
     ]
     plan = fit_page_budget(make_plan([_intro(), *pages]), _scan(lines), {})
     assert _slugs(plan) == ["overview", "domain-glossary", "orders"]
@@ -211,3 +212,51 @@ def test_sections_are_not_named_after_folders() -> None:
 
 def test_planner_is_always_given_a_limit() -> None:
     assert "at most 8 buckets" in _page_limit(8)
+
+
+def test_product_code_the_model_left_out_gets_a_page() -> None:
+    lines = {
+        "app/orders.py": 900,
+        "app/cli.py": 700,
+        "app/update_v2.py": 1600,
+        "app/tiny.py": 20,
+        "app/store/cache.py": 300,
+        "app/store/files.py": 500,
+        "tests/test_all.py": 4000,
+    }
+    intro = _intro()
+    intro.owned_files = ["app/update_v2.py"]
+    plan = make_plan(
+        [
+            intro,
+            make_bucket("Orders", "orders", ["app/orders.py"], section="Shop"),
+            make_bucket("Files", "files", ["app/store/files.py"], section="Shop"),
+        ]
+    )
+    plan.skipped_files = ["app/update_v2.py", "app/tiny.py"]
+
+    plan = fit_page_budget(plan, _scan(lines), {})
+
+    pages = {b.title: b for b in plan.buckets}
+    assert pages["Command Line"].owned_files == ["app/cli.py"]
+    assert pages["Command Line"].generation_hints["prompt_style"] == "command_line"
+    assert pages["Update"].owned_files == ["app/update_v2.py"]
+    assert pages["Update"].section == "Shop"
+    # Small gaps are filled by the page about the same folder.
+    assert pages["Files"].owned_files == ["app/store/files.py", "app/store/cache.py"]
+    assert plan.skipped_files == ["app/tiny.py"]
+
+
+@pytest.mark.parametrize(
+    ("title", "tier"),
+    [
+        ("Bucket Specialization", "core"),
+        ("Social Metadata", "core"),
+        ("CI Pipelines", "supporting"),
+        ("Test Helpers", "supporting"),
+    ],
+)
+def test_supporting_titles_match_whole_words(title, tier) -> None:
+    bucket = make_bucket(title, "page", ["app/orders.py"])
+    _assign_publication_tiers(make_plan([bucket]), _scan({"app/orders.py": 900}), {})
+    assert bucket.publication_tier == tier

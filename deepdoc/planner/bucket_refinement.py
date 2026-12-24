@@ -696,6 +696,7 @@ def _decompose_buckets(
         b
         for b in new_buckets
         if len(b.owned_files) > max_files_per_bucket
+        and "glossary" not in b.slug
         and not any((b.generation_hints or {}).get(h) for h in _skip_hints)
     ]
 

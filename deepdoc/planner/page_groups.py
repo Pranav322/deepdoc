@@ -243,6 +243,7 @@ __all__ = [
     "descriptive_title",
     "file_lines",
     "group_files_into_pages",
+    "humanize",
     "is_folder_title",
     "page_slug",
 ]

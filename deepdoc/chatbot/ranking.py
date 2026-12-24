@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ..llm import ModelCapabilityError
+from ..source_metadata import LOW_TRUST_KINDS, classify_source_kind
 from .types import RetrievedChunk
 
 
@@ -66,6 +67,78 @@ def merge_hits(
             if chunk_id not in best or hit.score > best[chunk_id].score:
                 best[chunk_id] = hit
     return sorted(best.values(), key=lambda hit: hit.score, reverse=True)[:limit]
+
+
+# Usual constant of reciprocal rank fusion. It keeps one first place from deciding all.
+_RANK_CONSTANT = 60
+# A test or example has to be this many places better than product code to come first.
+_LOW_TRUST_PLACES = 10
+
+
+def is_low_trust(record: Any) -> bool:
+    """True for tests, examples and generated code. Symbol chunks only have a path."""
+    kind = record.source_kind or classify_source_kind(record.file_path or "")
+    return kind in LOW_TRUST_KINDS
+
+
+def fuse_hits(
+    *hit_groups: list[RetrievedChunk], limit: int | None = None
+) -> list[RetrievedChunk]:
+    """Combine ranked lists by position.
+
+    Similarities and keyword scores are on different scales, so comparing them would
+    let one kind of search win every time. Hits keep their own score.
+    """
+    places: dict[str, float] = {}
+    best: dict[str, RetrievedChunk] = {}
+    for hits in hit_groups:
+        for place, hit in enumerate(hits, 1):
+            chunk_id = hit.record.chunk_id
+            places[chunk_id] = places.get(chunk_id, 0.0) + 1 / (_RANK_CONSTANT + place)
+            if chunk_id not in best or hit.score > best[chunk_id].score:
+                best[chunk_id] = hit
+    # Stable, so equal places keep the order of the lists.
+    return [best[i] for i in sorted(best, key=lambda i: -places[i])][:limit]
+
+
+def append_hits(
+    hits: list[RetrievedChunk], more: list[RetrievedChunk], limit: int | None = None
+) -> list[RetrievedChunk]:
+    """Add hits that were found through others. They never come before a match."""
+    seen = {hit.record.chunk_id for hit in hits}
+    return [*hits, *(h for h in more if h.record.chunk_id not in seen)][:limit]
+
+
+def order_code(
+    hits: list[RetrievedChunk], profile: dict[str, Any]
+) -> list[RetrievedChunk]:
+    """Keep the order by relevance, and move tests and examples back a little.
+
+    They stay in the list, because some behaviour is only visible in a test.
+    """
+    if profile.get("supporting_requested"):
+        return list(hits)
+    placed = sorted(
+        enumerate(hits),
+        key=lambda item: item[0] + is_low_trust(item[1].record) * _LOW_TRUST_PLACES,
+    )
+    return [hit for _, hit in placed]
+
+
+def spread_over_files(
+    hits: list[RetrievedChunk], per_file: int
+) -> list[RetrievedChunk]:
+    """Drop repeated lines, and move the fourth and later part of a file to the end."""
+    first, later = [], []
+    shown: dict[str, list[tuple[int, int]]] = {}
+    for hit in hits:
+        start, end = hit.record.start_line, hit.record.end_line
+        ranges = shown.setdefault(hit.record.file_path, [])
+        if start > 0 and any(a <= start and end <= b for a, b in ranges):
+            continue
+        ranges.append((start, end))
+        (first if len(ranges) <= per_file else later).append(hit)
+    return first + later
 
 
 def balanced_rerank_candidates(
@@ -169,8 +242,8 @@ def rerank(
     def fallback():
         profile = question_support_profile(question)
         return (
-            sort_group(code_hits, profile),
-            sort_group(artifact_hits, profile),
+            order_code(code_hits, profile),
+            order_code(artifact_hits, profile),
             sort_group(doc_hits, profile),
             sort_group(relationship_hits, profile),
         )
@@ -217,7 +290,8 @@ def rerank(
         scored_hits = sorted(
             zip(scores, candidates, strict=False),
             key=lambda item: (
-                item[0] + priority(item[1].record, profile),
+                # The model has read the chunk. Its kind only decides between equals.
+                item[0] + 0.3 * priority(item[1].record, profile),
                 item[1].score,
             ),
             reverse=True,

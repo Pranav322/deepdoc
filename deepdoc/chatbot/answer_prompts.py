@@ -2,9 +2,53 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
+from .grounding import explain
 from .types import EvidenceItem, RetrievedChunk
+
+
+# These always have to fit. The others are added while there is room.
+_REQUIRED_EVIDENCE = 8
+
+
+# Models that write the result first guess it, and then explain another one.
+_STEPS_FIRST = (
+    "How to answer: the question gives input values, so work the result out. Start with a "
+    "heading `## Steps` and go through the code in order. In each step write the "
+    "expression with the actual values and what it gives. After the last step write "
+    "`## Result`. Do not state or hint at a result before that heading."
+)
+
+
+def asks_for_result(question: str) -> bool:
+    """True for "what does total(3, 20) return", not for "how does total work"."""
+    values = re.findall(r"(?<![\w.:/-])\d+(?:\.\d+)?(?![\w:/-])", question)
+    asked = re.search(
+        r"\b(?:returns?|results?|outputs?|gives?|get|values?|prices?|total|calculate|"
+        r"compute|how (?:much|many))\b",
+        question,
+        re.IGNORECASE,
+    )
+    return bool(asked) and (len(values) > 1 or bool(values) and "return" in question)
+
+
+def evidence_header(item: EvidenceItem) -> str:
+    return (
+        f"[{item.id}] {item.file_path}:{item.start_line}-{item.end_line}\n"
+        f"kind={item.kind} role={item.role}"
+    )
+
+
+def document_path(hit: RetrievedChunk) -> str:
+    return hit.record.doc_path or hit.record.file_path
+
+
+def document_ids(doc_hits: list[RetrievedChunk]) -> dict[str, str]:
+    """An ID for each document, so that an answer can say what it took from one."""
+    paths = dict.fromkeys(filter(None, map(document_path, doc_hits)))
+    return {path: f"D{number}" for number, path in enumerate(paths, 1)}
 
 
 def build_prompt(
@@ -29,21 +73,22 @@ def build_prompt(
             history_lines.append(f"{role.title()}: {content}")
 
     required_sections = [f"Question: {question}"]
+    if asks_for_result(question):
+        required_sections.append(_STEPS_FIRST)
     if history_lines:
         required_sections.append("Conversation:\n" + "\n".join(history_lines))
 
     used = sum(len(section) for section in required_sections)
+    more_evidence: list[str] = []
     if evidence:
-        evidence_blocks = [
-            "\n".join(
-                [
-                    f"[{item.id}] {item.file_path}:{item.start_line}-{item.end_line}",
-                    f"kind={item.kind} role={item.role}",
-                    item.snippet,
-                ]
-            )
-            for item in evidence[:12]
-        ]
+        evidence_blocks = []
+        for item in evidence:
+            block = f"{evidence_header(item)}\n{item.snippet}"
+            if len(evidence_blocks) < _REQUIRED_EVIDENCE:
+                evidence_blocks.append(block)
+            elif used + len(block) <= max_chars:
+                more_evidence.append(block)
+                used += len(block)
         evidence_text = (
             "Source/config evidence blocks. Use these IDs for implementation claims; "
             "do not cite docs as source proof:\n" + "\n\n".join(evidence_blocks)
@@ -51,6 +96,17 @@ def build_prompt(
         required_sections.append(evidence_text)
         used += len(evidence_text)
 
+    # A passage in the evidence is not repeated below, which leaves room for documents.
+    shown = {(item.file_path, item.start_line, item.end_line) for item in evidence}
+    code_hits, artifact_hits = (
+        [
+            hit
+            for hit in hits
+            if (hit.record.file_path, hit.record.start_line, hit.record.end_line)
+            not in shown
+        ]
+        for hits in (code_hits, artifact_hits)
+    )
     sections_by_mode = {
         "identifier": [
             ("Code context", code_hits),
@@ -77,7 +133,10 @@ def build_prompt(
             ("Docs context", doc_hits),
         ],
     }
-    optional_sections: list[tuple[str, str]] = []
+    optional_sections: list[tuple[str, list[str]]] = []
+    if more_evidence:
+        optional_sections.append(("More evidence", more_evidence))
+    labels = document_ids(doc_hits)
     for label, hits in sections_by_mode.get(
         profile.get("query_mode", "general"),
         [
@@ -92,16 +151,21 @@ def build_prompt(
         parts = [f"{label}:"]
         for hit in hits:
             chunk_text = hit.record.text
+            name = document_path(hit)
+            if hits is doc_hits and name in labels:
+                chunk_text = f"[{labels[name]}] document {name}\n{chunk_text}"
             if used + len(chunk_text) + 10 > max_chars:
                 break
             parts.append(chunk_text)
             used += len(chunk_text) + 2  # account for join separator
         if len(parts) > 1:
-            optional_sections.append((label, "\n\n".join(parts)))
+            optional_sections.append((label, parts))
 
     required_text = "\n\n".join(required_sections)
     if not callable(fit_prompt):
-        return "\n\n".join([required_text, *(text for _, text in optional_sections)])
+        return "\n\n".join(
+            [required_text, *("\n\n".join(parts) for _, parts in optional_sections)]
+        )
 
     def _render(sections: dict[str, str]) -> str:
         return "\n\n".join(
@@ -119,8 +183,8 @@ def build_prompt(
         render_prompt=_render,
         required_sections={"required": required_text},
         optional_sections=[
-            (f"optional_{index}", [text])
-            for index, (_, text) in enumerate(optional_sections)
+            (f"optional_{index}", [f"{part}\n" for part in parts])
+            for index, (_, parts) in enumerate(optional_sections)
         ],
         step_name="chatbot answer",
     )
@@ -142,16 +206,20 @@ def build_system_prompt(project_name: str) -> str:
         "## For technical questions\n"
         "- Show the actual code from evidence blocks — prefer full implementations over paraphrasing.\n"
         "- Walk through logic step-by-step for non-obvious decisions.\n"
-        "- Cite evidence IDs inline: `path/to/file.py:10-20 [E1]`.\n"
+        "- Cite evidence IDs inline: `path/to/file.py:10-20` [E1]. The ID, file and lines must be those of one block.\n"
+        "- Put an ID in every paragraph and bullet that states a fact, next to the fact it proves.\n"
         "- Use headers (##) and bullets to organise complex answers.\n\n"
         "## Evidence hierarchy\n"
         "1. Source/config evidence blocks with IDs like [E1] are the only implementation proof. Cite these for code claims.\n"
         "2. Relationship chunks show import graphs — use to explain connections, but ground claims in source IDs.\n"
-        "3. Generated docs and repo docs are reference context only — never cite as proof of code behaviour.\n"
+        "3. Documents have IDs like [D1]. Cite them for setup steps, commands and background, never as proof of code behaviour. "
+        "If a document and the code disagree, say so and follow the code.\n"
         "4. If no source evidence supports a claim, say so rather than guessing.\n\n"
         "## Grounding rules\n"
         "- Never write `line unknown` or invent a file path or evidence ID.\n"
         "- If context is insufficient, say what's missing and suggest a more specific question.\n"
+        "- Before you give an exact result, check that you can see every function it passes through. If the code of one is missing "
+        "and could change the result, name it, say what stays unknown, and do not give an exact value. Never assume it changes nothing.\n"
         "- Mention related doc pages naturally when they exist (e.g. 'See the Auth docs for the full flow').\n\n"
         "## Answer structure (technical questions only)\n"
         "1. One-paragraph overview of the component.\n"
@@ -172,35 +240,33 @@ def build_evidence_correction_prompt(
     fit_prompt: Callable[..., Any] | None,
     default_system: Callable[[], str],
 ) -> str:
-    evidence_blocks = []
-    for item in response.get("evidence", []) or []:
-        evidence_blocks.append(
-            "\n".join(
-                [
-                    f"[{item.get('id')}] {item.get('file_path')}:{item.get('start_line')}-{item.get('end_line')}",
-                    f"kind={item.get('kind')} role={item.get('role')}",
-                    str(item.get("snippet", "") or ""),
-                ]
-            )
-        )
+    evidence_blocks = [
+        f"[{item.get('id')}] {item.get('file_path')}:"
+        f"{item.get('start_line')}-{item.get('end_line')}\n"
+        f"kind={item.get('kind')} role={item.get('role')}\n"
+        f"{item.get('snippet', '') or ''}"
+        for item in response.get("evidence", []) or []
+    ]
     references = [
-        f"- {item.get('kind')}: {item.get('path')} ({item.get('title') or item.get('url') or ''})"
+        f"- [{item['id']}] {item.get('path')}"
         for item in response.get("references", []) or []
+        if item.get("id")
     ]
     required_prompt = (
         "Your previous answer failed evidence validation.\n\n"
         f"Question: {question}\n\n"
-        "Validation errors:\n"
-        + "\n".join(f"- {error}" for error in errors)
+        f"Previous answer:\n{response.get('answer', '')}\n\n"
+        "Problems:\n"
+        + "\n".join(f"- {explain(error)}" for error in errors)
         + "\n\nRules:\n"
-        "- Use only evidence blocks for source/config claims.\n"
-        "- Cite implementation claims with IDs like [E1].\n"
-        "- Do not mention source files missing from evidence.\n"
-        "- Docs are references only, never proof.\n"
-        "- Never write line unknown.\n\n"
+        "- Keep what the evidence proves, and correct or remove the rest.\n"
+        "- Cite implementation claims with IDs like [E1], next to the claim. The IDs did "
+        "not change.\n"
+        "- Documents like [D1] prove setup steps and commands, not what code does.\n"
+        "- If the evidence does not answer the question, say that instead.\n\n"
         "Evidence blocks:\n"
         + ("\n\n".join(evidence_blocks) if evidence_blocks else "(none)")
-        + "\n\nReference-only docs:\n"
+        + "\n\nDocuments you were shown:\n"
         + ("\n".join(references) if references else "(none)")
     )
     if not callable(fit_prompt):

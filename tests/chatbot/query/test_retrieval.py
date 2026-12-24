@@ -89,7 +89,7 @@ def test_query_service_uses_lexical_retrieval_when_vector_search_misses(
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is `PAYMENTS_HOST` configured?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert result["code_citations"][0]["file_path"] == "src/payments.py"
 
 
@@ -315,7 +315,7 @@ def test_query_service_passes_loaded_indexes_into_similarity_search(
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     # code corpus has records, so its index is used; others have no records so
     # similarity_search is short-circuited. Relationship corpus is also empty.
     assert loaded_indexes["code"] in seen_indexes
@@ -468,7 +468,7 @@ def test_query_service_uses_candidate_retrieval_limits(
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert seen_limits["code"] == [9]
     assert seen_limits["artifact"] == [7]
     assert seen_limits["doc_summary"] == [5]
@@ -585,7 +585,7 @@ def test_query_service_iterative_retrieval_adds_followup_code_context(
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert result["code_citations"][0]["file_path"] == "src/auth.py"
     assert len(embed_client.calls) == 2
     assert any("src/auth.py" in text for text in embed_client.calls[1])
@@ -692,7 +692,7 @@ def test_query_service_graph_neighbor_expansion_pulls_linked_code_context(
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("How does order creation work?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert any(
         citation["file_path"] == "src/service.py"
         for citation in result["code_citations"]

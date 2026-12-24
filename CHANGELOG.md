@@ -31,6 +31,19 @@ The automated release workflow reads the section that matches the version in
 
 - Pages leave out what is unknown. They are no longer told to say that something is "not shown in the snippet" or "directly grounded".
 
+### Chatbot answers
+
+- The Ask page shows the checked answer. It kept the first draft on screen when the check had corrected it, sent that draft along with follow-up questions, and could load forever when no text was streamed.
+- A source ID such as `[E3]` means the same passage in the answer and on its source card, and the card shows the ID. IDs could move to another file.
+- An answer is corrected or withheld when an ID, file and line numbers do not belong together, when it cites nothing, or when it states a value that no source contains. If the correction fails, the wrong draft is never shown.
+- Answers can cite documents, such as a README, as `[D1]`. Setup steps no longer need a source file to back them up.
+- Deep mode shows the passages its research read. It showed the results of a second, separate search. It no longer refuses answers over small citation mistakes, and is faster.
+- `Dockerfile` and variants such as `Dockerfile_worker` count as sources, and config files keep their place next to many code results.
+- An answer that says the sources do not cover a question comes without source cards.
+- For a question with input values, the answer works through the code step by step before it states the result. When the code of a function in between is missing, it says so and gives no exact value.
+
+**To get these:** run `pip install -U "deepdoc[chatbot]"` and `deepdoc update`, then restart the chatbot and rebuild the site.
+
 ## [0.7.7] - 2026-12-24
 
 ### Chatbot

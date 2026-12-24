@@ -188,6 +188,10 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   fast) and `fastembed` (accurate, slow). Similarity limits belong to a model; measure
   them before you change the default.
 - `evidence[]` is source proof (path plus line range). `references[]` is docs only.
+- `_prompt_evidence()` numbers the passages once, before the prompt. Never renumber or
+  filter them afterwards; hiding a card must keep the other IDs. Deep mode does the same
+  in `research_log.py`. Answer checks live in `grounding.py`: try changes on real answers,
+  because refusing a good answer is a failure too.
 - The chatbot is opt-in. With `chatbot.enabled: false` nothing chatbot-related
   is scaffolded.
 - Azure: `base_url` and `api_version` are both required and validated before any call.

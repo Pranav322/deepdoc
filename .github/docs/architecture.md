@@ -97,7 +97,9 @@ and [relationship chunks](../../deepdoc/chatbot/relationship_chunks.py).
 [Archive updates](../../deepdoc/chatbot/source_archive.py) preserve source for
 grounding. [Query service](../../deepdoc/chatbot/service.py) coordinates [retrieval](../../deepdoc/chatbot/retrieval_mixin.py),
 [ranking](../../deepdoc/chatbot/ranking.py), [answer preparation](../../deepdoc/chatbot/answer_mixin.py)
-and [prompt rendering](../../deepdoc/chatbot/answer_prompts.py). Documentation links
+[prompt rendering](../../deepdoc/chatbot/answer_prompts.py)
+and [answer checks](../../deepdoc/chatbot/grounding.py). The [research log](../../deepdoc/chatbot/research_log.py)
+keeps the passages a deep answer was written from. Documentation links
 are references. Source evidence backs implementation claims.
 
 ## Dependency checks

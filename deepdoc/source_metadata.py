@@ -70,6 +70,16 @@ KNOWN_UNSUPPORTED_LANGUAGE_EXTENSIONS: dict[str, str] = {
 LOW_TRUST_KINDS = frozenset({"test", "fixture", "example", "generated"})
 
 
+def is_dockerfile(path: str) -> bool:
+    """True for "Dockerfile" and its variants, such as "Dockerfile_worker"."""
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name == "dockerfile" or (
+        name.startswith(("dockerfile.", "dockerfile_", "dockerfile-"))
+        and not name.endswith((".md", ".py", ".sh"))
+        or name.endswith(".dockerfile")
+    )
+
+
 def classify_source_kind(rel_path: str) -> str:
     """Classify a repo-relative path into a coarse source kind."""
     normalized = rel_path.replace("\\", "/").strip("/")

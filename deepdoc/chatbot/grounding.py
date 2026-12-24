@@ -1,0 +1,253 @@
+"""Check an answer against the passages the model was shown.
+
+Everything here is text in, findings out. A finding is a short code, optionally followed
+by ":" and details. ``explain`` turns it into an instruction for the correction prompt.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from typing import Any
+
+from .constants import REFERENCE_PATH_PATTERN
+
+_IDS = r"\[[ED]\d+(?:\s*[,;]\s*[ED]\d+)*\]"
+_GROUP = rf"(?:{_IDS}[\s,;]{{0,2}})+"
+_LOCATION = (
+    REFERENCE_PATH_PATTERN + r"(?:(?::|#L)(?P<start>\d+)(?:[-–](?:L)?(?P<end>\d+))?)?"
+)
+# "`a.py:3-9` [E1]" and "[E1] (`a.py:3-9`)".
+_CITED_AFTER = re.compile(
+    rf"{_LOCATION}(?![\w/])[`*)\]\s,:]{{0,4}}(?P<ids>{_GROUP})", re.IGNORECASE
+)
+_CITED_BEFORE = re.compile(
+    rf"(?P<ids>{_GROUP})\s?(?:[(:]|[-–—]\s)\s?[`*]{{0,3}}{_LOCATION}(?![\w/])",
+    re.IGNORECASE,
+)
+_FENCE = re.compile(r"^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", re.MULTILINE | re.DOTALL)
+_SMALL_TALK = re.compile(
+    r"^\W*(?:hi|hello|hey|yo|thanks|thank you|ok(?:ay)?|bye|good (?:morning|evening)|"
+    r"who are you|what can you do|help)\b",
+    re.IGNORECASE,
+)
+_SOURCES = (
+    r"(?:context|evidence|sources?|repository|repo|codebase|documentation|docs|"
+    r"snippets?|excerpts?|files)"
+)
+_ABSTAINS = re.compile(
+    rf"\b{_SOURCES}\b[^.]{{0,80}}(?:\bnot?\b|n't\b)[^.]{{0,40}}\b(?:contain|include|mention|"
+    r"document|say|specify|provide|show|cover|answer|information|evidence)"
+    rf"|(?:\bnot?\b|n't\b)[^.]{{0,80}}\b(?:in|from|by) (?:the|this|these|your) [^.]{{0,20}}{_SOURCES}\b"
+    r"|\b(?:I|we) (?:could|can|do|did)(?:not| not|n't) (?:find|answer|determine|confirm|"
+    r"tell|know|have|see)\b"
+    r"|\bno (?:evidence|information|mention|indication|relevant (?:code|sources))\b"
+    r"|n[o']t appear to be related",
+    re.IGNORECASE,
+)
+
+_EXPLANATIONS = {
+    "answer_contains_line_unknown": "Never write `line unknown`.",
+    "answer_cites_unknown_evidence": "These IDs do not exist: {}.",
+    "answer_citation_mismatch": (
+        "These file locations do not belong to the ID next to them: {}. Use the ID, "
+        "file and lines of the same block."
+    ),
+    "answer_cites_missing_lines": "These lines do not exist in the file: {}.",
+    "answer_mentions_unbacked_source_path": (
+        "These files are not in the evidence, so do not mention them: {}."
+    ),
+    "answer_uses_docs_as_evidence": "These documents were not shown to you: {}.",
+    "answer_mentions_source_paths_without_evidence_ids": (
+        "Put the ID of the evidence block next to each file you mention."
+    ),
+    "answer_has_no_sources": (
+        "Nothing in the answer cites a source. Put the ID of the block that proves it "
+        "next to each claim, or say that the sources do not answer the question."
+    ),
+    "answer_states_unsupported_values": (
+        "These values are in none of the sources: {}. Remove them, or show with an ID "
+        "how they follow from the code."
+    ),
+}
+
+
+def explain(error: str) -> str:
+    code, _, details = error.partition(":")
+    return _EXPLANATIONS.get(code, code.replace("_", " ")).format(
+        details.replace(",", ", ")
+    )
+
+
+def same_file(left: str, right: str) -> bool:
+    """True when one path is the other, or the end of it."""
+    left, right = (p.replace("\\", "/").removeprefix("./") for p in (left, right))
+    return left == right or left.endswith(f"/{right}") or right.endswith(f"/{left}")
+
+
+def cited_ids(text: str) -> set[str]:
+    return {value.upper() for value in re.findall(r"\b[ED]\d+\b", text, re.IGNORECASE)}
+
+
+@dataclass(frozen=True)
+class Citation:
+    ids: tuple[str, ...]
+    path: str
+    start: int
+    end: int
+    # Where the line numbers are in the answer, to correct them.
+    lines_at: tuple[int, int]
+    span: tuple[int, int]
+
+
+def citations(answer: str) -> list[Citation]:
+    """File locations that stand next to an ID."""
+    found: list[Citation] = []
+    for pattern in (_CITED_AFTER, _CITED_BEFORE):
+        for match in pattern.finditer(answer):
+            path_at = match.span(1) if pattern is _CITED_AFTER else match.span(2)
+            if any(c.span[0] < path_at[1] and path_at[0] < c.span[1] for c in found):
+                continue  # "`a.py` [E1] (`b.py` [E2])": b.py has its own ID.
+            start = int(match["start"] or 0)
+            end = int(match["end"] or start)
+            last = match.end("end") if match["end"] else match.end("start")
+            found.append(
+                Citation(
+                    ids=tuple(sorted(cited_ids(match["ids"]))),
+                    path=answer[slice(*path_at)],
+                    start=start,
+                    end=end,
+                    lines_at=(match.start("start"), last) if start else (-1, -1),
+                    span=match.span(),
+                )
+            )
+    return found
+
+
+def correct_line_numbers(answer: str, evidence: list[dict[str, Any]]) -> str:
+    """Give a citation the lines of its passage when only the numbers are wrong.
+
+    The ID and the file agree, so the passage is known. Models often miscount lines.
+    """
+    by_id = {str(item.get("id")): item for item in evidence}
+    changes = []
+    for citation in citations(answer):
+        items = [by_id[i] for i in citation.ids if i in by_id]
+        same = [x for x in items if same_file(str(x.get("file_path")), citation.path)]
+        if not citation.start or len(same) != 1 or _within(citation, same[0]):
+            continue
+        if any(
+            same_file(str(x.get("file_path")), citation.path) and _within(citation, x)
+            for x in evidence
+        ):
+            continue  # These lines are another passage, so the ID may be wrong.
+        lines = f"{same[0].get('start_line')}-{same[0].get('end_line')}"
+        changes.append((citation.lines_at, lines))
+    for (start, end), lines in sorted(changes, reverse=True):
+        answer = answer[:start] + lines + answer[end:]
+    return answer
+
+
+def _within(citation: Citation, item: dict[str, Any]) -> bool:
+    first, last = int(item.get("start_line") or 0), int(item.get("end_line") or 0)
+    return first <= citation.start <= citation.end <= last
+
+
+def citation_errors(
+    answer: str, evidence: list[dict[str, Any]], line_counts: dict[str, int]
+) -> list[str]:
+    """Citations whose ID, file and lines are not one and the same passage."""
+    by_id = {str(item.get("id")): item for item in evidence}
+    mismatched, missing = [], []
+    for citation in citations(answer):
+        items = [by_id[i] for i in citation.ids if i in by_id]
+        if not items:
+            continue  # Unknown IDs and documents are checked elsewhere.
+        if not any(
+            same_file(str(item.get("file_path")), citation.path)
+            and (not citation.start or _within(citation, item))
+            for item in items
+        ):
+            lines = f":{citation.start}-{citation.end}" if citation.start else ""
+            mismatched.append(f"{'/'.join(citation.ids)}={citation.path}{lines}")
+    for match in re.finditer(_LOCATION, answer, re.IGNORECASE):
+        total = line_counts.get(match[1].removeprefix("./"), 0)
+        last = int(match["end"] or match["start"] or 0)
+        if total and last > total:
+            missing.append(f"{match[1]}:{last}")
+    errors = []
+    if mismatched:
+        errors.append("answer_citation_mismatch:" + ",".join(mismatched[:8]))
+    if missing:
+        errors.append("answer_cites_missing_lines:" + ",".join(missing[:8]))
+    return errors
+
+
+def is_small_talk(question: str) -> bool:
+    return bool(_SMALL_TALK.match(question)) and len(question.split()) <= 6
+
+
+def needs_sources(question: str, answer: str) -> bool:
+    """False for small talk, a question back, and an answer that declines."""
+    if is_small_talk(question):
+        return False
+    text = answer.strip()
+    return bool(text) and not text.endswith("?") and not abstains(text)
+
+
+def abstains(answer: str) -> bool:
+    """True when the answer as a whole says that the sources do not answer it.
+
+    An answer that cites a source and names one gap is an answer.
+    """
+    text = " ".join(answer.replace("’", "'").split())
+    if cited_ids(text):
+        # "The sources do not say when it closes. They are about orders [E1][E2]."
+        first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+        declines = _ABSTAINS.search(first) and not cited_ids(first)
+        return bool(declines) and len(text.split()) <= 60 and "`" not in text
+    return bool(_ABSTAINS.search(text[:400]))
+
+
+def unsupported_values(answer: str, shown: str) -> list[str]:
+    """Exact values and names in uncited text that no source contains.
+
+    A wrong number or a made-up name is what a reader copies. Text next to an ID can
+    contain results that follow from its passage, and so can text that repeats them.
+    """
+    shown = shown.lower().replace(",", "")
+    prose = _FENCE.sub("\n\n", answer)
+    blocks = [b for b in re.split(r"\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)", prose) if b]
+    known = shown + "\n".join(b.lower() for b in blocks if cited_ids(b))
+    found: dict[str, None] = {}
+    for block in blocks:
+        if cited_ids(block) or block.lstrip().startswith("#"):
+            continue
+        text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", block)
+        text = re.sub(_LOCATION, " ", text, flags=re.IGNORECASE)
+        for name in re.findall(r"`([^`\n]+)`", text):
+            plain = name.strip().lower().replace(",", "").removesuffix("()")
+            last = re.split(r"[.:/]+", plain)[-1]
+            if len(plain) > 2 and plain not in known and (last or plain) not in known:
+                found[name] = None
+        text = re.sub(r"`[^`\n]*`", " ", text)
+        for number in re.findall(r"(?<![\w.#])\d[\d,]*(?:\.\d+)?", text):
+            plain = number.replace(",", "")
+            if len(plain) > 1 and not re.search(rf"(?<!\d){re.escape(plain)}", known):
+                found[number.rstrip(",")] = None
+    return list(found)
+
+
+__all__ = [
+    "Citation",
+    "abstains",
+    "citation_errors",
+    "citations",
+    "cited_ids",
+    "correct_line_numbers",
+    "explain",
+    "is_small_talk",
+    "needs_sources",
+    "same_file",
+    "unsupported_values",
+]

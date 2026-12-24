@@ -48,6 +48,7 @@ from .types import (
 )
 
 from .answer_mixin import AnswerMixin
+from .answer_prompts import document_ids, document_path, evidence_header
 from .constants import (
     CODE_WORKSPACE_CONFIG_NAMES,
     CODE_WORKSPACE_CONFIG_SUFFIXES,
@@ -55,6 +56,7 @@ from .constants import (
     DOC_SUFFIXES,
     STOPWORD_TOKENS,
 )
+from .grounding import cited_ids, is_small_talk
 from .live_fallback_mixin import LiveFallbackMixin
 from .retrieval_mixin import RetrievalMixin
 from .routes import create_fastapi_app, QueryRequest, DeepRequest
@@ -372,7 +374,17 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             result["response_mode"] = mode
             return self._apply_evidence_contract(result, mode=mode)
 
-        # Step 6: Build prompt and generate answer
+        # README files and other prose are indexed as code too. They are documents.
+        prose = [h for h in selected_code if self._is_prose(h)]
+        if prose:
+            selected_code = [h for h in selected_code if not self._is_prose(h)]
+            known = {h.record.text for h in selected_docs}
+            selected_docs = selected_docs + [
+                h for h in prose if h.record.text not in known
+            ]
+
+        # Step 6: Build prompt and generate answer. The passages get their IDs here.
+        evidence = self._prompt_evidence(selected_code, selected_artifacts)
         prompt = self._build_prompt(
             question,
             history or [],
@@ -381,10 +393,23 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             selected_docs,
             selected_relationships,
             retrieval_cfg,
+            evidence,
         )
+        # What did not fit was never seen, so it cannot be a source.
+        evidence = [e for e in evidence if evidence_header(e) in prompt]
+        documents = {
+            path: label
+            for path, label in document_ids(selected_docs).items()
+            if f"[{label}] document {path}\n" in prompt
+        }
+        selected_docs = [h for h in selected_docs if document_path(h) in documents]
         answer = self._complete_with_continuation(
             self._system_prompt(), prompt, token_callback
         )
+        if self._answer_is_abstention(answer) or (
+            is_small_talk(question) and not cited_ids(answer)
+        ):
+            return self._abstained(question, answer, mode)
         all_selected_hits = (
             selected_code + selected_artifacts + selected_docs + selected_relationships
         )
@@ -422,7 +447,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             "repo_doc_citations": [
                 self._citation_payload(hit)
                 for hit in selected_docs
-                if hit.record.kind == "repo_doc"
+                if hit.record.kind in {"repo_doc", "code"}
                 and (
                     hit.score >= min_score
                     or self._is_graph_expanded_hit(hit)
@@ -450,6 +475,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             + len(selected_docs)
             + len(selected_relationships),
             "response_mode": mode,
+            "document_ids": documents,
         }
         response = self._finalize_answer_response(
             question,
@@ -457,13 +483,20 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             mode=mode,
             system_prompt=self._system_prompt(),
             original_prompt=prompt,
+            evidence=evidence,
         )
-        if self._answer_is_abstention(answer):
-            stripped = self._ood_result(question)
-            stripped["answer"] = answer
-            stripped["response_mode"] = mode
-            return self._apply_evidence_contract(stripped, mode=mode)
+        if self._answer_is_abstention(response["answer"]):
+            return self._abstained(question, response["answer"], mode)
         return response
+
+    def _is_prose(self, hit: RetrievedChunk) -> bool:
+        return self._is_reference_doc_path(hit.record.file_path)
+
+    def _abstained(self, question: str, answer: str, mode: str) -> dict[str, Any]:
+        """An answer that declines comes without source cards."""
+        result = self._ood_result(question)
+        result.update({"answer": answer, "response_mode": mode})
+        return self._apply_evidence_contract(result, mode=mode)
 
     def _no_context_result(self, question: str) -> dict[str, Any]:
         answer = (
@@ -526,21 +559,64 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
         researcher.synthesis_token_callback = token_callback
         result = researcher.research(question, history=history or [])
 
-        response = self.query(question, history, mode="deep")
+        log = researcher.log
+        evidence = self._evidence_from_workspace_rows(log.passages, mode="deep")[0]
+        by_kind: dict[str, list[RetrievedChunk]] = {}
+        for hit in log.hits:
+            by_kind.setdefault(hit.record.kind, []).append(hit)
+        documents = (
+            by_kind.get("doc_summary", [])
+            + by_kind.get("doc_full", [])
+            + by_kind.get("repo_doc", [])
+        )
+        code_hits = by_kind.get("code", []) + by_kind.get("symbol", [])
+
+        def payloads(hits: list[RetrievedChunk]) -> list[dict[str, Any]]:
+            return [self._citation_payload(hit) for hit in hits]
+
+        declined = result.confidence == "out_of_scope_confidence" and not result.steps
+        if declined or self._answer_is_abstention(result.final_answer):
+            response = self._abstained(question, result.final_answer, "deep")
+        else:
+            response = self._finalize_answer_response(
+                question,
+                {
+                    **self._workspace_defaults(),
+                    "answer": result.final_answer,
+                    "code_citations": payloads(code_hits),
+                    "artifact_citations": payloads(by_kind.get("artifact", [])),
+                    "doc_citations": payloads(
+                        [h for h in documents if h.record.kind != "repo_doc"]
+                    ),
+                    "repo_doc_citations": payloads(by_kind.get("repo_doc", [])),
+                    "relationship_citations": payloads(by_kind.get("relationship", [])),
+                    "live_fallback_citations": payloads(
+                        [
+                            hit
+                            for hit in log.hits
+                            if (hit.record.metadata or {}).get("chunk_subtype")
+                            == "live_repo_fallback"
+                        ]
+                    ),
+                    "doc_links": self._doc_links(
+                        documents, code_hits + by_kind.get("artifact", [])
+                    ),
+                    "document_ids": log.documents,
+                },
+                mode="deep",
+                system_prompt=result.synthesis_system,
+                original_prompt=result.synthesis_prompt,
+                evidence=evidence,
+            )
         response.update(
             {
-                "answer": result.final_answer,
-                "used_chunks": max(
-                    response.get("used_chunks", 0),
-                    sum(step.chunks_used for step in result.steps),
-                ),
+                "used_chunks": sum(step.chunks_used for step in result.steps),
                 "confidence": result.confidence,
                 "research_mode": "deep",
                 "research_sources": result.all_sources,
                 "response_mode": "deep",
             }
         )
-        response = self._finalize_answer_response(question, response, mode="deep")
         response["trace"] = trace
         response["file_inventory"] = self._collect_file_inventory(
             question,

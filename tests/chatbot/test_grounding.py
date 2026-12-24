@@ -1,0 +1,305 @@
+"""An answer is checked against the passages that the model was shown."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from deepdoc.chatbot import grounding
+from deepdoc.chatbot.answer_mixin import AnswerMixin
+from deepdoc.chatbot.answer_prompts import asks_for_result
+from deepdoc.chatbot.chunker import is_artifact_file_path
+from deepdoc.chatbot.persistence import save_corpus, save_source_archive
+from deepdoc.chatbot.service import ChatbotQueryService
+from deepdoc.chatbot.types import ChunkRecord, RetrievedChunk
+
+EVIDENCE = [
+    {"id": "E1", "file_path": "shop/cart.py", "start_line": 1, "end_line": 20},
+    {"id": "E2", "file_path": "shop/tax.py", "start_line": 5, "end_line": 9},
+    {"id": "E3", "file_path": "shop/cart.py", "start_line": 40, "end_line": 60},
+]
+
+
+@pytest.mark.parametrize(
+    ("answer", "wrong"),
+    [
+        ("The limit is 5 (`shop/cart.py:3-9` [E1]).", ""),
+        ("The limit is 5 `cart.py:3` [E1].", ""),
+        ("It is 5 [E1] (`shop/cart.py:3-9`), then taxed `shop/tax.py:6` [E2].", ""),
+        ("Both `shop/cart.py` [E1, E2] matter.", ""),
+        ("See [E1]. `shop/tax.py` adds tax.", ""),
+        ("The limit is 5 [E1] (`shop/tax.py:99999`).", "E1=shop/tax.py:99999-99999"),
+        ("The limit is 5 `shop/tax.py` [E1].", "E1=shop/tax.py"),
+        ("The limit is 5 `shop/cart.py:45` [E1].", "E1=shop/cart.py:45-45"),
+    ],
+)
+def test_id_file_and_lines_must_agree(answer, wrong) -> None:
+    errors = grounding.citation_errors(answer, EVIDENCE, {})
+    assert errors == ([f"answer_citation_mismatch:{wrong}"] if wrong else [])
+
+
+def test_miscounted_lines_get_those_of_the_passage() -> None:
+    answer = "Tax is added in `shop/tax.py:300-310` [E2]."
+    assert grounding.correct_line_numbers(answer, EVIDENCE) == (
+        "Tax is added in `shop/tax.py:5-9` [E2]."
+    )
+    # These lines are another passage, so the ID can be the mistake.
+    answer = "See `shop/cart.py:45` [E1]."
+    assert grounding.correct_line_numbers(answer, EVIDENCE) == answer
+
+
+def test_lines_after_the_end_of_a_file_do_not_exist() -> None:
+    errors = grounding.citation_errors("See `shop/tax.py:80`.", [], {"shop/tax.py": 9})
+    assert errors == ["answer_cites_missing_lines:shop/tax.py:80"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "values"),
+    [
+        ("The limit is 9000.", ["9000"]),
+        ("It calls `make_invoice()`.", ["make_invoice()"]),
+        ("The limit is 1,500 and uses `Cart.add`.", []),
+        ("Doubled, the limit is 3000 [E1].\n\nSo it is 3000.", []),
+        ("1. First\n2. Second\n\n## Step 12\n\n```\nx = 777\n```", []),
+        ("Look at `shop/cart.py:400`.", []),
+    ],
+)
+def test_uncited_values_must_be_in_the_sources(answer, values) -> None:
+    shown = "class Cart:\n    LIMIT = 1500\n    def add(self): ..."
+    assert grounding.unsupported_values(answer, shown) == values
+
+
+@pytest.mark.parametrize(
+    ("answer", "declines"),
+    [
+        ("The provided context does not contain the office hours.", True),
+        ("I couldn't find any mention of office hours.", True),
+        ("I can’t determine the closing time from this context.", True),
+        ("This is not documented in the retrieved sources.", True),
+        ("Orders are saved [E1]. The sources do not show who reads them.", False),
+        ("The sources do not say when it closes. They cover orders [E1][E2].", True),
+        ("The sources do not show who calls it. `pay()` is in [E1].", False),
+        ("The function does not include tax.", False),
+        ("No tax is added for exports.", False),
+    ],
+)
+def test_declining_is_about_the_whole_answer(answer, declines) -> None:
+    assert grounding.abstains(answer) is declines
+
+
+def test_small_talk_and_questions_need_no_source() -> None:
+    assert not grounding.needs_sources("hello", "Hi! Ask me about the code.")
+    assert not grounding.needs_sources("How is it done?", "Which order do you mean?")
+    assert grounding.needs_sources("Is it cached?", "Yes, for an hour.")
+
+
+@pytest.mark.parametrize(
+    ("path", "known"),
+    [
+        ("Dockerfile", True),
+        ("deploy/Dockerfile", True),
+        ("Dockerfile_worker", True),
+        ("Dockerfile.prod", True),
+        ("api.dockerfile", True),
+        ("dockerfile_parser.py", False),
+        ("Dockerfile.md", False),
+    ],
+)
+def test_dockerfile_variants_are_config(path, known) -> None:
+    assert is_artifact_file_path(path) is known
+    if known:
+        assert AnswerMixin._is_code_workspace_path(path, allow_config=True)
+        assert AnswerMixin._answer_file_references(f"Set in `{path}:3`.") == {path}
+    assert AnswerMixin._answer_file_references("The Dockerfile sets it.") == set()
+
+
+FILES = {
+    "shop/cart.py": "LIMIT = 1500\n\n\ndef total(items):\n    return sum(items)\n",
+    "shop/mail.py": "def send(order):\n    return order.address\n",
+    "shop/tax.py": "RATE = 19\n",
+    ".github/workflows/test.yml": "run: pytest\n",
+    "README.md": "Run `make dev`. CI is in .github/workflows/test.yml.\n",
+    "Dockerfile_worker": "FROM python\nHEALTHCHECK --timeout=30s CMD true\n",
+}
+FILES |= {f"shop/part{number}.py": FILES["shop/cart.py"] for number in range(10)}
+
+
+class _Chat:
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.prompts: list[str] = []
+
+    def complete(self, system, user):
+        self.prompts.append(user)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def _hit(path, score=0.9, kind="code"):
+    text = FILES[path]
+    return RetrievedChunk(
+        ChunkRecord(
+            chunk_id=path,
+            kind=kind,
+            source_key=path,
+            text=text,
+            chunk_hash=path,
+            file_path=path,
+            start_line=1,
+            end_line=len(text.splitlines()),
+        ),
+        score,
+    )
+
+
+def _service(tmp_path, chat, code=(), artifacts=(), docs=()):
+    index = tmp_path / ".deepdoc" / "chatbot"
+    save_corpus(index, "code", [h.record for h in code], [[1.0, 0.0] for _ in code])
+    save_source_archive(index, FILES)
+    embed = SimpleNamespace(embed=lambda texts: [[1.0, 0.0] for _ in texts])
+    with (
+        patch("deepdoc.chatbot.service.build_embedding_client", return_value=embed),
+        patch("deepdoc.chatbot.service.build_chat_client", return_value=chat),
+    ):
+        service = ChatbotQueryService(tmp_path, {"chatbot": {"enabled": True}})
+    service.retrieve_context = lambda *a, **k: {
+        "code_hits": list(code),
+        "artifact_hits": list(artifacts),
+        "doc_hits": list(docs),
+        "relationship_hits": [],
+        "max_raw_semantic_score": 0.9,
+    }
+    return service
+
+
+def test_ids_stay_when_a_weak_passage_is_hidden(tmp_path) -> None:
+    chat = _Chat("Tax is in `shop/tax.py:1` [E3].")
+    code = [_hit("shop/cart.py"), _hit("shop/mail.py", 0.01), _hit("shop/tax.py")]
+    result = _service(tmp_path, chat, code).query("Which rate applies?")
+    assert "[E3] shop/tax.py:1-1" in chat.prompts[0]
+    shown = {item["id"]: item["file_path"] for item in result["evidence"]}
+    assert shown == {"E1": "shop/cart.py", "E3": "shop/tax.py"}
+    assert "prompt_evidence" not in result and "document_ids" not in result
+
+
+def test_a_cited_weak_passage_is_shown(tmp_path) -> None:
+    chat = _Chat("Mail goes to the address [E2].")
+    code = [_hit("shop/cart.py"), _hit("shop/mail.py", 0.01)]
+    result = _service(tmp_path, chat, code).query("Who gets it?")
+    assert [item["id"] for item in result["evidence"]] == ["E1", "E2"]
+
+
+def test_config_gets_an_id_after_many_code_hits(tmp_path) -> None:
+    code = []
+    for number in range(10):
+        hit = _hit("shop/cart.py")
+        hit.record.chunk_id, hit.record.start_line = f"c{number}", 1 + number % 5
+        hit.record.file_path = f"shop/part{number}.py"
+        code.append(hit)
+    chat = _Chat("It is 30s: `Dockerfile_worker:2` [E11].")
+    docker = _hit("Dockerfile_worker", kind="artifact")
+    service = _service(tmp_path, chat, code, [docker])
+    result = service.query("Which health check timeout is set?")
+    assert result["answer"] == "It is 30s: `Dockerfile_worker:2` [E11]."
+    config = next(item for item in result["evidence"] if item["id"] == "E11")
+    assert (config["file_path"], config["kind"]) == ("Dockerfile_worker", "config")
+
+
+@pytest.mark.parametrize("second", ["", RuntimeError("down"), "Still 9000 [E99]."])
+def test_a_failed_correction_never_ships_the_draft(tmp_path, second) -> None:
+    chat = _Chat("The limit is 9000 [E99].", second)
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("What LIMIT?")
+    assert "9000" not in result["answer"]
+    assert "`shop/cart.py:1-5` [E1]" in result["answer"]
+    assert result["diagnostics"]["validation_failed_closed"] is True
+
+
+def test_an_uncited_claim_is_corrected(tmp_path) -> None:
+    chat = _Chat("The limit is 9000.", "The limit is 1500 `shop/cart.py:1` [E1].")
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("What LIMIT?")
+    assert result["answer"] == "The limit is 1500 `shop/cart.py:1` [E1]."
+    assert "in none of the sources: 9000" in chat.prompts[1]
+
+
+def test_an_answer_from_a_document_is_accepted(tmp_path) -> None:
+    record = ChunkRecord(
+        chunk_id="d",
+        kind="repo_doc",
+        source_key="README.md",
+        text="Run `make dev` to start.",
+        chunk_hash="d",
+        doc_path="README.md",
+    )
+    chat = _Chat("Run `make dev` [D1].")
+    service = _service(
+        tmp_path, chat, [_hit("shop/cart.py")], docs=[RetrievedChunk(record, 0.9)]
+    )
+    result = service.query("How do I start it?")
+    assert result["answer"] == "Run `make dev` [D1]."
+    assert [(r["id"], r["path"]) for r in result["references"]] == [("D1", "README.md")]
+    assert result["diagnostics"]["validation_errors"] == []
+
+
+def test_shown_files_are_not_reported_as_missing(tmp_path) -> None:
+    hit = _hit("shop/cart.py")
+    readme = _hit("README.md", 0.01)
+    chat = _Chat(
+        "`total()` [E1] is tested in `.github/workflows/test.yml`, and "
+        "`README.md` [D1] shows `make dev`."
+    )
+    service = _service(tmp_path, chat, [hit, readme])
+    result = service.query("How is `test.yml` used?")
+    assert "[D1] document README.md\nRun `make dev`" in chat.prompts[0]
+    assert len(chat.prompts) == 1 and result["diagnostics"]["validation_errors"] == []
+    assert [(r["id"], r["path"]) for r in result["references"]] == [("D1", "README.md")]
+
+
+def test_declining_shows_no_sources(tmp_path) -> None:
+    chat = _Chat("The provided sources do not mention any office hours.")
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("Office hours?")
+    assert result["answer"].startswith("The provided sources")
+    assert result["evidence"] == [] and result["references"] == []
+    assert len(chat.prompts) == 1
+
+
+def test_small_talk_shows_no_sources(tmp_path) -> None:
+    chat = _Chat("Hi! Ask me about this project.")
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("hello")
+    assert result["answer"].startswith("Hi!") and result["evidence"] == []
+
+
+def test_deep_mode_shows_what_the_research_read(tmp_path) -> None:
+    chat = _Chat(
+        '["What is the rate?"]',
+        '{"action": "read_file", "path": "shop/tax.py", "start": 1, "end": 40}',
+        "The rate is 19 `shop/tax.py:1-1` [E2].",
+        '{"action": "grep", "pattern": "RATE"}',
+        "RATE is 19 [E2].",
+        "The rate is 19 `shop/tax.py:1-1` [E2].",
+    )
+    service = _service(tmp_path, chat, [_hit("shop/cart.py")])
+    result = service.deep("What tax applies?")
+    assert chat.answers == []  # No extra answer was written and thrown away.
+    assert result["answer"] == "The rate is 19 `shop/tax.py:1-1` [E2]."
+    cited = next(item for item in result["evidence"] if item["id"] == "E2")
+    assert (cited["file_path"], cited["snippet"]) == ("shop/tax.py", "RATE = 19")
+    assert result["diagnostics"]["validation_errors"] == []
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("With price 100 and discount 20, what total comes back?", True),
+        ("What does total(3) return?", True),
+        ("How does total work?", False),
+        ("Which port does the API use?", False),
+        ("What does shop/cart.py:10-20 return?", False),
+        ("What does the v2 endpoint return?", False),
+    ],
+)
+def test_results_are_worked_out_before_they_are_stated(question, expected) -> None:
+    assert asks_for_result(question) is expected

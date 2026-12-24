@@ -9,6 +9,7 @@ from typing import Any
 
 from ..parser.base import ParsedFile, Symbol
 from ..source_metadata import (
+    is_dockerfile,
     classify_source_kind,
     select_primary_framework,
 )
@@ -75,7 +76,7 @@ IGNORED_PARTS = {
 
 def is_artifact_file_path(path: str) -> bool:
     file_name = Path(path).name
-    if file_name in ARTIFACT_EXACT_NAMES:
+    if file_name in ARTIFACT_EXACT_NAMES or is_dockerfile(path):
         return True
     if path.startswith(".github/workflows/"):
         return True
@@ -533,7 +534,7 @@ def _artifact_type_for(rel_path: str) -> str:
     name = Path(rel_path).name
     if name.startswith("docker-compose"):
         return "docker_compose"
-    if name == "Dockerfile":
+    if is_dockerfile(name):
         return "dockerfile"
     if rel_path.startswith(".github/workflows/"):
         return "workflow"

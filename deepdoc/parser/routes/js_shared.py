@@ -256,12 +256,21 @@ def _extract_identifier_list(value: str) -> list[str]:
 # A ``.get('/x')`` call is only a route registration when its receiver is known
 # to be a server/router object. Axios/fetch wrappers share the method names.
 
-_CONVENTIONAL_RECEIVERS = {"app", "router", "server", "api", "routes", "route", "instance", "fastify"}
+_CONVENTIONAL_RECEIVERS = {
+    "app",
+    "router",
+    "server",
+    "api",
+    "routes",
+    "route",
+    "instance",
+    "fastify",
+}
 _DECLARATION = re.compile(
     r"""\b(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=([^\n]*)""",
 )
 _CLIENT_VALUE = re.compile(
-    r"""axios|\bky\b|\bgot\b|superagent|supertest|\brequest\b|fetch|\bhttps?\b|client|\.create\(""",
+    r"""axios|\bky\b|\bgot\b|superagent|supertest|\brequest\b|fetch|\bhttps?\b|client|\.create\(|\bnew\s+(?:Weak)?Map\b|\bnew\s+Headers\b|\bnew\s+URLSearchParams\b|\bnew\s+Set\b""",
     re.IGNORECASE,
 )
 _IMPORT_DEFAULT = re.compile(
@@ -292,7 +301,9 @@ def _named_bindings(spec: str, wanted: set[str]) -> set[str]:
     return names
 
 
-def _module_aliases(content: str, modules: set[str], wanted: set[str]) -> tuple[set[str], set[str]]:
+def _module_aliases(
+    content: str, modules: set[str], wanted: set[str]
+) -> tuple[set[str], set[str]]:
     """Return (names bound to the module itself, names bound to its ``wanted`` exports)."""
     module_names: set[str] = set()
     export_names: set[str] = set()
@@ -337,7 +348,9 @@ def _receivers(
     callees = [re.escape(name) for name in sorted(class_names)]
     for module_name in sorted(module_names):
         callees.append(re.escape(module_name))
-        callees.extend(rf"{re.escape(module_name)}\s*\.\s*{member}" for member in members)
+        callees.extend(
+            rf"{re.escape(module_name)}\s*\.\s*{member}" for member in members
+        )
         # ``require('express')()`` style immediate calls.
     found: set[str] = set()
     if callees:
@@ -350,7 +363,9 @@ def _receivers(
     return found
 
 
-def _undeclared_conventional(content: str, names: set[str], proven: set[str]) -> set[str]:
+def _undeclared_conventional(
+    content: str, names: set[str], proven: set[str]
+) -> set[str]:
     """Conventional receiver names the file does not bind to an HTTP client.
 
     Plugin/route-registration functions receive the server as a parameter, so the
@@ -373,12 +388,16 @@ def _undeclared_conventional(content: str, names: set[str], proven: set[str]) ->
 
 def extract_express_receivers(content: str) -> set[str]:
     """Names proven (or conventionally assumed) to be Express/Koa/Hono routers."""
-    proven = _receivers(content, _EXPRESS_MODULES, _EXPRESS_CLASSES, {"express"}, ("Router",))
+    proven = _receivers(
+        content, _EXPRESS_MODULES, _EXPRESS_CLASSES, {"express"}, ("Router",)
+    )
     # Plain ``Router()`` / ``new Router()`` from an imported express-style module.
     return proven | _undeclared_conventional(content, _CONVENTIONAL_RECEIVERS, proven)
 
 
 def extract_fastify_receivers(content: str) -> set[str]:
     """Names proven (or conventionally assumed) to be Fastify instances."""
-    proven = _receivers(content, _FASTIFY_MODULES, {"fastify", "Fastify"}, {"Fastify", "fastify"}, ())
+    proven = _receivers(
+        content, _FASTIFY_MODULES, {"fastify", "Fastify"}, {"Fastify", "fastify"}, ()
+    )
     return proven | _undeclared_conventional(content, _CONVENTIONAL_RECEIVERS, proven)

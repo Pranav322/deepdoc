@@ -30,7 +30,7 @@ empty value means "use the built-in default".
   'llm.api_key_env': { type: 'string', default: '""', description: 'Environment variable holding the key.' },
   'llm.api_version': { type: 'string', default: '""', description: 'Azure API version, e.g. 2024-02-01.' },
   'llm.base_url': { type: 'string | null', default: 'null', description: 'Custom endpoint. Required for Azure.' },
-  'llm.temperature': { type: 'number', default: '0.2', description: 'Low keeps documentation consistent. Not sent to models that accept only their default.' },
+  'llm.temperature': { type: 'number | null', default: '0.2', description: 'Low keeps documentation consistent. Not sent to models known to accept only their default. Set null if an Azure deployment name hides such a model.' },
   'llm.max_tokens': { type: 'number | null', default: 'null', description: 'null lets the provider decide.' },
   'llm.context_window_tokens': { type: 'number | null', default: 'null', description: 'Override the detected context window. For Ollama this is also the window requested from the server; the automatic value is at most 32768.' },
   'llm.rate_limits.max_concurrency': { type: 'number', default: '6', description: 'Concurrent requests.' },

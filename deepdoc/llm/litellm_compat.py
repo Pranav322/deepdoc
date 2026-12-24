@@ -39,11 +39,21 @@ def completion_request_options(
     }
     if is_ollama_model(model):
         # LiteLLM's `ollama/` route reports truncated output as a normal stop;
-        # `ollama_chat/` talks to the same server and keeps the real reason.
+        # `ollama_chat/` talks to the same server and streams the real reason.
         options["model"] = "ollama_chat/" + model.split("/", 1)[1]
         # Ollama silently cuts prompts to its own default window without this.
         options["num_ctx"] = context_window_tokens
     return options
+
+
+def request_completion(litellm: Any, kwargs: dict[str, Any]) -> Any:
+    """Run one non-streaming completion and return the full response."""
+    if not is_ollama_model(kwargs["model"]):
+        return litellm.completion(**kwargs)
+    # Some LiteLLM releases (1.82.6 for one) lose Ollama's `done_reason` unless
+    # the reply is streamed, which would hide truncated output.
+    chunks = list(litellm.completion(**kwargs, stream=True))
+    return litellm.stream_chunk_builder(chunks, messages=kwargs["messages"])
 
 
 def prepare_litellm():

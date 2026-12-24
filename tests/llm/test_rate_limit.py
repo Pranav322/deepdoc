@@ -182,8 +182,8 @@ def test_llm_null_output_cap_uses_provider_default(monkeypatch) -> None:
     client = LLMClient(
         {
             "llm": {
-                "provider": "ollama",
-                "model": "ollama/test",
+                "provider": "openai",
+                "model": "openai/test",
                 "max_tokens": None,
                 "context_window_tokens": 128000,
                 "output_reserve_tokens": 16000,
@@ -212,8 +212,8 @@ def test_llm_length_finish_reason_raises_actionable_error(monkeypatch) -> None:
     client = LLMClient(
         {
             "llm": {
-                "provider": "ollama",
-                "model": "ollama/test",
+                "provider": "openai",
+                "model": "openai/test",
                 "max_tokens": 2048,
                 "context_window_tokens": 128000,
                 "output_reserve_tokens": 16000,

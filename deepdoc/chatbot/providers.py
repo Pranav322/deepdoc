@@ -16,7 +16,11 @@ from ..llm.client import (
     output_was_truncated,
     truncation_message,
 )
-from ..llm.litellm_compat import completion_request_options, prepare_litellm
+from ..llm.litellm_compat import (
+    completion_request_options,
+    prepare_litellm,
+    request_completion,
+)
 from .embedding_capabilities import (
     EmbeddingCapabilityError,
     fit_embedding_text,
@@ -139,7 +143,7 @@ class LiteLLMChatClient:
             if api_key:
                 kwargs["api_key"] = api_key
 
-            response = litellm.completion(**kwargs)
+            response = request_completion(litellm, kwargs)
             text = response.choices[0].message.content or ""
             if output_was_truncated(response):
                 raise self._truncated(text)

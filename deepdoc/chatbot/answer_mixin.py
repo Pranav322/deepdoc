@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -23,6 +24,8 @@ from .types import (
     RetrievedChunk,
 )
 
+
+logger = logging.getLogger(__name__)
 
 TRUNCATED_ANSWER_NOTICE = (
     "\n\n_This answer was cut off at the model's output limit and may be incomplete._"
@@ -83,32 +86,47 @@ class AnswerMixin:
         while retries < max_retries and (
             truncated or self._answer_looks_incomplete(current)
         ):
-            instruction = (
-                "The previous answer appears incomplete and ended abruptly. "
-                "Continue from the exact point where it stopped. "
-                "Do not repeat earlier sections. Complete any unfinished bullets, "
-                "headings, or sentences, and end with `## Summary`."
-            )
+            if truncated:
+                instruction = (
+                    "The previous answer was cut off, possibly in the middle of a "
+                    "word or a code line. Reply with only the text that comes next, "
+                    "starting with the very next character. Include any leading "
+                    "space, indentation or newline it needs. Do not repeat earlier "
+                    "text, add an introduction, or reopen a code block that is "
+                    "already open."
+                )
+            else:
+                instruction = (
+                    "The previous answer appears incomplete and ended abruptly. "
+                    "Continue from the exact point where it stopped. "
+                    "Do not repeat earlier sections. Complete any unfinished bullets, "
+                    "headings, or sentences, and end with `## Summary`."
+                )
             fit_continuation = getattr(
                 self.chat_client, "fit_continuation_prompt", None
             )
-            continuation_prompt = (
-                fit_continuation(system, instruction, current, context_chars)
-                if callable(fit_continuation)
-                else instruction
-                + "\n\nPrevious answer tail:\n"
-                + current[-context_chars:]
-            )
             try:
+                continuation_prompt = (
+                    fit_continuation(system, instruction, current, context_chars)
+                    if callable(fit_continuation)
+                    else instruction
+                    + "\n\nPrevious answer tail:\n"
+                    + current[-context_chars:]
+                )
                 continuation, continuation_truncated = self._complete_or_partial(
                     system, continuation_prompt
                 )
-            except LLMOutputTruncatedError:
-                truncated = True
+            except Exception as exc:
+                # The user already has a usable partial answer; keep it.
+                logger.warning("Chatbot answer continuation failed: %s", exc)
                 break
             if not continuation or not continuation.strip():
                 break
-            merged = self._merge_continuation(current, continuation)
+            merged = (
+                self._append_at_cut(current, continuation)
+                if truncated
+                else self._merge_continuation(current, continuation)
+            )
             if merged == current:
                 break
             current = merged
@@ -163,6 +181,14 @@ class AnswerMixin:
         }:
             score += 1
         return score >= 2
+
+    @staticmethod
+    def _append_at_cut(existing: str, continuation: str) -> str:
+        """Join text cut at an arbitrary character without changing whitespace."""
+        for size in range(min(len(existing), len(continuation), 800), 39, -1):
+            if existing.endswith(continuation[:size]):
+                return existing + continuation[size:]
+        return existing + continuation
 
     def _merge_continuation(self, existing: str, continuation: str) -> str:
         left = existing.rstrip()

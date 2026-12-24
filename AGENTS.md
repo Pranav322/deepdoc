@@ -102,7 +102,8 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   share for OpenAI's 272K/128K models. Read prompt capacity from
   `PromptBudget.maximum_input_tokens`; never recompute it.
 - Build every completion call with `litellm_compat.completion_request_options()`
-  (drops unsupported parameters, sends Ollama's `num_ctx`).
+  (drops unsupported parameters, sends Ollama's `num_ctx`) and run non-streaming
+  ones with `request_completion()` (keeps Ollama's truncation signal).
 - `llm/retry.py::is_retryable_llm_error()` is the only retry classifier, and both
   retry loops use it. HTTP 500 is retryable; auth, bad request and invalid model
   fail immediately.

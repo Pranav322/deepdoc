@@ -9,7 +9,11 @@ from typing import Any
 
 from ..config import resolve_api_key
 from ..telemetry import RunTelemetry
-from .litellm_compat import completion_request_options, prepare_litellm
+from .litellm_compat import (
+    completion_request_options,
+    prepare_litellm,
+    request_completion,
+)
 from .rate_limit import ProviderRateLimiter
 from .token_budget import (
     build_prompt_budget,
@@ -228,7 +232,7 @@ class LLMClient:
                 kwargs["api_key"] = self.api_key
 
             with self.rate_limiter.slot(input_tokens):
-                response = litellm.completion(**kwargs)
+                response = request_completion(litellm, kwargs)
             self._raise_if_truncated(response)
             return response.choices[0].message.content or ""
 

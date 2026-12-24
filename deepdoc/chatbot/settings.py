@@ -98,11 +98,6 @@ DEFAULT_CHATBOT_CONFIG: dict[str, Any] = {
         "rerank_candidate_limit": 32,
         "rerank_candidate_limit_per_kind": 8,
         "rerank_preview_chars": 450,
-        # Order of code in the prompt: this many matches, then the functions they call
-        # and the neighbouring chunks, then the other matches.
-        "direct_matches_first": 8,
-        "max_called_chunks": 4,
-        "max_chunks_per_file": 3,
         "stitch_adjacent_code_chunks": True,
         "stitch_max_adjacent_chunks": 2,
         "deep_research_live_fallback": True,

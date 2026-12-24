@@ -16,6 +16,11 @@ from .types import (
 )
 
 
+# Order of code in the prompt: this many matches, then the functions they call and the
+# chunks next to them, then the other matches.
+_MATCHES_FIRST = 8
+_CALLED_CHUNKS = 4
+_CHUNKS_PER_FILE = 3
 _ABOUT_TESTS = re.compile(
     r"\b(?:tests?|tested|testing|fixtures?|examples?|generated|mocks?|mocked|specs?|"
     r"playwright|cypress)\b|(?:^|[\W_])test_"
@@ -1136,13 +1141,9 @@ class RetrievalMixin:
         retrieval_cfg: dict[str, Any],
     ) -> list[RetrievedChunk]:
         """Best matches first, then the code they depend on, then the other matches."""
-        matches = ranking.spread_over_files(
-            code_hits, retrieval_cfg.get("max_chunks_per_file", 3)
-        )
-        count = retrieval_cfg.get("direct_matches_first", 8)
-        linked = self._called_code_hits(
-            question, matches[:4], retrieval_cfg.get("max_called_chunks", 4)
-        )
+        matches = ranking.spread_over_files(code_hits, _CHUNKS_PER_FILE)
+        count = _MATCHES_FIRST
+        linked = self._called_code_hits(question, matches[:4], _CALLED_CHUNKS)
         linked += self._stitch_code_hits(question, matches, retrieval_cfg)[:3]
         placed = ranking.append_hits(matches[:count], linked)
         return ranking.append_hits(placed, matches[count:])

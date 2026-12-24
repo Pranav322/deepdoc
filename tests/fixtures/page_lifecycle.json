@@ -56,7 +56,7 @@
     "calls": 2
   },
   "invalid": {
-    "body": "\n\n/// warning\nThis page was auto-generated with limited evidence. Some sections may be incomplete.\n///\n# Orders\n\n## Usage\n\nTODO\n\nSee `[path-not-found]` and `[path-not-found]`.",
+    "body": "\n\n> [!WARNING]\n> Little source was available for this page, so it may be incomplete.\n\n# Orders\n\n## Usage\n\nTODO\n\nSee `service.py` and `other.py`.",
     "status": "invalid",
     "error": null,
     "degraded": true,

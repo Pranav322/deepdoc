@@ -58,6 +58,14 @@ GENERIC_FOLDER_NAMES = frozenset(
         "tools",
     }
 )
+SECTION_NAMES = {
+    ".github": "CI and Releases",
+    "benchmarks": "Testing",
+    "docs": "Design & Notes",
+    "examples": "Examples",
+    "scripts": "Internal Tools",
+    "tools": "Internal Tools",
+}
 _ACRONYMS = {
     "api": "API",
     "cli": "CLI",
@@ -229,10 +237,14 @@ def descriptive_title(files: list[str], section: str) -> str:
 
 
 __all__ = [
+    "GENERIC_FOLDER_NAMES",
+    "SECTION_NAMES",
+    "SMALL_GROUP_LINES",
     "PageGroup",
     "descriptive_title",
     "file_lines",
     "group_files_into_pages",
+    "humanize",
     "is_folder_title",
     "page_slug",
 ]

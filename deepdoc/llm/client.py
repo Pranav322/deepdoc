@@ -13,8 +13,10 @@ from .litellm_compat import (
     completion_request_options,
     prepare_litellm,
     request_completion,
+    request_timeout,
 )
 from .rate_limit import ProviderRateLimiter
+from .retry import PromptExceedsRateLimitError, rate_limit_below_prompt
 from .token_budget import (
     build_prompt_budget,
     count_message_tokens,
@@ -73,6 +75,7 @@ class LLMClient:
         self.api_version = (
             str(_api_version).strip() if _api_version is not None else None
         )
+        self.request_timeout = request_timeout(llm_cfg)
         self.usage: dict[str, int] = {
             "calls": 0,
             "prompt_chars": 0,
@@ -219,13 +222,16 @@ class LLMClient:
         start = time.perf_counter()
         response = None
         error_type = ""
+        input_tokens = 0
         try:
             input_tokens = self._record_usage(system, user)
             self._validate_prompt_size(system, user)
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                **completion_request_options(self.model, self.context_window_tokens),
+                **completion_request_options(
+                    self.model, self.context_window_tokens, self.request_timeout
+                ),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -260,6 +266,13 @@ class LLMClient:
             raise
         except Exception as e:
             error_type = type(e).__name__
+            limit = rate_limit_below_prompt(e, input_tokens)
+            if limit is not None:
+                raise PromptExceedsRateLimitError(
+                    f"This prompt needs about {input_tokens:,} tokens, but the provider "
+                    f"allows {limit:,} tokens per minute for {self.model}. Ask for a "
+                    "higher quota, or set llm.context_window_tokens below that limit."
+                ) from e
             self._apply_provider_cooldown(e)
             raise RuntimeError(f"LLM request failed: {e}") from e
         finally:
@@ -283,7 +296,9 @@ class LLMClient:
             litellm = prepare_litellm()
 
             kwargs: dict[str, Any] = {
-                **completion_request_options(self.model, self.context_window_tokens),
+                **completion_request_options(
+                    self.model, self.context_window_tokens, self.request_timeout
+                ),
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},

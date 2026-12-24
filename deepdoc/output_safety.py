@@ -7,19 +7,32 @@ records generated paths, and classifies roots before writes or cleanup.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
+import threading
 from typing import Any
 
 import click
 
+from .persistence.io import atomic_write_text
+
 
 OWNERSHIP_FILE = "output_ownership.json"
+_RECORDS_LOCK = threading.Lock()
 # Version 1 records were not refreshed by `deepdoc update`; see _rewritten_by_update.
 _OWNERSHIP_SCHEMA_VERSION = 2
+
+_CHANGELOG_PAGE_MARKER = "`deepdoc update`, this page is regenerated automatically"
+
+# Build output and dependencies. Never DeepDoc's files, and too many to walk.
+_BUILD_ARTIFACT_DIRS = frozenset(
+    {".next", "node_modules", "out", ".turbo", ".cache", "__pycache__"}
+)
 
 _DEEPDOC_MARKERS = (
     "deepdoc_generated_at:",
@@ -39,6 +52,10 @@ class RootInspection:
     owned_files: set[Path] = field(default_factory=set)
     unmanaged_files: set[Path] = field(default_factory=set)
     tracked_files: set[Path] = field(default_factory=set)
+    # Generated files whose content changed since DeepDoc recorded them.
+    modified_files: set[Path] = field(default_factory=set)
+    # True when an earlier run recorded this directory as its own output.
+    claimed: bool = False
 
     @property
     def state(self) -> str:
@@ -54,7 +71,16 @@ class RootInspection:
 
     @property
     def safe_for_generation(self) -> bool:
-        return self.state in {"missing", "empty", "deepdoc_only"}
+        if self.state in {"missing", "empty", "deepdoc_only"}:
+            return True
+        # Pages and components people add to DeepDoc's own directory are never
+        # written to, so only edits to generated files are at risk.
+        return self.claimed and not self.modified_files
+
+    @property
+    def foreign_files(self) -> set[Path]:
+        """Files that DeepDoc did not write and must not overwrite."""
+        return self.unmanaged_files | self.tracked_files
 
 
 def resolve_output_paths(repo_root: Path, cfg: dict[str, Any]) -> OutputPaths:
@@ -95,16 +121,16 @@ def inspect_output_root(
         if expected_root == _repo_relative(repo_root, root)
         else set()
     )
+    inspection.claimed = expected_root == _repo_relative(repo_root, root)
     owned_hashes = ownership.get(f"{kind}_hashes", {}) if owned_rel else {}
+    complete = inspection.claimed and _has_complete_records(ownership)
     legacy_owned = (
         _legacy_owned_output_paths(repo_root, root) if kind == "output" else set()
     )
     rewritten = (
         _rewritten_by_update(repo_root, root, ownership) if kind == "output" else set()
     )
-    all_files = [path for path in root.rglob("*") if path.is_file()]
-
-    for path in all_files:
+    for path in _iter_output_files(root):
         rel = _repo_relative(repo_root, path)
         has_ownership_record = rel in owned_rel
         expected_hash = owned_hashes.get(rel)
@@ -115,13 +141,17 @@ def inspect_output_root(
         )
         # A recorded file whose hash changed was modified after generation.
         # Do not let legacy provenance markers override that evidence.
-        if not has_ownership_record and path in legacy_owned:
+        # With complete records, an unrecorded page is a copy that someone made of a
+        # generated one, usually to keep an edit. It still carries the markers.
+        if not complete and not has_ownership_record and path in legacy_owned:
             owned = True
         if (
             not has_ownership_record
             and not owned
             and kind == "output"
             and _is_legacy_deepdoc_markdown(path)
+            # Older records can miss pages, but then the ledger lists them (above).
+            and (not inspection.claimed or path.name == "whats-changed.md")
         ):
             owned = True
         if not owned and kind == "output" and path.name == ".deepdoc_manifest.json":
@@ -134,29 +164,33 @@ def inspect_output_root(
             inspection.owned_files.add(path)
         else:
             inspection.unmanaged_files.add(path)
-
-    _BUILD_ARTIFACT_DIRS = {
-        ".next",
-        "node_modules",
-        "out",
-        ".turbo",
-        ".cache",
-        "__pycache__",
-    }
-    inspection.unmanaged_files = {
-        p
-        for p in inspection.unmanaged_files
-        if not any(
-            d in _BUILD_ARTIFACT_DIRS
-            for d in (p.relative_to(root).parts if root in p.parents else p.parts)
-        )
-    }
+            relative = path.relative_to(root)
+            if (
+                has_ownership_record
+                or (kind == "site" and _is_template_path(relative))
+                or (kind == "output" and relative == Path("index.md"))
+            ):
+                # Every run writes this path, so running would destroy the file.
+                inspection.modified_files.add(path)
 
     tracked = _git_tracked_paths(repo_root, root)
     inspection.tracked_files = {
-        path for path in tracked if path not in inspection.owned_files
+        path
+        for path in tracked
+        # Git also lists files that are deleted but not committed yet.
+        if path not in inspection.owned_files and path.is_file()
     }
     return inspection
+
+
+def _iter_output_files(root: Path) -> Iterator[Path]:
+    """Yield files below an output root without entering build directories."""
+    for directory, names, files in os.walk(root):
+        names[:] = [name for name in names if name not in _BUILD_ARTIFACT_DIRS]
+        for name in files:
+            path = Path(directory, name)
+            if path.is_file():
+                yield path
 
 
 def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPaths:
@@ -213,6 +247,23 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
         if not unsafe:
             return paths
 
+    modified = sorted(
+        _repo_relative(repo_root, path)
+        for inspection in unsafe
+        if inspection.claimed
+        for path in inspection.modified_files
+    )
+    if modified:
+        raise click.ClickException(
+            "These files were edited or added by hand, and DeepDoc would overwrite "
+            "them:\n\n"
+            + "\n".join(f"- {path}" for path in modified[:20])
+            + (f"\n- and {len(modified) - 20} more" if len(modified) > 20 else "")
+            + "\n\nTo keep an edit, rename the file. It becomes a page of your own that "
+            "DeepDoc never changes. To drop it, delete the file. Then run the command "
+            "again. Nothing was changed."
+        )
+
     details: list[str] = []
     for inspection in unsafe:
         examples = sorted(
@@ -229,10 +280,20 @@ def assert_safe_for_generation(repo_root: Path, cfg: dict[str, Any]) -> OutputPa
     raise click.ClickException(
         "Refusing to write DeepDoc output into existing repository content.\n\n"
         + "\n\n".join(details)
-        + "\n\nUse dedicated paths, for example:\n"
-        + "  deepdoc config set output_dir deepdoc-docs\n"
-        + "  deepdoc config set site_dir deepdoc-site"
+        + "\n\nMove these files out for the first run and back afterwards, or use "
+        + "directories that do not exist yet, for example:\n"
+        + "  deepdoc config set output_dir "
+        + _unused_directory(repo_root, "deepdoc-docs")
+        + "\n  deepdoc config set site_dir "
+        + _unused_directory(repo_root, "deepdoc-site")
     )
+
+
+def _unused_directory(repo_root: Path, name: str) -> str:
+    candidate, count = name, 2
+    while (repo_root / candidate).exists():
+        candidate, count = f"{name}-{count}", count + 1
+    return candidate
 
 
 def output_dir_collision_reason(inspection: RootInspection) -> str:
@@ -261,15 +322,83 @@ def clean_owned_outputs(
     return removed, preserved
 
 
-def generated_output_files(output_dir: Path) -> set[Path]:
+def _has_complete_records(ownership: dict[str, Any]) -> bool:
+    return int(ownership.get("schema_version") or 0) >= _OWNERSHIP_SCHEMA_VERSION
+
+
+def generated_output_files(repo_root: Path, output_dir: Path) -> set[Path]:
     """Return the Markdown and manifest files DeepDoc itself wrote."""
+    ownership = _load_ownership(repo_root)
     files = {
         path for path in output_dir.rglob("*.md") if _is_legacy_deepdoc_markdown(path)
     }
+    if ownership.get("output_dir") == _repo_relative(repo_root, output_dir):
+        recorded = set(ownership.get("output_files", []))
+        known = (
+            set()
+            if _has_complete_records(ownership)
+            else _legacy_owned_output_paths(repo_root, output_dir)
+        )
+        files = {
+            p
+            for p in files
+            if _repo_relative(repo_root, p) in recorded or p.resolve() in known
+        }
     for name in (".deepdoc_manifest.json", "whats-changed.md"):
         if (output_dir / name).exists():
             files.add(output_dir / name)
     return files
+
+
+def record_written_pages(repo_root: Path, output_dir: Path, pages: set[Path]) -> None:
+    """Update the records of pages that a run in progress has just written.
+
+    Without this, a run that is interrupted leaves pages that no longer match their
+    record, and the next command takes them for edits made by hand.
+    """
+    with _RECORDS_LOCK:  # Pages are written by several threads.
+        ownership = _load_ownership(repo_root)
+        root = _repo_relative(repo_root, output_dir)
+        if ownership.get("output_dir") != root:
+            # Pages from before the records existed are still DeepDoc's own.
+            pages = (
+                pages
+                | inspect_output_root(repo_root, output_dir, kind="output").owned_files
+            )
+            ownership = {
+                "schema_version": _OWNERSHIP_SCHEMA_VERSION,
+                **{k: v for k, v in ownership.items() if k.startswith("site_")},
+                "output_dir": root,
+            }
+        hashes = dict(ownership.get("output_hashes") or {})
+        hashes.update(
+            {_repo_relative(repo_root, p): _file_hash(p) for p in pages if p.is_file()}
+        )
+        ownership["output_hashes"] = hashes
+        ownership["output_files"] = sorted(
+            {*ownership.get("output_files", []), *hashes}
+        )
+        _save_ownership(repo_root, ownership)
+
+
+def write_generated_page(
+    repo_root: Path, output_dir: Path, path: Path, content: str
+) -> None:
+    """Write a page and record it at once.
+
+    Every step that changes a published page goes through here. A run that stops in
+    between must not leave pages that look edited by hand.
+    """
+    atomic_write_text(path, content)
+    record_written_pages(repo_root, output_dir, {path})
+
+
+def _save_ownership(repo_root: Path, payload: dict[str, Any]) -> None:
+    path = _ownership_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
 
 
 def record_output_ownership(
@@ -293,25 +422,49 @@ def record_output_ownership(
         path for path in output_files if path.exists() and path.is_file()
     }
     site_existing = {path for path in site_files if path.exists() and path.is_file()}
+    # Files edited by hand keep their old hash, which is what marks them as edited.
+    edited = {
+        kind: _edited_records(previous, kind, repo_root, root, owned)
+        for kind, root, owned in (
+            ("output", paths.output_dir, output_existing),
+            ("site", paths.site_dir, site_existing),
+        )
+    }
     payload = {
         "schema_version": _OWNERSHIP_SCHEMA_VERSION,
         "output_dir": _repo_relative(repo_root, paths.output_dir),
         "site_dir": _repo_relative(repo_root, paths.site_dir),
         "output_files": sorted(
-            _repo_relative(repo_root, path) for path in output_existing
+            {_repo_relative(repo_root, path) for path in output_existing}
+            | set(edited["output"])
         ),
-        "site_files": sorted(_repo_relative(repo_root, path) for path in site_existing),
+        "site_files": sorted(
+            {_repo_relative(repo_root, path) for path in site_existing}
+            | set(edited["site"])
+        ),
         "output_hashes": {
-            _repo_relative(repo_root, path): _file_hash(path)
-            for path in output_existing
+            **edited["output"],
+            **{_repo_relative(repo_root, p): _file_hash(p) for p in output_existing},
         },
         "site_hashes": {
-            _repo_relative(repo_root, path): _file_hash(path) for path in site_existing
+            **edited["site"],
+            **{_repo_relative(repo_root, p): _file_hash(p) for p in site_existing},
         },
     }
-    _ownership_path(repo_root).write_text(
-        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
-    )
+    _save_ownership(repo_root, payload)
+
+
+def _edited_records(
+    previous: dict[str, Any], kind: str, repo_root: Path, root: Path, owned: set[Path]
+) -> dict[str, str]:
+    if previous.get(f"{kind}_dir") != _repo_relative(repo_root, root):
+        return {}
+    current = {_repo_relative(repo_root, path) for path in owned}
+    return {
+        rel: recorded
+        for rel, recorded in previous.get(f"{kind}_hashes", {}).items()
+        if rel not in current and (repo_root / rel).is_file()
+    }
 
 
 def _load_ownership(repo_root: Path) -> dict[str, Any]:
@@ -385,7 +538,7 @@ def _rewritten_by_update(
     every later run. The changelog names the pages, and the ledger holds the size of
     what was written, so a page that was edited afterwards stays protected.
     """
-    if int(ownership.get("schema_version") or 0) >= _OWNERSHIP_SCHEMA_VERSION:
+    if _has_complete_records(ownership):
         return set()
     state_dir = repo_root / ".deepdoc"
     try:
@@ -420,6 +573,8 @@ def _is_legacy_deepdoc_markdown(path: Path) -> bool:
         header = path.read_text(encoding="utf-8", errors="replace")[:20_000]
     except OSError:
         return False
+    if path.name == "whats-changed.md" and _CHANGELOG_PAGE_MARKER in header:
+        return True
     return any(marker in header for marker in _DEEPDOC_MARKERS)
 
 
@@ -449,6 +604,12 @@ def _legacy_owned_output_paths(repo_root: Path, output_root: Path) -> set[Path]:
     return owned
 
 
+def _is_template_path(relative: Path) -> bool:
+    from .site.builder.next_builder import _TEMPLATE_DIR
+
+    return (_TEMPLATE_DIR / relative).is_file()
+
+
 def _is_legacy_deepdoc_site_file(root: Path, path: Path) -> bool:
     """Adopt known scaffold files from pre-ownership-manifest sites.
 
@@ -469,24 +630,16 @@ def _is_legacy_deepdoc_site_file(root: Path, path: Path) -> bool:
             return False
     if rel == "app/globals.css":
         try:
-            return "Brand colors — overwritten by `deepdoc generate`" in path.read_text(
-                encoding="utf-8", errors="replace"
-            )
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return False
+        if "Brand colors — overwritten by `deepdoc generate`" in text:
+            return True
     if rel.startswith("openapi/deepdoc-openapi-") or rel == "openapi/manifest.json":
         return True
-    try:
-        from .site.builder.next_builder import _TEMPLATE_DIR
+    from .site.builder.next_builder import _TEMPLATE_DIR
 
-        template_paths = {
-            candidate.relative_to(_TEMPLATE_DIR).as_posix()
-            for candidate in _TEMPLATE_DIR.rglob("*")
-            if candidate.is_file()
-        }
-    except Exception:
-        return False
-    if rel not in template_paths:
+    if not (_TEMPLATE_DIR / rel).is_file():
         return False
     try:
         return path.read_bytes() == (_TEMPLATE_DIR / rel).read_bytes()
@@ -516,10 +669,12 @@ def _git_tracked_paths(repo_root: Path, root: Path) -> set[Path]:
 def _remove_empty_directories(root: Path) -> None:
     if not root.exists():
         return
+    directories: list[Path] = []
+    for parent, names, _files in os.walk(root):
+        names[:] = [name for name in names if name not in _BUILD_ARTIFACT_DIRS]
+        directories.extend(Path(parent, name) for name in names)
     for directory in sorted(
-        (path for path in root.rglob("*") if path.is_dir()),
-        key=lambda path: len(path.parts),
-        reverse=True,
+        directories, key=lambda path: len(path.parts), reverse=True
     ):
         try:
             directory.rmdir()
@@ -564,5 +719,7 @@ __all__ = [
     "inspect_output_root",
     "generated_output_files",
     "record_output_ownership",
+    "record_written_pages",
+    "write_generated_page",
     "resolve_output_paths",
 ]

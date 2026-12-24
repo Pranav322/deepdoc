@@ -6,14 +6,14 @@ the introduction after other pages already linked to it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 import posixpath
 import re
 import subprocess
 from urllib.parse import quote, unquote
 
-from ..persistence_v2 import atomic_write_text
+from ..output_safety import write_generated_page
 from ..plan_contract import bucket_output_path, bucket_site_path, published_urls
 from ..v2_models import DocPlan
 from .post_processors import build_internal_doc_link_maps, github_source_base
@@ -135,9 +135,52 @@ def repair_site_links(repo_root: Path, output_dir: Path, plan: DocPlan) -> list[
             original, relative, published, titles, aliases, link_source
         )
         if updated != original:
-            atomic_write_text(path, updated)
+            write_generated_page(repo_root, output_dir, path, updated)
             changed.append(bucket.slug)
     return changed
+
+
+def _prose_lines(lines: list[str]) -> Iterator[int]:
+    """Yield the indexes of lines outside fenced code blocks."""
+    fence = ""
+    for index, line in enumerate(lines):
+        marker = _FENCE_RE.match(line)
+        if fence:
+            # Only a bare marker of the same kind, at least as long, ends a block.
+            if (
+                marker
+                and marker["marks"].startswith(fence)
+                and not marker["info"].strip()
+            ):
+                fence = ""
+        elif marker:
+            fence = marker["marks"]
+        else:
+            yield index
+
+
+def dead_links_in_handwritten_pages(
+    output_dir: Path, generated: set[Path]
+) -> dict[str, list[str]]:
+    """Page links without a target, by hand-written page. Those are never edited."""
+    published = published_urls(output_dir)
+    dead: dict[str, list[str]] = {}
+    for path in sorted(set(output_dir.rglob("*.md")) - generated):
+        relative = path.relative_to(output_dir)
+        if any(p.startswith(".") or p == "node_modules" for p in relative.parts):
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        for index in _prose_lines(lines):
+            for match in _LINK_RE.finditer(lines[index]):
+                target = match.group("target")
+                if (
+                    target
+                    and not _is_external(target)
+                    and _is_page_link(target)
+                    and not _published_page(target, relative.as_posix(), published, {})
+                ):
+                    dead.setdefault(relative.as_posix(), []).append(target)
+    return dead
 
 
 def repair_page_links(
@@ -173,21 +216,8 @@ def repair_page_links(
         return next((link for link in ordered if link), label)
 
     lines = content.split("\n")
-    fence = ""
-    for index, line in enumerate(lines):
-        marker = _FENCE_RE.match(line)
-        if fence:
-            # Only a bare marker of the same kind, at least as long, ends a block.
-            if (
-                marker
-                and marker["marks"].startswith(fence)
-                and not marker["info"].strip()
-            ):
-                fence = ""
-        elif marker:
-            fence = marker["marks"]
-        else:
-            lines[index] = _LINK_RE.sub(replace, line)
+    for index in _prose_lines(lines):
+        lines[index] = _LINK_RE.sub(replace, lines[index])
     return "\n".join(lines)
 
 
@@ -230,4 +260,4 @@ def _published_page(
     return None
 
 
-__all__ = ["repair_page_links", "repair_site_links"]
+__all__ = ["dead_links_in_handwritten_pages", "repair_page_links", "repair_site_links"]

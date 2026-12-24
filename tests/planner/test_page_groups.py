@@ -157,7 +157,10 @@ def test_folder_titles_are_renamed_without_changing_slugs() -> None:
 
 def test_renamed_page_also_renames_its_sidebar_group() -> None:
     files = ["src/billing/a.py", "src/billing/b.py"]
-    scan = _make_scan(file_summaries=dict.fromkeys(files, "s"))
+    scan = _make_scan(
+        file_summaries=dict.fromkeys(files, "s"),
+        file_line_counts=dict.fromkeys(files, 400),
+    )
     parent = make_bucket("Src", "src", files[:1], section="Payments")
     child = make_bucket("Refunds", "refunds", files[1:], section="Payments")
     child.parent_slug = "src"

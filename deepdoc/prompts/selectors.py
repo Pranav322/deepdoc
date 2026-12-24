@@ -1,5 +1,7 @@
 """Prompt selector functions and lookup dictionaries."""
 
+import re
+
 from .page_types import (
     OVERVIEW_V2,
     GUIDE_V2,
@@ -23,6 +25,8 @@ from .bucket_types import (
     DOMAIN_GLOSSARY_V2,
     DEBUG_RUNBOOK_V2,
     START_HERE_SETUP_V2,
+    COMMAND_LINE_V2,
+    SUPPORTING_V2,
 )
 
 PROMPT_STYLE_TEMPLATES = {
@@ -45,6 +49,8 @@ PROMPT_STYLE_TEMPLATES = {
     "domain_glossary": DOMAIN_GLOSSARY_V2,
     "debug_runbook": DEBUG_RUNBOOK_V2,
     "start_here_setup": START_HERE_SETUP_V2,
+    "command_line": COMMAND_LINE_V2,
+    "supporting": SUPPORTING_V2,
     "general": GUIDE_V2,
 }
 
@@ -52,13 +58,52 @@ PROMPT_STYLE_TEMPLATES = {
 BUCKET_TYPE_PROMPTS = PROMPT_STYLE_TEMPLATES
 
 
-def get_prompt_for_bucket(bucket) -> str:
+def _is_command_line(bucket) -> bool:
+    text = " ".join(
+        str(getattr(bucket, name, "") or "")
+        for name in ("bucket_type", "title", "slug")
+    ).lower()
+    return bool(re.search(r"\bcli\b|command[ -]?lines?\b|\bcommands\b", text))
+
+
+def _corrected_style(bucket, style: str) -> str:
+    """Fix styles that models choose by association, such as training for setup."""
+    kind = str(getattr(bucket, "bucket_type", "") or "").lower()
+    name = (
+        f"{kind} {getattr(bucket, 'slug', '')} {getattr(bucket, 'title', '')}".lower()
+    )
+    if "glossary" in name and style not in {"endpoint", "endpoint_ref"}:
+        return "domain_glossary"
+    if style in {"training", "general", "system", "feature"} and (
+        kind in {"setup", "start_here_setup"} or "getting-started" in name
+    ):
+        return "start_here_setup"
+    if style == "training" and "train" not in name:
+        return "feature"
+    return style
+
+
+def page_style(bucket, *, has_endpoints: bool = True) -> str:
+    """Name of the template a page really uses, after correcting the model's choice."""
+    hints = getattr(bucket, "generation_hints", {}) or {}
+    if hints.get("is_introduction_page"):
+        return "introduction"
+    style = _corrected_style(bucket, hints.get("prompt_style", "general"))
+    if style in {"endpoint", "endpoint_ref"} and not has_endpoints:
+        # Models pick this style for commands as well. Without routes, the template
+        # makes them invent authentication and status codes.
+        return "command_line" if _is_command_line(bucket) else "feature"
+    if style in {"feature", "system", "general"} and _is_command_line(bucket):
+        return "command_line"
+    return style
+
+
+def get_prompt_for_bucket(bucket, *, has_endpoints: bool = True) -> str:
     """Select writing-guidance template based on generation_hints.prompt_style.
 
     Works with DocBucket objects or anything with a generation_hints dict.
     """
-    hints = getattr(bucket, "generation_hints", {}) or {}
-    if hints.get("is_introduction_page"):
+    style = page_style(bucket, has_endpoints=has_endpoints)
+    if style == "introduction":
         return OVERVIEW_V2
-    style = hints.get("prompt_style", "general")
     return PROMPT_STYLE_TEMPLATES.get(style, PROMPT_STYLE_TEMPLATES["general"])

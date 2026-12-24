@@ -56,7 +56,9 @@ that costs LLM calls.**
 deepdoc generate
 ```
 
-Refuses to overwrite existing DeepDoc-managed docs unless you say so:
+If the last run was interrupted or some pages failed, this continues it: the plan
+and the finished pages are reused. Otherwise it refuses to overwrite existing
+DeepDoc-managed docs unless you say so:
 
 ```bash
 deepdoc generate --force   # refresh existing pages

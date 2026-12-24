@@ -13,7 +13,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "description": "",
     "output_dir": "deepdoc-docs",
     "site_dir": "deepdoc-site",
-    "max_pages": 0,  # 0 = no cap, let LLM decide; set a number to limit
+    "max_pages": 0,  # 0 = in proportion to the code (7-40); set a number to change it
+    "include_supporting_pages": True,  # one short page each for tests, examples, CI, tools
     # ── Generation mode ──────────────────────────────────────────────────
     "generation_mode": "feature_buckets",  # "feature_buckets" (v2) | "file_centric" (v1 legacy)
     # ── Giant file thresholds ────────────────────────────────────────────
@@ -36,8 +37,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "scan": {
         "max_workers": 8,
         "max_source_bytes": 1_000_000,
-        "max_repo_files": 0,       # 0 = unlimited; warn when exceeded
-        "timeout_seconds": 0,      # 0 = unlimited; abort scan with partial results when exceeded
+        "max_repo_files": 0,  # 0 = unlimited; warn when exceeded
+        "timeout_seconds": 0,  # 0 = unlimited; abort scan with partial results when exceeded
         "build_repo_model": True,
         "persistent_index": True,
     },
@@ -45,7 +46,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "batch_size": 10,  # pages submitted per generation batch
     "max_parallel_workers": 6,  # concurrent LLM calls for generation, clustering, and decompose
     "rate_limit_pause": 0.5,  # seconds to pause between generation batches (0 = no pause)
-    "manifest_checkpoint_pages": 10,
+    "manifest_checkpoint_pages": 1,  # finished pages an interrupted run may write again
     "manifest_checkpoint_seconds": 15.0,
     # ── Integration detection ────────────────────────────────────────────
     "integration_detection": "auto",  # "auto" | "off"
@@ -65,6 +66,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "base_model": None,
         "context_window_tokens": None,
         "output_reserve_tokens": None,
+        # Seconds to wait for a reply before trying again. None means 180, or 600 for Ollama.
+        "request_timeout_seconds": None,
         "rate_limits": {
             "max_concurrency": 6,
             "requests_per_minute": 60,
@@ -76,7 +79,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Does NOT gate or broaden scanning; the scanner's supported-extension set
     # (see parser/registry.py) is fixed and independent of
     # this list. Adding a language here does not make DeepDoc parse it.
-    "languages": ["python", "javascript", "typescript", "go", "php", "vue", "java", "rust", "csharp"],
+    "languages": [
+        "python",
+        "javascript",
+        "typescript",
+        "go",
+        "php",
+        "vue",
+        "java",
+        "rust",
+        "csharp",
+    ],
     # Descriptive only, like `languages` above — names the frameworks in the
     # generation prompt. Does not gate or broaden detection.
     "frameworks": [],

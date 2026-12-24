@@ -32,6 +32,7 @@ from .heuristics import (
 )
 from .partitioning import PlanningUnit, UnitNeedsSplit
 from .unit_boundaries import format_boundary_stubs
+from .plan_edits import unique_proposal_slugs
 from .utils import (
     _build_named_clusters_str,
     _fix_slug_cluster_sections,
@@ -239,7 +240,9 @@ class LocalPlanningSteps:
             )
             return None
 
-        proposal = _refine_proposal(proposal, scan, classification)
+        proposal = unique_proposal_slugs(
+            _refine_proposal(unique_proposal_slugs(proposal), scan, classification)
+        )
         _print_proposal_summary(proposal)
         return proposal
 
@@ -428,14 +431,11 @@ def _artifacts(scan: RepoScan) -> str:
 
 
 def _page_limit(max_pages: int) -> str:
-    if max_pages and max_pages > 0:
-        return f"- Maximum total buckets: {max_pages}"
-    else:
-        return (
-            "- No hard limit. Generate a dedicated page for each meaningfully distinct "
-            "subsystem, feature domain, or integration. If a subsystem has a complex "
-            "internal architecture (e.g., multiple layers, a unique algorithm, or its own "
-            "config surface), give it its own page rather than merging it. "
-            "Typical range: 25-45 pages for a medium-large repo. "
-            "Never merge unrelated topics just to reduce page count."
-        )
+    return (
+        f"- Propose at most {max_pages} buckets, and fewer when they cover the code. "
+        "A reader should find a topic on one page instead of piecing it together from "
+        "several. Setup, glossary, debugging, test and tooling pages do not count. "
+        "Give each way of using the project, such as its library API and its command "
+        "line, a page of its own. Do not give a page to a license, a marker file, a single constant or "
+        "a small helper."
+    )

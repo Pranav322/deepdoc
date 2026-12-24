@@ -29,7 +29,9 @@ from .cli_workflows import (
     deployment_quality_blockers as _deployment_quality_blockers,
     deployment_quality_issues as _deployment_quality_issues,
     deployment_quality_soft_issues as _deployment_quality_soft_issues,
+    fail_on_failed_pages as _fail_on_failed_pages,
     inspect_output_state as _inspect_output_state,
+    unfinished_pages as _unfinished_pages,
     prepare_generate_config as _prepare_generate_config,
     quality_stats_blockers as _quality_stats_blockers,
     resolve_update_baseline as _resolve_update_baseline,
@@ -40,6 +42,8 @@ from .llm import resolve_completion_capabilities
 from .output_safety import (
     assert_safe_for_generation,
     inspect_output_root,
+    generated_output_files,
+    record_output_ownership,
     resolve_output_paths,
 )
 
@@ -486,7 +490,7 @@ def generate(
 
     \b
     When to use which mode:
-      deepdoc generate              First run in a repo
+      deepdoc generate              First run in a repo, or finish an interrupted one
       deepdoc generate --force      Full refresh of existing DeepDoc docs
       deepdoc generate --clean      Remove DeepDoc-owned output + saved state, then rebuild
 
@@ -515,6 +519,8 @@ def generate(
     effective_force = force or clean
 
     if clean:
+        # Refuse before deleting anything: a refusal afterwards leaves no docs at all.
+        assert_safe_for_generation(repo_root, cfg)
         _confirm_clean(repo_root, cfg, yes)
         _wipe_deepdoc_output(repo_root, cfg)
 
@@ -522,7 +528,13 @@ def generate(
     output_dir = paths.output_dir
     output_state = _inspect_output_state(repo_root, output_dir)
 
-    if output_state["deepdoc_managed"] and not effective_force:
+    unfinished = None if effective_force else _unfinished_pages(repo_root, output_dir)
+    if unfinished is not None:
+        console.print(
+            f"[cyan]Continuing the last run: {len(unfinished)} page(s) left.[/cyan] "
+            "[dim]The saved plan and finished pages are reused.[/dim]"
+        )
+    elif output_state["deepdoc_managed"] and not effective_force:
         raise click.ClickException(
             f"DeepDoc docs already exist in {output_dir}. "
             "Use `deepdoc update` for incremental refresh, "
@@ -541,7 +553,20 @@ def generate(
     from .pipeline_v2 import PipelineV2
 
     pipeline = PipelineV2(repo_root, cfg)
-    stats = pipeline.run(force=effective_force, reconcile=force and not clean)
+    stats = (
+        pipeline.run(
+            force=effective_force,
+            reconcile=(force and not clean) or unfinished is not None,
+        )
+        or {}
+    )
+    _fail_on_failed_pages(stats, retry_command="deepdoc generate")
+    if stats.get("chatbot_error"):
+        raise click.ClickException(
+            "The pages are written, but the chatbot index failed: "
+            f"{stats['chatbot_error']}\n"
+            "Fix the issue and run `deepdoc generate` again. It keeps the pages."
+        )
     if cfg.get("quality", {}).get("strict"):
         blockers = _quality_stats_blockers(stats) + _deployment_quality_blockers(
             repo_root, output_dir
@@ -677,6 +702,7 @@ def update(since, deploy, replan, strict_quality):
                 "Refusing to deploy after an update with failed page work. "
                 "Run `deepdoc update` again after fixing the reported issue."
             )
+        _fail_on_failed_pages(stats, retry_command="deepdoc update")
         if cfg.get("quality", {}).get("strict"):
             output_dir = resolve_output_paths(repo_root, cfg).output_dir
             blockers = _quality_stats_blockers(stats) + _deployment_quality_blockers(
@@ -1293,8 +1319,13 @@ def _deploy(allow_invalid):
         raise click.ClickException(
             "Refusing to deploy docs with unresolved quality issues:\n- "
             + "\n- ".join(blockers)
-            + "\nRegenerate with `deepdoc generate --force` (docs already exist, so plain "
-            "`deepdoc generate` refuses), then deploy again."
+            + (
+                "\nRun `deepdoc update` to write those pages again"
+                if _unfinished_pages(repo_root, output_dir) is None
+                else "\nRun `deepdoc generate` to finish the remaining pages"
+            )
+            + ", or `deepdoc generate --force` to regenerate everything, then deploy "
+            "again."
             + (
                 " Or pass `--allow-invalid` to publish pages marked invalid or stub anyway."
                 if strict
@@ -1302,6 +1333,15 @@ def _deploy(allow_invalid):
             )
         )
     if not strict:
+        from .generator.site_links import dead_links_in_handwritten_pages
+
+        for page, targets in dead_links_in_handwritten_pages(
+            output_dir, generated_output_files(repo_root, output_dir)
+        ).items():
+            console.print(
+                f"[yellow]⚠ {page} links to pages that do not exist: "
+                f"{', '.join(targets[:5])}[/yellow]"
+            )
         for warning in _deployment_quality_soft_issues(repo_root, output_dir):
             console.print(f"[yellow]Publishing anyway: {warning}[/yellow]")
 
@@ -1415,12 +1455,19 @@ def _resync_site_from_config(repo_root, output_dir, site_dir, cfg) -> None:
 
     before = _read_site_config(site_dir)
     try:
-        build_next_from_plan(
+        site_files = build_next_from_plan(
             repo_root,
             output_dir,
             cfg,
             plan,
             has_openapi=(output_dir / "api.md").exists(),
+        )
+        # Record what was written, or the next update takes it for a hand edit.
+        record_output_ownership(
+            repo_root,
+            resolve_output_paths(repo_root, cfg),
+            output_files=set(),
+            site_files=site_files or set(),
         )
     except Exception as exc:
         # Never block a preview because the config could not be re-applied.

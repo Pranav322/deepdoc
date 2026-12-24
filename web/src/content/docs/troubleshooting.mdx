@@ -29,21 +29,23 @@ description: Common DeepDoc failures and what they actually mean, covering model
   <Accordion title="Chatbot sync failed: Could not load model nomic-ai/nomic-embed-text-v1.5">
     The first run downloads the embedding model from Hugging Face, which
     rate-limits anonymous downloads (HTTP 429). The docs are still generated; the
-    run ends as `partial`. Wait a few minutes, then run
-    `deepdoc generate --force`. Setting `HF_TOKEN` to a free Hugging Face token
+    run ends as `partial`. Wait a few minutes, then run `deepdoc generate` again.
+    It keeps the finished pages. Setting `HF_TOKEN` to a free Hugging Face token
     avoids the limit.
   </Accordion>
   <Accordion title="deploy refuses: unresolved quality issues">
-    `deepdoc deploy` refuses while any page is `failed` or `invalid`; the error
-    lists those pages. Plain `deepdoc generate` refuses because docs already
-    exist, so regenerate with `deepdoc generate --force`. A failed chatbot sync
-    alone does not block deploy.
+    `deepdoc deploy` refuses while a page could not be generated; the error lists
+    those pages. The error names the command to run: `generate` finishes an unfinished run, and
+    `update` writes missing pages and refreshes those whose source changed. With
+    `quality.strict: true` it also refuses pages marked invalid; use
+    `deepdoc generate --force` to write those again. A failed
+    chatbot sync alone does not block deploy.
   </Accordion>
   <Accordion title="update says there is no sync baseline">
     `deepdoc update` diffs from the last commit that was fully synced. If the
     first `deepdoc generate` had a failed page or a failed chatbot sync, no such
-    commit exists yet. Run `deepdoc generate --force` once; later runs keep the
-    last good baseline even if they end `partial`.
+    commit exists yet. Run `deepdoc generate` to finish that run. It reuses the
+    plan and the finished pages.
   </Accordion>
   <Accordion title="npx not found / serve or deploy fails immediately">
     Both shell out to Node. Install Node.js 18 or newer from
@@ -77,6 +79,21 @@ description: Common DeepDoc failures and what they actually mean, covering model
     deepdoc generate --force # refresh existing DeepDoc-managed pages
     deepdoc generate --clean # delete owned files and state, then rebuild
     ```
+  </Accordion>
+  <Accordion title="These files were edited or added by hand">
+    DeepDoc stops instead of overwriting your edit, and changes nothing. To keep
+    the text, rename the file: it becomes a page of your own. To drop it, delete the
+    file. Then run the command again.
+  </Accordion>
+  <Accordion title="update says the last documented commit is not in this clone">
+    In CI, fetch the full history: `fetch-depth: 0` in `actions/checkout`. After a
+    rebase or force-push, run `deepdoc update --since <commit>` with a commit that
+    still exists.
+  </Accordion>
+  <Accordion title="A prompt needs more tokens than the provider allows per minute">
+    Waiting does not help, because one prompt is larger than your quota for a whole
+    minute. Ask the provider for a higher limit, or set `llm.context_window_tokens`
+    below it.
   </Accordion>
   <Accordion title="A page came out wrong or thin">
     Check the record:

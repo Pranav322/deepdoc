@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .output_safety import write_generated_page
 from .plan_contract import bucket_site_path, published_urls
 from .persistence_v2 import (
     append_changelog_entry,
@@ -52,7 +53,9 @@ def write_whats_changed_page(repo_root: Path, output_dir: Path) -> None:
     entries = load_changelog(repo_root)
     content = _build_md(entries, _page_urls(repo_root, output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(output_dir / "whats-changed.md", content)
+    write_generated_page(
+        repo_root, output_dir, output_dir / "whats-changed.md", content
+    )
     _ensure_in_nav(repo_root)
 
 

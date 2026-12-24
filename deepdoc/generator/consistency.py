@@ -14,6 +14,7 @@ from typing import Any
 
 from rich.console import Console
 
+from ..output_safety import write_generated_page
 from ..llm import LLMClient
 from ..plan_contract import bucket_output_path, bucket_site_path
 from .generation import GenerationResult
@@ -35,8 +36,11 @@ _H2_RE = re.compile(r"^## (.+)", re.MULTILINE)
 class CrossBucketConsistencyPass:
     """Single post-generation LLM pass to detect and patch cross-link gaps."""
 
-    def __init__(self, llm: LLMClient, output_dir: Path, cfg: dict[str, Any]) -> None:
+    def __init__(
+        self, llm: LLMClient, repo_root: Path, output_dir: Path, cfg: dict[str, Any]
+    ) -> None:
         self.llm = llm
+        self.repo_root = repo_root
         self.output_dir = output_dir
         self.cfg = cfg
 
@@ -91,7 +95,9 @@ class CrossBucketConsistencyPass:
                 f"\n\n> [!NOTE]\n> **See also:** [{to_title}]({to_url}) — "
                 f"{' '.join(str(reason).split())}\n"
             )
-            page_path.write_text(content.rstrip() + callout, encoding="utf-8")
+            write_generated_page(
+                self.repo_root, self.output_dir, page_path, content.rstrip() + callout
+            )
             patched += 1
 
         return patched
@@ -126,9 +132,11 @@ class CrossBucketConsistencyPass:
             f"Pages:\n{page_summaries}\n\n"
             'Return JSON: {"cross_links": [{"from_slug": "...", "to_slug": "...", "reason": "..."}]}\n\n'
             "Rules:\n"
+            "- Write each reason for the reader of page A, in under 12 words: what page B "
+            "tells them. Example: 'how prices are rounded'. Never comment on the pages\n"
             "- Only suggest links genuinely useful to a developer reading page A\n"
             "- Do not suggest obvious/redundant links (e.g. intro → everything)\n"
-            "- Maximum 20 suggestions total"
+            "- At most one suggestion per page, and 20 in total"
         )
 
     def _parse_response(self, response: str) -> list[dict[str, str]] | None:

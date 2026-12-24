@@ -1,3 +1,5 @@
+import re
+
 from .common import (
     Any,
     DocBucket,
@@ -254,7 +256,7 @@ def _inject_start_here_and_debug_buckets(
                 slug="domain-glossary",
                 section="Start Here",
                 description="Plain-English definitions of every domain-specific term, model name, status code, and internal system name used in this codebase.",
-                owned_files=db_model_files[:10] if db_model_files else all_files[:8],
+                owned_files=(db_model_files or high_trust_files or all_files)[:10],
                 artifact_refs=[],
                 required_sections=[
                     "how_to_use",
@@ -428,6 +430,13 @@ def _inject_research_context_buckets(
     return plan
 
 
+# Whole words: "ci" is also part of "specialization" and "social".
+_SUPPORTING_TITLE_RE = re.compile(
+    r"\b(testing|tests?|examples?|fixtures?|generated|releases?|ci|build process)\b",
+    re.IGNORECASE,
+)
+
+
 def _assign_publication_tiers(
     plan: DocPlan,
     scan: RepoScan,
@@ -446,20 +455,8 @@ def _assign_publication_tiers(
             is_endpoint_family=hints.get("is_endpoint_family", False),
             is_endpoint_ref=hints.get("is_endpoint_ref", False),
         )
-        title_lower = bucket.title.lower()
-        if bucket.bucket_type == "research-context" or any(
-            token in title_lower
-            for token in (
-                "testing",
-                "test ",
-                "example",
-                "fixture",
-                "generated",
-                "release",
-                "ci/cd",
-                "ci",
-                "build process",
-            )
+        if bucket.bucket_type == "research-context" or _SUPPORTING_TITLE_RE.search(
+            bucket.title
         ):
             bucket.publication_tier = "supporting"
     return plan

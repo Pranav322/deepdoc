@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## [0.7.5] - 2026-12-24
+
+This release makes `generate`, `update` and `deploy` safe to run in any order, and writes far fewer and shorter pages. On `python-dotenv` it plans about 7 pages where 0.7.4 wrote 51.
+
+**After upgrading:** `deepdoc update` keeps the existing page structure and length. Run `deepdoc generate --clean` to get the new ones. It regenerates every page.
+
+### Running it
+
+- `deepdoc update` and `deepdoc generate` work after `deepdoc serve` or `deepdoc deploy`. They took `package-lock.json` and `next-env.d.ts` for your own files and refused to run.
+- `deepdoc generate --clean` checks that it can rebuild before it deletes anything. It could delete the docs and the saved plan, and then refuse to continue.
+- Pages you add to the docs folder no longer block a run, as the documentation always said. A generated page never replaces one of them.
+- If you edited a generated page, the run stops, names the file and changes nothing.
+- A generated page that you delete comes back at the same address with the next `update`, and does not stop a deploy.
+- An interrupted run, or one with failed pages, continues when you run `deepdoc generate` again. The plan and the finished pages are reused, so you do not pay for them twice.
+- `generate` and `update` exit with an error when pages or the chatbot index fail, and name them. They reported success before, even when every page had failed.
+- When a page cannot be refreshed, its published version stays. It was replaced by a stub.
+- `deepdoc deploy` works again once `update` has repaired a failed page.
+- Two introductions or repeated page names in the model's plan no longer crash the run or drop a page.
+- The check for your own files skips `node_modules`. It could take minutes.
+
+### Page count and length
+
+- The number of pages follows the amount of code: 7 to 40 product pages, plus at most one page each for setup, glossary, debugging, tests, examples, CI and tooling. `max_pages` sets a different limit for all of them. API, database and runtime reference pages come on top.
+- `include_supporting_pages: false` leaves out tests, examples, CI, tooling and design notes.
+- Files such as a license or an empty marker no longer get their own page. Very small services share one.
+- Pages have a target length for their kind, start with what the thing is and when you need it, and leave out sections with nothing to say. A page far over its target is shortened once.
+- Every product file of 150 lines or more is covered by a page about it. Models sometimes left out central files, such as a project's own command line, without any warning.
+- A source folder named `site` is documented. It was taken for a built website at any depth. Page titles that only contain the letters "ci" are no longer filed under CI.
+- The home page starts with how to install and use the project.
+
+### Accuracy
+
+- `deepdoc update` edits the published page instead of writing it again, and shows the model what changed in the code. In a test, a one-line code change rewrote 4 lines of one page.
+- Command-line pages have their own template. They used the one for HTTP APIs, which made up authentication and status codes.
+- File paths in diagrams are checked. A path that does not exist is corrected or removed, and `[path-not-found]` no longer appears in pages.
+- Sidebar sections are not named after folders such as `src` or `scripts`.
+
+### Models and git
+
+- A request without an answer is given up after 3 minutes (10 for Ollama) instead of 100, and tried up to three times with a message each time. `llm.request_timeout_seconds` changes the limit.
+- A prompt larger than your token quota for a whole minute fails at once with an explanation, instead of being retried.
+- `deepdoc update` explains shallow clones, rewritten history and folders without git, and mentions uncommitted changes that it does not document.
+- `deepdoc deploy` warns about dead links in pages you wrote yourself.
+- The example GitHub workflow commits `deepdoc-docs/`, which is the default output folder.
+
 ## [0.7.4] - 2026-12-24
 
 This release fixes `deepdoc update` refusing to run a second time, dead links on generated sites, and requests to models that accept only their default temperature.

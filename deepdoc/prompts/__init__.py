@@ -33,6 +33,7 @@ from .bucket_types import (
     DEBUG_RUNBOOK_V2,
     START_HERE_SETUP_V2,
 )
+from .length import length_instruction, length_range, word_limit
 from .selectors import (
     PROMPT_STYLE_TEMPLATES,
     BUCKET_TYPE_PROMPTS,
@@ -40,6 +41,9 @@ from .selectors import (
 )
 
 __all__ = [
+    "length_instruction",
+    "length_range",
+    "word_limit",
     "SYSTEM_V2",
     "CROSS_LINK_SECTION",
     "UPDATE_PAGE_V2",

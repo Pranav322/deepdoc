@@ -25,6 +25,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from ..llm.litellm_compat import DEFAULT_REQUEST_TIMEOUT_SECONDS
+
 try:
     import numpy as np
 except ImportError:  # pragma: no cover - exercised in lean test envs
@@ -216,7 +218,7 @@ def _litellm_embed(
     except ImportError:
         raise ImportError("litellm is not installed.")
 
-    kwargs = extra_kwargs or {}
+    kwargs = {"timeout": DEFAULT_REQUEST_TIMEOUT_SECONDS, **(extra_kwargs or {})}
     batch_size = 512
     all_vecs: list[list[float]] = []
 

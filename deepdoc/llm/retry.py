@@ -14,6 +14,8 @@ mis-classified as fatal, permanently stubbing pages on the first failure.
 
 from __future__ import annotations
 
+import re
+
 # litellm/openai exception class names that represent transient failures.
 # Matched by exact class name (not isinstance) so that 4xx subclasses of the
 # broad ``APIError`` base do not get swept in as retryable.
@@ -33,6 +35,7 @@ _RETRYABLE_TYPE_NAMES = frozenset(
 # broad type on the chain.
 _NON_RETRYABLE_TYPE_NAMES = frozenset(
     {
+        "PromptExceedsRateLimitError",
         "AuthenticationError",
         "PermissionDeniedError",
         "BadRequestError",
@@ -70,6 +73,32 @@ _TRANSIENT_MARKERS = (
     "server_error",
     "internal_error",
 )
+
+
+class PromptExceedsRateLimitError(RuntimeError):
+    """One prompt is larger than the provider accepts in a whole minute."""
+
+
+def rate_limit_below_prompt(error: BaseException, prompt_tokens: int) -> int | None:
+    """Return the per-minute token limit when a single prompt can never fit in it.
+
+    Providers answer this with the same 429 as a busy minute, but waiting never helps.
+    """
+    seen: set[int] = set()
+    exc: BaseException | None = error
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if type(exc).__name__ == "RateLimitError":
+            headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+            values = [headers.get("x-ratelimit-limit-tokens")]
+            match = re.search(r"Limit:? (\d+),? Requested:? (\d+)", str(exc))
+            if match and int(match.group(2)) > int(match.group(1)):
+                return int(match.group(1))
+            for value in values:
+                if str(value or "").isdigit() and 0 < int(value) < prompt_tokens:
+                    return int(value)
+        exc = exc.__cause__ or exc.__context__
+    return None
 
 
 def _matches_transient_marker(text: str) -> bool:

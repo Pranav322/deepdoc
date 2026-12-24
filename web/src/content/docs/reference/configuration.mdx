@@ -19,7 +19,8 @@ empty value means "use the built-in default".
   description: { type: 'string', default: '""', description: 'Short description used in prompts and metadata.' },
   output_dir: { type: 'string', default: 'deepdoc-docs', description: 'Where generated Markdown is written.' },
   site_dir: { type: 'string', default: 'deepdoc-site', description: 'Where the site scaffold is written.' },
-  max_pages: { type: 'number', default: '0', description: '0 means no cap — let the planner decide.' },
+  max_pages: { type: 'number', default: '0', description: 'Most pages to plan, not counting API, database and runtime reference pages. 0 picks 7 to 40 product pages from the amount of code, plus setup, glossary, debugging and supporting pages.' },
+  include_supporting_pages: { type: 'boolean', default: 'true', description: 'Write one short page each for tests, examples, CI, internal tools and design notes. Set to false to leave them out.' },
 }} />
 
 ## LLM
@@ -33,6 +34,7 @@ empty value means "use the built-in default".
   'llm.temperature': { type: 'number | null', default: '0.2', description: 'Low keeps documentation consistent. Not sent to models known to accept only their default. Set null if an Azure deployment name hides such a model.' },
   'llm.max_tokens': { type: 'number | null', default: 'null', description: 'null lets the provider decide.' },
   'llm.context_window_tokens': { type: 'number | null', default: 'null', description: 'Override the detected context window. For Ollama this is also the window requested from the server; the automatic value is at most 32768.' },
+  'llm.request_timeout_seconds': { type: 'number | null', default: 'null', description: 'Seconds to wait for a reply, or between parts of a streamed one, before trying again. null means 180, or 600 for Ollama.' },
   'llm.rate_limits.max_concurrency': { type: 'number', default: '6', description: 'Concurrent requests.' },
   'llm.rate_limits.requests_per_minute': { type: 'number', default: '60', description: '' },
   'llm.rate_limits.tokens_per_minute': { type: 'number', default: '250000', description: '' },

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import re
 from pathlib import Path
 
 from .v2_models import DocBucket, DocPlan
@@ -10,6 +11,20 @@ from .v2_models import DocBucket, DocPlan
 
 class PlanContractError(ValueError):
     """Raised when a documentation plan cannot be emitted safely."""
+
+
+def page_status(text: str) -> str:
+    """Return ``stub``, ``invalid`` or "" from a page's frontmatter only.
+
+    The body can show the same words, for example in a YAML sample.
+    """
+    header = re.match(r"\A\s*---\n(.*?)\n---\s*(?:\n|\Z)", text, re.DOTALL)
+    fields = header.group(1) if header else ""
+    if re.search(r'^(?:deepdoc_)?stub: true$|^deepdoc_status: "?stub"?$', fields, re.M):
+        return "stub"
+    if re.search(r'^deepdoc_status: "?invalid"?$', fields, re.M):
+        return "invalid"
+    return ""
 
 
 def bucket_output_path(bucket: DocBucket) -> str:

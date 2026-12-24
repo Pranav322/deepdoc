@@ -57,7 +57,7 @@ def test_generation_order_and_warning(
     ]:
         monkeypatch.setattr(pipeline, name, Mock())
 
-    def generate(force):
+    def generate(force, retry):
         assert (tmp_repo / ".deepdoc").resolve() in io._LOCKED_REPOS
         events.append("generate")
         return [FakeResult(bucket=plan.buckets[0], content="# Auth")]
@@ -92,7 +92,8 @@ def test_generation_order_and_warning(
             Mock(side_effect=RuntimeError("index offline")),
         )
     stats = pipeline.run()
-    assert events == [
+    # A new plan is saved, with the commit it covers, before any page is written.
+    assert events == ([] if reuse else ["state"]) + [
         "generate",
         "run",
         "save_all",

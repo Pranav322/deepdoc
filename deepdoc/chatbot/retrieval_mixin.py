@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 import re
 from pathlib import Path
 from typing import Any
@@ -16,8 +17,127 @@ from .types import (
 )
 
 
+# Order of code in the prompt: this many matches, then the functions they call and the
+# chunks next to them, then the other matches.
+_MATCHES_FIRST = 8
+_CALLED_CHUNKS = 4
+_CHUNKS_PER_FILE = 3
+_ABOUT_TESTS = re.compile(
+    r"\b(?:tests?|tested|testing|fixtures?|examples?|generated|mocks?|mocked|specs?|"
+    r"playwright|cypress)\b|(?:^|[\W_])test_"
+)
+_REFERS_BACK = {
+    "it",
+    "its",
+    "that",
+    "this",
+    "these",
+    "those",
+    "they",
+    "them",
+    "their",
+    "there",
+    "he",
+    "she",
+    "same",
+    "instead",
+    "else",
+    "also",
+    "then",
+}
+
+_GENERAL_WORDS = set(
+    "about again another any anything are call called calls change changed code configured "
+    "defined did different do does done else ever example exactly explain file files find "
+    "function functions give happen happened happens has have how long many mean means "
+    "more much next not now other please run runs say see should show something tell "
+    "test tested tests thing things used uses using was were what when where which who "
+    "why will work works would you your".split()
+)
+_SELF = {"self", "cls", "this", "static"}
+_CALL = re.compile(r"(?<![\w$])(\w+)\s*\(")
+_OWNER = re.compile(r"(?:(\w+)\s*|[)\]\"'`?]\s*)(?:\.|->|::)\s*$")
+_WEB = {"javascript", "typescript", "tsx", "jsx", "vue"}
+
+
+def _calls_in(text: str) -> list[tuple[str, str]]:
+    """Calls as (owner, name). Calls on the result of an expression are left out."""
+    calls: dict[tuple[str, str], None] = {}
+    for match in _CALL.finditer(text):
+        before = text[max(0, match.start() - 80) : match.start()]
+        if re.search(r"\b(?:def|function|func|class|new)\s+$", before):
+            if not before.rstrip().endswith("new"):
+                continue
+        owner = _OWNER.search(before)
+        if owner and not owner[1]:
+            continue
+        calls[(owner[1] if owner else "", match[1])] = None
+    return list(calls)
+
+
+_PYTHON_IMPORT = re.compile(
+    r"^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)"
+    r"|^[ \t]*import[ \t]+([\w., \t]+)",
+    re.MULTILINE,
+)
+_WEB_IMPORT = re.compile(
+    r"\bimport\s+([^;'\"]+?)\s+from\s+['\"]([^'\"]+)['\"]"
+    r"|\b(?:const|let|var)\s+([^=;]+?)\s*=\s*(?:await\s+)?(?:require|import)\(['\"]([^'\"]+)"
+)
+
+
+def _imported_names(text: str) -> dict[str, str]:
+    """Names a Python or web file imports, with where each one comes from."""
+    names: dict[str, str] = {}
+    for match in _PYTHON_IMPORT.finditer(text):
+        for item in re.split(r",", (match[2] or match[3] or "").strip("() \n")):
+            original, _, alias = item.partition(" as ")
+            original, alias = original.strip(), alias.strip()
+            if match[1]:
+                names[alias or original] = match[1]
+            elif original:
+                names[alias or original.split(".")[-1]] = original
+    for match in _WEB_IMPORT.finditer(text):
+        source = re.sub(r"(?:/index)?\.\w{2,3}$", "", match[2] or match[4])
+        for item in re.findall(
+            r"[\w$]+(?:\s*(?::|\bas\b)\s*[\w$]+)?", match[1] or match[3]
+        ):
+            names[re.split(r"\s*(?::|\bas\b)\s*", item)[-1]] = source
+    return names
+
+
+def _symbol_kind(record: Any) -> str:
+    return str((record.metadata or {}).get("symbol_kind", ""))
+
+
+def _module_names(path: str) -> set[str]:
+    """``tax`` for "shop/tax.py", and ``shop`` for "shop/__init__.py"."""
+    file = Path(path)
+    names = {file.stem}
+    if file.stem in {"__init__", "index", "mod"}:
+        names.add(file.parent.name)
+    return names
+
+
+def _same_language(left: Any, right: Any) -> bool:
+    if not left.language or not right.language:
+        return Path(left.file_path).suffix == Path(right.file_path).suffix
+    return left.language == right.language or {left.language, right.language} <= _WEB
+
+
 class RetrievalMixin:
     """Mixin providing retrieval and search methods for ChatbotQueryService."""
+
+    # Symbol name to positions in ``symbol_records``, built on first use.
+    _definitions: dict[str, list[int]] | None = None
+
+    @cached_property
+    def _classes(self) -> dict[str, list[Any]]:
+        return {}
+
+    @cached_property
+    def _imports(self) -> dict[str, dict[str, str]]:
+        return {}
 
     def retrieve_context(
         self,
@@ -31,6 +151,7 @@ class RetrievalMixin:
         search_question = original_question or question
 
         queries = self._expand_query(question, retrieval_cfg)
+        topic = self._previous_topic(question, history or [])
         (
             code_hits,
             artifact_hits,
@@ -42,6 +163,23 @@ class RetrievalMixin:
             search_question,
             retrieval_cfg,
         )
+
+        if topic:
+            earlier = self._search_query_batch(
+                [f"{topic}\n{question}"], f"{topic} {search_question}", retrieval_cfg
+            )
+            has_topic = bool(self._topic_words(question))
+            code_hits, artifact_hits, doc_hits, relationship_hits = (
+                # The new question decides, and what fits both moves up.
+                ranking.fuse_hits(own, before, limit=len(own) or None, weights=(1, 0.5))
+                if has_topic
+                # "And what happens then?" finds nothing useful on its own.
+                else ranking.append_hits(before, own, limit=len(before) or None)
+                for own, before in zip(
+                    (code_hits, artifact_hits, doc_hits, relationship_hits), earlier
+                )
+            )
+            max_raw_semantic_score = max(max_raw_semantic_score, earlier[4])
 
         followup_queries = self._derive_followup_queries(
             question,
@@ -59,17 +197,17 @@ class RetrievalMixin:
                     retrieval_cfg,
                 )
             )
-            code_hits = self._merge_hits(
+            code_hits = ranking.append_hits(
                 code_hits,
                 followup_code,
                 limit=self._candidate_top_k("code", retrieval_cfg),
             )
-            artifact_hits = self._merge_hits(
+            artifact_hits = ranking.append_hits(
                 artifact_hits,
                 followup_artifact,
                 limit=self._candidate_top_k("artifact", retrieval_cfg),
             )
-            doc_hits = self._merge_hits(
+            doc_hits = ranking.append_hits(
                 doc_hits,
                 followup_doc,
                 limit=max(
@@ -77,7 +215,7 @@ class RetrievalMixin:
                     retrieval_cfg["top_k_docs"],
                 ),
             )
-            relationship_hits = self._merge_hits(
+            relationship_hits = ranking.append_hits(
                 relationship_hits,
                 followup_relationship,
                 limit=self._candidate_top_k("relationship", retrieval_cfg),
@@ -101,7 +239,7 @@ class RetrievalMixin:
             relationship_hits,
             retrieval_cfg,
         )
-        code_hits = self._stitch_code_hits(search_question, code_hits, retrieval_cfg)
+        code_hits = self._place_code_hits(search_question, code_hits, retrieval_cfg)
         return {
             "code_hits": code_hits[: retrieval_cfg["top_k_code"]],
             "artifact_hits": artifact_hits[: retrieval_cfg["top_k_artifact"]],
@@ -113,6 +251,20 @@ class RetrievalMixin:
             # OOD detection in query().  Graph-expansion hits excluded intentionally.
             "max_raw_semantic_score": max_raw_semantic_score,
         }
+
+    def _previous_topic(self, question: str, history: list[dict[str, str]]) -> str:
+        """The last question, when this one cannot be understood without it."""
+        words = re.findall(r"[a-z']+", question.lower())
+        refers_back = _REFERS_BACK & set(words) or len(words) <= 4
+        if not refers_back or self._query_signals([question])["identifier_like"]:
+            return ""
+        asked = [m.get("content", "") for m in history if m.get("role") == "user"]
+        return asked[-1].strip()[:500] if asked else ""
+
+    def _topic_words(self, question: str) -> set[str]:
+        """Words that say what a question is about, unlike "how is it done"."""
+        tokens = self._query_signals([question])["tokens"]
+        return {w for w in tokens if w not in _REFERS_BACK and w not in _GENERAL_WORDS}
 
     def _multi_query_search(
         self,
@@ -138,17 +290,8 @@ class RetrievalMixin:
                 if cid not in best or hit.score > best[cid].score:
                     best[cid] = hit
 
-        merged = sorted(best.values(), key=lambda h: h.score, reverse=True)
-        merged.sort(
-            key=lambda hit: (
-                self._evidence_priority(
-                    hit.record, self._question_support_profile(question)
-                ),
-                hit.score,
-            ),
-            reverse=True,
-        )
-        return merged[:top_k]
+        del question
+        return sorted(best.values(), key=lambda h: h.score, reverse=True)[:top_k]
 
     def _lexical_search(
         self,
@@ -185,15 +328,7 @@ class RetrievalMixin:
                 if chunk_id in by_chunk_id
             ]
             if hits:
-                profile = self._question_support_profile(question)
-                hits.sort(
-                    key=lambda hit: (
-                        self._evidence_priority(hit.record, profile),
-                        hit.score,
-                    ),
-                    reverse=True,
-                )
-                return hits[:candidate_limit]
+                return hits  # Already in the order of the keyword index.
 
         hits: list[RetrievedChunk] = []
         for record in records:
@@ -202,25 +337,22 @@ class RetrievalMixin:
                 continue
             hits.append(RetrievedChunk(record=record, score=score))
 
-        profile = self._question_support_profile(question)
-        hits.sort(
-            key=lambda hit: (self._evidence_priority(hit.record, profile), hit.score),
-            reverse=True,
-        )
+        hits.sort(key=lambda hit: hit.score, reverse=True)
         return hits[:candidate_limit]
 
     @staticmethod
     def _sqlite_match_query(query_signals: dict[str, Any]) -> str:
-        terms = []
-        for term in sorted(
-            set(query_signals.get("exact_terms", set()))
-            | set(query_signals.get("tokens", set()))
-        ):
+        """Every useful word of the question. The index weighs rare ones higher."""
+        terms: dict[str, None] = {}
+        for term in [
+            *query_signals.get("exact_terms", ()),
+            *query_signals.get("tokens", ()),
+        ]:
             cleaned = re.sub(r"[^A-Za-z0-9_./-]+", " ", str(term)).strip()
-            for part in cleaned.split():
+            for part in cleaned.replace('"', "").split():
                 if len(part) >= 2:
-                    terms.append(part.replace('"', ""))
-        return " OR ".join(f'"{term}"' for term in terms[:8])
+                    terms[part] = None
+        return " OR ".join(f'"{term}"' for term in list(terms)[:32])
 
     def _query_signals(self, questions: list[str]) -> dict[str, Any]:
         token_set: set[str] = set()
@@ -380,25 +512,24 @@ class RetrievalMixin:
             question,
             candidate_top_k_relationship,
         )
-        code_hits = self._merge_hits(
-            semantic_symbol_hits,
+        code_hits = ranking.fuse_hits(
             semantic_code_hits,
-            lexical_symbol_hits,
+            semantic_symbol_hits,
             lexical_code_hits,
+            lexical_symbol_hits,
             limit=candidate_top_k_code,
         )
-        artifact_hits = self._merge_hits(
+        artifact_hits = ranking.fuse_hits(
             semantic_artifact_hits,
             lexical_artifact_hits,
             limit=candidate_top_k_artifact,
         )
-        doc_hits = self._merge_hits(
-            semantic_doc_summary_hits,
-            semantic_doc_full_hits,
-            semantic_repo_doc_hits,
-            lexical_doc_summary_hits,
-            lexical_doc_full_hits,
-            lexical_repo_doc_hits,
+        doc_hits = ranking.fuse_documents(
+            [
+                (semantic_doc_summary_hits, lexical_doc_summary_hits),
+                (semantic_doc_full_hits, lexical_doc_full_hits),
+                (semantic_repo_doc_hits, lexical_repo_doc_hits),
+            ],
             limit=max(candidate_top_k_docs * 2, retrieval_cfg["top_k_docs"]),
         )
         semantic_relationship_hits = self._multi_query_search(
@@ -409,7 +540,7 @@ class RetrievalMixin:
             vector_index=self.relationship_index,
             question=question,
         )
-        relationship_hits = self._merge_hits(
+        relationship_hits = ranking.fuse_hits(
             semantic_relationship_hits,
             lexical_relationship_hits,
             limit=candidate_top_k_relationship,
@@ -540,7 +671,7 @@ class RetrievalMixin:
                     candidate_doc_urls.append(normalized)
 
         max_files = retrieval_cfg.get("graph_neighbor_max_files", 6)
-        code_hits = self._merge_hits(
+        code_hits = ranking.append_hits(
             code_hits,
             self._expand_hits_by_file(
                 candidate_files[:max_files],
@@ -552,7 +683,7 @@ class RetrievalMixin:
             ),
             limit=self._candidate_top_k("code", retrieval_cfg),
         )
-        artifact_hits = self._merge_hits(
+        artifact_hits = ranking.append_hits(
             artifact_hits,
             self._expand_hits_by_file(
                 candidate_files[:max_files],
@@ -564,7 +695,7 @@ class RetrievalMixin:
             ),
             limit=self._candidate_top_k("artifact", retrieval_cfg),
         )
-        relationship_hits = self._merge_hits(
+        relationship_hits = ranking.append_hits(
             relationship_hits,
             self._expand_hits_by_file(
                 candidate_files[:max_files],
@@ -583,7 +714,7 @@ class RetrievalMixin:
             ),
             limit=self._candidate_top_k("relationship", retrieval_cfg),
         )
-        doc_hits = self._merge_hits(
+        doc_hits = ranking.append_hits(
             doc_hits,
             self._expand_doc_hits(
                 candidate_doc_paths,
@@ -675,22 +806,8 @@ class RetrievalMixin:
 
     def _question_support_profile(self, question: str) -> dict[str, Any]:
         lower = question.lower()
-        supporting_requested = any(
-            token in lower
-            for token in (
-                "test",
-                "tests",
-                "fixture",
-                "fixtures",
-                "example",
-                "examples",
-                "generated",
-                "mock",
-                "spec",
-                "playwright",
-                "cypress",
-            )
-        )
+        # Whole words: "special" is not "spec", and "latest" is not "test".
+        supporting_requested = bool(_ABOUT_TESTS.search(lower))
         framework_mentions = re.findall(
             r"\b(falcon|django|express|fastify|laravel|vue|go)\b",
             lower,
@@ -1104,13 +1221,14 @@ class RetrievalMixin:
         code_hits: list[RetrievedChunk],
         retrieval_cfg: dict[str, Any],
     ) -> list[RetrievedChunk]:
+        """Chunks right before and after the best matches."""
         if not retrieval_cfg.get("stitch_adjacent_code_chunks", True) or not code_hits:
-            return code_hits
+            return []
 
         query_signals = self._query_signals([question])
         per_hit = max(0, retrieval_cfg.get("stitch_max_adjacent_chunks", 2))
         if per_hit == 0:
-            return code_hits
+            return []
 
         selected_ids = {hit.record.chunk_id for hit in code_hits}
         stitched: list[RetrievedChunk] = []
@@ -1120,10 +1238,132 @@ class RetrievalMixin:
             stitched.extend(
                 self._adjacent_code_hits(hit, per_hit=per_hit, exclude_ids=selected_ids)
             )
-        return self._merge_hits(
-            code_hits,
-            stitched,
-            limit=self._candidate_top_k("code", retrieval_cfg),
+        return stitched
+
+    def _place_code_hits(
+        self,
+        question: str,
+        code_hits: list[RetrievedChunk],
+        retrieval_cfg: dict[str, Any],
+    ) -> list[RetrievedChunk]:
+        """Best matches first, then the code they depend on, then the other matches."""
+        matches = ranking.spread_over_files(code_hits, _CHUNKS_PER_FILE)
+        count = _MATCHES_FIRST
+        linked = self._called_code_hits(question, matches[:4], _CALLED_CHUNKS)
+        linked += self._stitch_code_hits(question, matches, retrieval_cfg)[:3]
+        placed = ranking.append_hits(matches[:count], linked)
+        return ranking.append_hits(placed, matches[count:])
+
+    def _called_code_hits(
+        self, question: str, hits: list[RetrievedChunk], limit: int
+    ) -> list[RetrievedChunk]:
+        """Definitions of functions that the best matches call.
+
+        Without them the model guesses what a call does. A name counts only when the
+        repository defines it once, or once in the class that is written before it.
+        """
+        words = set(re.findall(r"[a-z0-9]+", question.lower()))
+        shown = [
+            (h.record.file_path, h.record.start_line, h.record.end_line) for h in hits
+        ]
+        found: dict[int, tuple[tuple[bool, int, int], float]] = {}
+        for place, hit in enumerate(hits):
+            if ranking.is_low_trust(hit.record):
+                continue
+            for order, (owner, name) in enumerate(_calls_in(hit.record.text)):
+                index = self._definition_of(owner, name, hit.record)
+                if index is None or index in found:
+                    continue
+                record = self.symbol_records[index]
+                if any(
+                    path == record.file_path
+                    and start <= record.start_line
+                    and record.end_line <= end
+                    for path, start, end in shown
+                ):
+                    continue
+                parts = set(re.findall(r"[a-z0-9]+", name.lower()))
+                found[index] = ((not parts & words, place, order), hit.score)
+        best = sorted(found, key=lambda index: found[index][0])[:limit]
+        return [
+            RetrievedChunk(
+                record=self.symbol_records[index],
+                score=max(0.1, found[index][1] - 0.05),
+            )
+            for index in best
+        ]
+
+    def _definition_of(self, owner: str, name: str, caller: Any) -> int | None:
+        """The one definition that a call can mean, or None when that is not certain.
+
+        ``owner`` is what stands before the dot. It has to be the class, the module or
+        the object itself, because "client.get()" can be any "get".
+        """
+        if self._definitions is None:
+            self._definitions = {}
+            for index, record in enumerate(self.symbol_records):
+                if record.symbol_names and not ranking.is_low_trust(record):
+                    symbol = record.symbol_names[0]
+                    self._definitions.setdefault(symbol, []).append(index)
+                    if _symbol_kind(record) not in {"method", "function"}:
+                        plain = symbol.replace("_", "").lower()
+                        self._classes.setdefault(plain, []).append(record)
+        records = self.symbol_records
+        found = [
+            index
+            for index in self._definitions.get(name, [])
+            if _same_language(records[index], caller)
+        ]
+        if not found:
+            return None
+        if owner in _SELF:
+            found = [i for i in found if records[i].file_path == caller.file_path]
+            return found[0] if len(found) == 1 else None
+        # A bare call is never a method.
+        plain_functions = [
+            i
+            for i in found
+            if _symbol_kind(records[i]) != "method"
+            and (not owner or owner in _module_names(records[i].file_path))
+            and self._can_reach(caller, owner or name, records[i])
+        ]
+        if not owner:
+            found = plain_functions
+        else:
+            classes = self._classes.get(owner.replace("_", "").lower(), [])
+            found = [
+                i
+                for i in found
+                if i in plain_functions
+                or any(
+                    c.file_path == records[i].file_path
+                    and c.start_line < records[i].start_line <= c.end_line
+                    for c in classes
+                )
+            ]
+        return found[0] if len(found) == 1 else None
+
+    def _can_reach(self, caller: Any, name: str, definition: Any) -> bool:
+        """True when a file defines a name itself or imports it from the right place.
+
+        "run()" after "from subprocess import run" is not the "run" of this repository.
+        """
+        if caller.file_path == definition.file_path:
+            return True
+        if caller.language not in {"python", *_WEB}:
+            return True  # Other languages see their package without an import.
+        if caller.file_path not in self._imports:
+            text = getattr(self, "source_archive", {}).get(caller.file_path, "")
+            self._imports[caller.file_path] = _imported_names(text)
+        source = self._imports[caller.file_path].get(name)
+        if source is None:
+            return False
+        target = Path(definition.file_path)
+        places = {target.stem, *target.parts[:-1]}
+        last = re.split(r"[./]", source.rstrip("./"))[-1]
+        # "from . import ranking" names the folder of the file itself.
+        return (
+            last in places if last else target.parent == Path(caller.file_path).parent
         )
 
     def _adjacent_code_hits(

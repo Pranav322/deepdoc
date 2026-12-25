@@ -145,11 +145,15 @@ def test_ranking_dispatches_through_service_hooks(tmp_path, enabled):
             service,
             "_evidence_priority",
             side_effect=lambda record, profile: (
-                20 if record.chunk_id == "preferred" else 0
+                100 if record.chunk_id == "preferred" else 0
             ),
         ),
     ):
-        ranked, *_ = service._rerank("login", hits, [], [], [], {"rerank": enabled})
-        assert ranked == hits[::-1]
+        code, _, docs, _ = service._rerank(
+            "login", hits, [], [] if enabled else hits, [], {"rerank": enabled}
+        )
+        # Code keeps the order of the search when no model has scored it.
+        assert code == (hits[::-1] if enabled else hits)
+        assert docs == ([] if enabled else hits[::-1])
         assert balance.call_count == int(enabled)
-        assert sort.call_count == (0 if enabled else 4)
+        assert sort.call_count == (0 if enabled else 2)

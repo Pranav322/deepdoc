@@ -188,6 +188,9 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   fast) and `fastembed` (accurate, slow). Similarity limits belong to a model; measure
   them before you change the default.
 - `evidence[]` is source proof (path plus line range). `references[]` is docs only.
+- Search lists are combined by place (`ranking.fuse_hits`), never by raw score:
+  similarities and keyword scores are on different scales. Hits found through others
+  (called functions, neighbours, follow-ups) are appended and never displace a match.
 - `_prompt_evidence()` numbers the passages once, before the prompt. Never renumber or
   filter them afterwards; hiding a card must keep the other IDs. Deep mode does the same
   in `research_log.py`. Answer checks live in `grounding.py`: try changes on real answers,

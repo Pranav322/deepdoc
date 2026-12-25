@@ -31,6 +31,16 @@ The automated release workflow reads the section that matches the version in
 
 - Pages leave out what is unknown. They are no longer told to say that something is "not shown in the snippet" or "directly grounded".
 
+### Chatbot search
+
+- Search finds the right code more often, with the same index. Results of the different searches are combined by their place. Scores on different scales were compared before, so weak matches and neighbouring files could push out the best ones.
+- The functions that the best matches call come with them, also from another file. An answer could assume that such a function changes nothing.
+- Relevance decides the order of code and config. The kind of a file, such as core or supporting, came first before.
+- Tests and examples come a little later than product code, but stay in the results, because some behaviour is only visible in a test. A question with a word like "special" or "latest" no longer counts as one about specs or tests.
+- A short follow-up such as "and what happens then?" searches with the previous question. A question that names its own topic comes first.
+- Page summaries, pages and other documents take turns in the results, and the best keyword matches among them are kept. A command that is written in one document only is found.
+- All words of a long question are searched. Only the first eight in alphabetical order were.
+
 ### Chatbot answers
 
 - The Ask page shows the checked answer. It kept the first draft on screen when the check had corrected it, sent that draft along with follow-up questions, and could load forever when no text was streamed.

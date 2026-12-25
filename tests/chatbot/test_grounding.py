@@ -460,6 +460,19 @@ def test_deep_mode_forgets_what_did_not_fit(tmp_path) -> None:
     assert [e["file_path"] for e in result["evidence"]] == ["shop/cart.py"]
 
 
+def test_a_file_that_a_passage_names_can_be_named(tmp_path) -> None:
+    answer = (
+        "`total` [E2]. CI is `.github/workflows/test.yml`, also `ci/test.yml` [E1]."
+    )
+    hits = [_hit("Makefile"), _hit("shop/cart.py")]
+    hits[0].record.text = "test: # see .github/workflows/test.yml"
+    service = _service(tmp_path, _Chat(answer), hits)
+    service.source_archive = {}
+    result = service.query("How is it tested?")
+    assert result["answer"] == answer
+    assert not grounding.names_file("see mytax.py and tax.pyc", "shop/tax.py")
+
+
 def test_a_refusal_after_correction_keeps_its_diagnostics(tmp_path) -> None:
     chat = _Chat("It is 9000.", "The sources do not mention it.")
     result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("What LIMIT?")

@@ -114,6 +114,12 @@ def same_file(left: str, right: str) -> bool:
     return left == right or left.endswith(f"/{right}") or right.endswith(f"/{left}")
 
 
+def names_file(text: Any, path: str) -> bool:
+    """True when a text contains the name of a file, with or without its folder."""
+    name = re.escape(path.replace("\\", "/").rsplit("/", 1)[-1])
+    return bool(re.search(rf"(?<![\w.-]){name}(?![\w-])", str(text or ""), re.I))
+
+
 def cited_ids(text: str) -> set[str]:
     """IDs in brackets, with whatever else a model writes between them.
 
@@ -285,8 +291,12 @@ def citation_errors(
         if not items:
             continue  # Unknown IDs and documents are checked elsewhere.
         if not any(
-            same_file(str(item.get("file_path")), citation.path)
-            and (not citation.start or _within(citation, item))
+            (
+                same_file(str(item.get("file_path")), citation.path)
+                and (not citation.start or _within(citation, item))
+            )
+            # "`mkdocs.yml` lists `license.md` [E9]": the passage names the file.
+            or (not citation.start and names_file(item.get("snippet"), citation.path))
             for item in items
         ):
             lines = f":{citation.start}-{citation.end}" if citation.start else ""
@@ -461,6 +471,7 @@ __all__ = [
     "correct_line_numbers",
     "explain",
     "is_small_talk",
+    "names_file",
     "needs_sources",
     "opens_with_refusal",
     "same_file",

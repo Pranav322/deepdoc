@@ -1068,7 +1068,7 @@ class AnswerMixin:
             for path in source_refs
             if path not in evidence_paths
             # A passage can name another file, and so can an answer about it.
-            and path not in shown_text
+            and not grounding.names_file(shown_text, path)
             and not any(
                 item.endswith(f"/{path}") or path.endswith(f"/{item}")
                 for item in evidence_paths
@@ -1081,7 +1081,7 @@ class AnswerMixin:
         docs_as_proof = sorted(
             path
             for path in doc_refs
-            if path not in shown_text
+            if not grounding.names_file(shown_text, path)
             and not (
                 path in reference_paths
                 or any(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import re
 from typing import Any
 
 
@@ -22,20 +23,46 @@ class ResearchLog:
         self._is_source = is_source or (
             lambda row: bool(row["file_path"]) and row["kind"] != "relationship"
         )
-        self.passages: list[dict[str, Any]] = []
-        self.documents: dict[str, str] = {}
-        self.hits: list[Any] = []
+        self._passages: list[dict[str, Any]] = []
+        self._documents: dict[str, str] = {}
+        # What was shown of each document, by its ID.
+        self.document_texts: dict[str, str] = {}
+        self._hits: list[tuple[Any, str]] = []
+        self._shown: set[str] = set()
         self._ids: dict[tuple[str, int, int], str] = {}
+
+    def mark_shown(self, prompt: str) -> None:
+        """Remember what is in a prompt. The rest did not fit, so it proves nothing."""
+        self._shown.update(re.findall(r"^\[([ED]\d+)\] ", prompt, re.MULTILINE))
+
+    @property
+    def passages(self) -> list[dict[str, Any]]:
+        return [p for p in self._passages if p["evidence_id"] in self._shown]
+
+    @property
+    def documents(self) -> dict[str, str]:
+        return {
+            p: label for p, label in self._documents.items() if label in self._shown
+        }
+
+    @property
+    def hits(self) -> list[Any]:
+        return [hit for hit, label in self._hits if not label or label in self._shown]
 
     def show_hit(self, hit: Any, max_chars: int = 0) -> str:
         """Text of a search result for the prompt, with its ID and location."""
+        text = self._text_of(hit, max_chars)
+        label = re.match(r"\[([ED]\d+)\] ", text)
+        if not any(seen is hit for seen, _ in self._hits):
+            self._hits.append((hit, label[1] if label else ""))
+        return text
+
+    def _text_of(self, hit: Any, max_chars: int) -> str:
         record = getattr(hit, "record", hit)
         path = str(getattr(record, "file_path", "") or "")
         text = str(getattr(record, "text", "") or "")
         start = int(getattr(record, "start_line", 0) or 0)
         end = int(getattr(record, "end_line", 0) or 0)
-        if not any(seen is hit for seen in self.hits):
-            self.hits.append(hit)
         row = {
             "kind": str(getattr(record, "kind", "") or "code"),
             "file_path": path,
@@ -58,7 +85,10 @@ class ResearchLog:
         return f"From `{path or 'unknown'}` (no ID, so do not cite it):\n{text}"
 
     def _show_document(self, path: str, text: str) -> str:
-        label = self.documents.setdefault(path, f"D{len(self.documents) + 1}")
+        label = self._documents.setdefault(path, f"D{len(self._documents) + 1}")
+        before = self.document_texts.get(label, "")
+        if text not in before:
+            self.document_texts[label] = f"{before}\n{text}".strip()
         return f"[{label}] document {path}\n{text}"
 
     def show_lines(
@@ -92,8 +122,8 @@ class ResearchLog:
             return self._show_document(path, "\n".join(lines))
         key = (path, start, end)
         if key not in self._ids:
-            self._ids[key] = f"E{len(self.passages) + 1}"
-            self.passages.append(
+            self._ids[key] = f"E{len(self._passages) + 1}"
+            self._passages.append(
                 {
                     "kind": "code",
                     "score": 1.0,

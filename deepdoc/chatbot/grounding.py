@@ -7,8 +7,10 @@ by ":" and details. ``explain`` turns it into an instruction for the correction 
 from __future__ import annotations
 
 import builtins
+from collections.abc import Container
 from dataclasses import dataclass
 from http import HTTPStatus
+from math import prod
 import re
 from typing import Any
 
@@ -28,6 +30,7 @@ _CITED_AFTER = re.compile(
 _CITED_BEFORE = re.compile(
     rf"(?P<ids>{_GROUP})[ \t]?[(:][ \t]?[`*]{{0,3}}{_LOCATION}(?![\w/])", re.IGNORECASE
 )
+_ID_ON_THE_LEFT = re.compile(rf"({_GROUP})[ \t]?[`*]{{0,3}}$", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", re.MULTILINE | re.DOTALL)
 # The whole message, so that "Hey, what is the limit?" is still a question.
 _SMALL_TALK = re.compile(
@@ -113,6 +116,57 @@ def same_file(left: str, right: str) -> bool:
     return left == right or left.endswith(f"/{right}") or right.endswith(f"/{left}")
 
 
+def names_file(text: Any, path: str, existing: Container[str] = ()) -> bool:
+    """True when a text names this file.
+
+    An answer that gives a folder needs that folder in the text. Where the text only has
+    "cart.py", any "payments/cart.py" could be made up, so then the file has to exist, or
+    the text has to name the folder on its own, as in ``Path(".state") / "ledger.json"``.
+    """
+    text = str(text or "")
+    path = path.replace("\\", "/").removeprefix("./")
+    folder, _, name = path.rpartition("/")
+    written = re.findall(
+        rf"[\w.@$/-]*(?<![\w.-]){re.escape(name)}(?![\w-])", text, re.IGNORECASE
+    )
+    if not folder:
+        return bool(written)
+    if any("/" in w.strip("/") and same_file(w.lower(), path.lower()) for w in written):
+        return True
+    only_name = any("/" not in w.strip("/") for w in written)
+    return only_name and (
+        path in existing
+        or bool(re.search(rf"[\"']{re.escape(folder)}/?[\"']", text, re.IGNORECASE))
+    )
+
+
+def without_commands(text: str) -> str:
+    """Blank out code blocks and inline commands, but keep file names in backticks.
+
+    "`python manage.py migrate`" is something to type, "`shop/cart.py:3`" is a place.
+    """
+
+    def blank(span: re.Match[str]) -> str:
+        rest = re.sub(_IDS, "", re.sub(_LOCATION, "", span[1], flags=re.I), flags=re.I)
+        is_command = re.search(r"\s", span[1].strip()) and re.search(r"\w", rest)
+        return " " * len(span[0]) if is_command else span[0]
+
+    return re.sub(r"`([^`\n]*)`", blank, _blank_code(text))
+
+
+def scripts_to_run(text: str) -> list[str]:
+    """Files in a folder that an answer tells the reader to run.
+
+    Other paths in commands can be anything, such as a file that the command creates.
+    """
+    found = re.findall(
+        r"\b(?:python3?|node|bash|sh|ruby|php|go run|deno run)\s+(?:\./)?"
+        r"((?:[\w.-]+/)+[\w.-]+\.\w+)",
+        text,
+    )
+    return [path for path in dict.fromkeys(found) if not path.startswith("path/to/")]
+
+
 def cited_ids(text: str) -> set[str]:
     """IDs in brackets, with whatever else a model writes between them.
 
@@ -186,17 +240,30 @@ class Citation:
     span: tuple[int, int]
 
 
+def _blank_code(text: str) -> str:
+    return _FENCE.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+
+
 def citations(answer: str) -> list[Citation]:
     """File locations that stand next to an ID."""
+    # Code and commands are not citations. Blanks keep the positions of the rest.
+    answer = without_commands(answer)
     found: list[Citation] = []
     for group in re.finditer(_IDS, answer, re.IGNORECASE):
         for match in re.finditer(_LOCATION, group[0], re.IGNORECASE):
             offset = group.start()
+            # "[E1: a.py:3; E2: b.py:6]": each file goes with the ID in its own part.
+            part = next(
+                p[0]
+                for p in re.finditer(r"[^;,\[\]]+", group[0])
+                if p.start() <= match.start() < p.end()
+            )
+            own_ids = cited_ids(f"[{part}]") or cited_ids(group[0])
             start = int(match["start"] or 0)
             last = match.end("end") if match["end"] else match.end("start")
             found.append(
                 Citation(
-                    ids=tuple(sorted(cited_ids(group[0]))),
+                    ids=tuple(sorted(own_ids)),
                     path=match[1],
                     start=start,
                     end=int(match["end"] or start),
@@ -213,12 +280,16 @@ def citations(answer: str) -> list[Citation]:
             path_at = match.span(1) if pattern is _CITED_AFTER else match.span(2)
             if any(c.span[0] < path_at[1] and path_at[0] < c.span[1] for c in found):
                 continue  # "`a.py` [E1] (`b.py` [E2])": b.py has its own ID.
+            # "[E2] `a.py:3`, [E1] `b.py:6`": some answers put the ID first, and between
+            # two IDs either one can be meant.
+            left = _ID_ON_THE_LEFT.search(answer[: path_at[0]])
+            before = cited_ids(left[1]) if left else set()
             start = int(match["start"] or 0)
             end = int(match["end"] or start)
             last = match.end("end") if match["end"] else match.end("start")
             found.append(
                 Citation(
-                    ids=tuple(sorted(cited_ids(match["ids"]))),
+                    ids=tuple(sorted(cited_ids(match["ids"]) | before)),
                     path=answer[slice(*path_at)],
                     start=start,
                     end=end,
@@ -254,6 +325,8 @@ def correct_line_numbers(answer: str, evidence: list[dict[str, Any]]) -> str:
 
 
 def _within(citation: Citation, item: dict[str, Any]) -> bool:
+    if item.get("is_document"):
+        return True  # Documents have no line numbers in the prompt.
     first, last = int(item.get("start_line") or 0), int(item.get("end_line") or 0)
     return first <= citation.start <= citation.end <= last
 
@@ -269,13 +342,20 @@ def citation_errors(
         if not items:
             continue  # Unknown IDs and documents are checked elsewhere.
         if not any(
-            same_file(str(item.get("file_path")), citation.path)
-            and (not citation.start or _within(citation, item))
+            (
+                same_file(str(item.get("file_path")), citation.path)
+                and (not citation.start or _within(citation, item))
+            )
+            # "`mkdocs.yml` lists `license.md` [E9]": the passage names the file.
+            or (
+                not citation.start
+                and names_file(item.get("snippet"), citation.path, line_counts)
+            )
             for item in items
         ):
             lines = f":{citation.start}-{citation.end}" if citation.start else ""
             mismatched.append(f"{'/'.join(citation.ids)}={citation.path}{lines}")
-    for match in re.finditer(_LOCATION, answer, re.IGNORECASE):
+    for match in re.finditer(_LOCATION, _blank_code(answer), re.IGNORECASE):
         total = line_counts.get(match[1].removeprefix("./"), 0)
         last = int(match["end"] or match["start"] or 0)
         if total and last > total:
@@ -359,9 +439,6 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
                 or bool(last and last in known)
                 or _known_expression(plain, known, numbers | _results_in(block))
             )
-            if bracket and is_known:
-                # "`total([10, 20])` gives 30" is worked out from the cited code.
-                example |= bool(cited) and bool(re.search(r"\d", arguments))
             if (
                 len(plain) > 2
                 and not is_known
@@ -412,6 +489,11 @@ def _results_in(text: str) -> set[float]:
             results.add(round(a * b, 6))
         elif b:
             results.add(round(a / b, 6))
+    # "`total([10, 20])` gives 30"
+    for arguments in re.findall(r"\w\(([^()]*)\)", text):
+        values = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", arguments)]
+        if len(values) > 1:
+            results |= {round(sum(values), 6), round(prod(values), 6)}
     return results
 
 
@@ -443,9 +525,12 @@ __all__ = [
     "correct_line_numbers",
     "explain",
     "is_small_talk",
+    "names_file",
     "needs_sources",
     "opens_with_refusal",
     "same_file",
+    "scripts_to_run",
     "standard_ids",
     "unsupported_values",
+    "without_commands",
 ]

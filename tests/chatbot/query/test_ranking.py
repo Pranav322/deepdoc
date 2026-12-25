@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from deepdoc.chatbot import ranking
+from deepdoc.chatbot.deep_research import _in_order
 from deepdoc.chatbot.persistence import save_corpus, save_source_archive
 from deepdoc.chatbot.retrieval_mixin import _calls_in, _imported_names
 from deepdoc.chatbot.service import ChatbotQueryService
@@ -278,6 +279,40 @@ def test_the_only_document_with_a_command_is_kept() -> None:
     ids = _ids(ranking.fuse_documents(kinds, 24))
     assert ids[0] == "command" and len(ids) == 24
     assert {"sum0", "page0", "other0", "doc0"} <= set(ids[:8])
+
+
+def test_self_means_the_class_around_the_call(service) -> None:
+    def symbol(name, kind, start, end):
+        record = _hit(name, path="a.py", start=start, end=end).record
+        record.symbol_names, record.metadata = [name], {"symbol_kind": kind}
+        return record
+
+    records = [
+        symbol("Cart", "class", 1, 9),
+        symbol("total", "method", 2, 5),
+        symbol("add", "method", 6, 8),
+        symbol("Tax", "class", 20, 30),
+        symbol("rate", "method", 21, 24),
+    ]
+    service.symbol_records, service._definitions = records, None
+    assert service._definition_of("self", "add", records[1]) == 2
+    assert service._definition_of("self", "rate", records[1]) is None
+
+
+def test_code_found_by_a_follow_up_search_gets_a_place(service) -> None:
+    hits = [_hit(f"m{n}", path=f"m{n}.py", start=1, end=9) for n in range(30)]
+    later = _hit("later", path="later.py", start=1, end=9)
+    cfg = service._retrieval_profile("deep")
+    ids = _ids(service._place_code_hits("q", hits, cfg, [later]))
+    assert ids[:8] == [f"m{n}" for n in range(8)] and ids[8] == "later"
+
+
+def test_deep_mode_keeps_the_order_of_the_search() -> None:
+    code = [_hit(f"c{n}", 0.1 * n) for n in range(4)]
+    docs = [_hit("d0", 9.0), _hit("d1", 8.0)]
+    first = {"code_hits": code, "doc_hits": docs}
+    ids = _ids(_in_order([first, {"code_hits": [_hit("c3", 0.3)]}, None]))
+    assert ids == ["c3", "c0", "d0", "c1", "c2", "d1"]
 
 
 def test_every_word_of_a_long_question_is_searched(service) -> None:

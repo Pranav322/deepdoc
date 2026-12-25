@@ -35,6 +35,11 @@ EVIDENCE = [
         ("Limit is 5 [E1] - `shop/tax.py` sets the rate [E2].", ""),
         ("1. Limit is 5 [E1]\n2. `shop/tax.py`\n[E1] is the cart", ""),
         ("The limit is 5 [E1]: `shop/tax.py:6`", "E1=shop/tax.py:6-6"),
+        ("Set in [E2] `shop/tax.py:6`, [E1] `shop/cart.py:3`.", ""),
+        (
+            "Set in [E3] `shop/tax.py:6`, [E1] `shop/cart.py:3`.",
+            "E1/E3=shop/tax.py:6-6",
+        ),
         ("The limit is 5 [E1] (`shop/tax.py:99999`).", "E1=shop/tax.py:99999-99999"),
         ("The limit is 5 `shop/tax.py` [E1].", "E1=shop/tax.py"),
         ("The limit is 5 `shop/cart.py:45` [E1].", "E1=shop/cart.py:45-45"),
@@ -112,7 +117,8 @@ def test_declining_is_about_the_whole_answer(answer, declines) -> None:
 def test_true_values_in_another_notation_are_accepted(answer) -> None:
     shown = "FACTOR = .5\ntimedelta(hours=1)\nraise NotFound()\ndef total(items): ..."
     assert grounding.unsupported_values(answer, shown) == []
-    assert grounding.unsupported_values("`total([10])` gives 9000.", shown) == ["9000"]
+    for claim in ("`total([10])` gives 9000.", "Sum [E1].\n\n`total([1, 2])` is 9000."):
+        assert grounding.unsupported_values(claim, shown) == ["9000"]
 
 
 def test_small_talk_and_questions_need_no_source() -> None:
@@ -367,6 +373,10 @@ def test_ids_are_read_in_every_usual_format(text, ids) -> None:
         ("`shop/tax.py` is not used [E1: shop/cart.py:3].", ""),
         ("5 [E1: shop/tax.py:6].", "E1=shop/tax.py:6-6"),
         ("5 [shop/tax.py:6 E1].", "E1=shop/tax.py:6-6"),
+        ("5 [E1: shop/tax.py:6; E2: shop/tax.py:6].", "E1=shop/tax.py:6-6"),
+        ("```\nshop/tax.py:6 [E1]\n```", ""),
+        ("Start it with `run -- python foo.py` [E1].", ""),
+        ("It is in `shop/tax.py:6 [E1]`.", "E1=shop/tax.py:6-6"),
         ("5 `shop/tax.py:6` [E1 and E3].", "E1/E3=shop/tax.py:6-6"),
     ],
 )
@@ -404,20 +414,157 @@ def test_a_part_of_a_number_is_not_the_number() -> None:
     assert grounding.unsupported_values("The limit is 15.", "LIMIT = 1500") == ["15"]
 
 
-def test_a_new_id_never_repeats_one_after_a_gap(tmp_path) -> None:
-    service = _service(tmp_path, _Chat(), [_hit("shop/cart.py")])
-    evidence = service._prompt_evidence([_hit("shop/cart.py")], [])
-    evidence[0].id = "E10"
-    response = {
-        "answer": "`shop/cart.py:1` [E10] and `shop/tax.py:1`.",
-        "prompt_evidence": evidence,
-    }
-    response.update(service._workspace_payload("q", response, mode="fast"))
-    shown = service._apply_evidence_contract(response, mode="fast")["evidence"]
-    assert [(e["id"], e["file_path"]) for e in shown] == [
-        ("E10", "shop/cart.py"),
-        ("E11", "shop/tax.py"),
-    ]
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "The rate is set in `shop/tax.py`.",
+        "The rate is set in `shop/tax.py` [E2].",
+        "It sums [E1]. The rate is 19 in `shop/tax.py:1`.",
+    ],
+)
+def test_an_answer_cannot_bring_its_own_source(tmp_path, draft) -> None:
+    chat = _Chat(draft, draft)
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("Which rate?")
+    assert draft not in result["answer"]
+    assert [e["file_path"] for e in result["evidence"]] == ["shop/cart.py"]
+
+
+def _readme():
+    record = ChunkRecord(
+        "d", "repo_doc", "README.md", "Run it", "d", doc_path="README.md"
+    )
+    return RetrievedChunk(record, 0.9)
+
+
+@pytest.mark.parametrize(
+    ("draft", "code"),
+    [
+        ("Run it as in `docs/fake.md` [D1].", ["shop/cart.py"]),
+        ("Run it as in `docs/fake.md`.", ["shop/cart.py"]),
+        ("Start it from the admin panel.", []),
+    ],
+)
+def test_documents_are_checked_like_code(tmp_path, draft, code) -> None:
+    hits = [_hit(path) for path in code]
+    service = _service(tmp_path, _Chat(draft, draft), hits, docs=[_readme()])
+    assert draft not in service.query("How do I start it?")["answer"]
+
+
+_GUIDE = "Run `python -m unittest tests.test_mail` for `tests/test_mail.py`."
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        ("The tests in `tests/test_mail.py` [D1] run with unittest.", True),
+        ("The tests in `tests/test_mail.py` run with unittest [D1].", True),
+        ("The tests in `tests/test_fake.py` [D1] run with unittest.", False),
+        # The other document names it, so this ID is wrong.
+        ("The tests in `tests/test_mail.py` [D2] run with unittest.", False),
+    ],
+)
+@pytest.mark.parametrize("mode", ["fast", "deep"])
+def test_a_document_can_name_a_file(tmp_path, mode, answer, shown) -> None:
+    docs = [_readme(), _readme()]
+    docs[0].record.text = _GUIDE
+    docs[1].record.doc_path, docs[1].record.chunk_id = "NOTES.md", "n"
+    replies = [answer] * 2 if mode == "fast" else ["[]", *[answer] * 3]
+    service = _service(tmp_path, _Chat(*replies), [_hit("shop/cart.py")], docs=docs)
+    question = "How do I run the mail tests?"
+    result = service.query(question) if mode == "fast" else service.deep(question)
+    assert (result["answer"] == answer) is shown, result["diagnostics"]
+    assert "document_texts" not in result
+
+
+def test_deep_mode_forgets_what_did_not_fit(tmp_path) -> None:
+    def fit(**kwargs):
+        sections = dict(kwargs["required_sections"])
+        for name, parts in kwargs["optional_sections"]:
+            sections[name] = "" if "shop/tax.py" in parts[0] else parts[0]
+        return SimpleNamespace(prompt=kwargs["render_prompt"](sections))
+
+    draft = "The rate is 19 [E2]."
+    chat = _Chat("[]", "It sums [E1].", draft, draft)
+    chat.fit_prompt_sections = fit
+    service = _service(tmp_path, chat, [_hit("shop/cart.py"), _hit("shop/tax.py")])
+    result = service.deep("Which rate applies here?", max_rounds=1)
+    assert "shop/tax.py" not in chat.prompts[1]
+    assert draft not in result["answer"]
+    assert [e["file_path"] for e in result["evidence"]] == ["shop/cart.py"]
+
+
+def test_a_file_that_a_passage_names_can_be_named(tmp_path) -> None:
+    answer = "`total` [E2]. CI is `.github/workflows/test.yml`, also `test.yml` [E1]."
+    hits = [_hit("Makefile"), _hit("shop/cart.py")]
+    hits[0].record.text = "test: # see .github/workflows/test.yml"
+    service = _service(tmp_path, _Chat(answer), hits)
+    service.source_archive = {}
+    result = service.query("How is it tested?")
+    assert result["answer"] == answer
+    assert not grounding.names_file("see mytax.py and tax.pyc", "shop/tax.py")
+    assert not grounding.names_file("shop/cart.py:1-9", "legacy/cart.py")
+    state = 'Path(".state") / "ledger.json"'
+    assert grounding.names_file(state, ".state/ledger.json")
+    assert not grounding.names_file(state, "other/ledger.json")
+    assert not grounding.names_file("uses cart.py", "payments/cart.py")
+    assert grounding.names_file(
+        "uses cart.py", "payments/cart.py", {"payments/cart.py"}
+    )
+    assert grounding.names_file("in /repo/shop/cart.py", "cart.py")
+
+
+def test_an_unread_file_with_a_common_name_is_no_source(tmp_path) -> None:
+    draft = "`total` sums the items [E1]. A copy in `legacy/cart.py` returns 0."
+    result = _service(tmp_path, _Chat(draft, draft), [_hit("shop/cart.py")]).query(
+        "How?"
+    )
+    assert draft not in result["answer"]
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Refunds live in `payments/cart.py`.",
+        "Refunds live in `payments/cart.py` [E2].",
+        "Refunds are explained in `guides/README.md`.",
+        "Refunds are explained in `guides/README.md` [E2].",
+    ],
+)
+def test_a_made_up_folder_is_not_accepted(tmp_path, claim) -> None:
+    hits = [_hit("shop/cart.py"), _hit("shop/mail.py")]
+    hits[1].record.text = "# see cart.py and README.md\ndef send(order): ..."
+    draft = f"The cart sums its items [E1]. {claim}"
+    service = _service(tmp_path, _Chat(draft, draft), hits)
+    service.source_archive = {}
+    assert claim not in service.query("Where are refunds?")["answer"]
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        ("Then run `python manage.py migrate`.", True),
+        ("```bash\npython shop/mail.py\n```", True),
+        ("Run `python -m build > dist/log.json`.", True),
+        ("Run `python path/to/your_script.py`.", True),
+        ("```bash\npython scripts/refund.py\n```", False),
+        ("Run `python scripts/refund.py` to refund.", False),
+        ("It is in `scripts/migrate.py`.", False),
+        ("It is in `scripts/migrate.py:3 [E1]`.", False),
+    ],
+)
+def test_a_command_is_not_a_source(tmp_path, command, shown) -> None:
+    draft = f"`total` sums the items [E1].\n\n{command}"
+    result = _service(tmp_path, _Chat(draft, draft), [_hit("shop/cart.py")]).query(
+        "How?"
+    )
+    assert (command in result["answer"]) is shown
+
+
+def test_a_refusal_after_correction_keeps_its_diagnostics(tmp_path) -> None:
+    chat = _Chat("It is 9000.", "The sources do not mention it.")
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("What LIMIT?")
+    assert result["evidence"] == []
+    assert result["diagnostics"]["validation_retried"] is True
 
 
 def test_a_cited_document_keeps_its_title_and_link(tmp_path) -> None:
@@ -461,7 +608,10 @@ def test_research_log_labels_what_it_shows() -> None:
     hit.record.text = "File: shop/tax.py\nLines: 5-7\n\na = 1\nb = 2\nc = 3"
     hit.record.start_line, hit.record.end_line = 5, 7
     assert log.show_hit(hit, max_chars=8) == "[E2] shop/tax.py:5-5\na = 1"
-    assert [p["evidence_id"] for p in log.passages] == ["E1", "E2"]
+    assert log.passages == [] and log.documents == {} and log.hits == []
+    log.mark_shown("USER: x\n\n[E2] shop/tax.py:5-5\na = 1\n\n[D1] document README.md")
+    assert [p["evidence_id"] for p in log.passages] == ["E2"]
+    assert log.documents == {"README.md": "D1"} and log.hits == [hit]
 
 
 def test_a_cited_no_keeps_its_sources(tmp_path) -> None:
@@ -496,16 +646,16 @@ def test_deep_mode_shows_what_the_research_read(tmp_path) -> None:
     chat = _Chat(
         '["What is the rate?"]',
         '{"action": "read_file", "path": "shop/tax.py", "start": 1, "end": 40}',
-        "The rate is 19 `shop/tax.py:1-1` [E2].",
+        "The rate is 19 `shop/tax.py:1-1` [E1].",
         '{"action": "grep", "pattern": "RATE"}',
-        "RATE is 19 [E2].",
-        "The rate is 19 `shop/tax.py:1-1` [E2].",
+        "RATE is 19 [E1].",
+        "The rate is 19 `shop/tax.py:1-1` [E1].",
     )
     service = _service(tmp_path, chat, [_hit("shop/cart.py")])
     result = service.deep("What tax applies?")
     assert chat.answers == []  # No extra answer was written and thrown away.
-    assert result["answer"] == "The rate is 19 `shop/tax.py:1-1` [E2]."
-    cited = next(item for item in result["evidence"] if item["id"] == "E2")
+    assert result["answer"] == "The rate is 19 `shop/tax.py:1-1` [E1]."
+    cited = next(item for item in result["evidence"] if item["id"] == "E1")
     assert (cited["file_path"], cited["snippet"]) == ("shop/tax.py", "RATE = 19")
     assert result["diagnostics"]["validation_errors"] == []
 

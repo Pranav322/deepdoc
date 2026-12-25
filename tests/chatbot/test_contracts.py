@@ -149,11 +149,11 @@ def test_ranking_dispatches_through_service_hooks(tmp_path, enabled):
             ),
         ),
     ):
-        code, _, docs, _ = service._rerank(
-            "login", hits, [], [] if enabled else hits, [], {"rerank": enabled}
+        code, _, _, related = service._rerank(
+            "login", hits, [], [], [] if enabled else hits, {"rerank": enabled}
         )
         # Code keeps the order of the search when no model has scored it.
         assert code == (hits[::-1] if enabled else hits)
-        assert docs == ([] if enabled else hits[::-1])
+        assert related == ([] if enabled else hits[::-1])
         assert balance.call_count == int(enabled)
-        assert sort.call_count == (0 if enabled else 2)
+        assert sort.call_count == (0 if enabled else 1)

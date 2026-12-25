@@ -267,7 +267,7 @@ def rerank(
         return (
             order_code(code_hits, profile),
             order_code(artifact_hits, profile),
-            sort_group(doc_hits, profile),
+            list(doc_hits),
             sort_group(relationship_hits, profile),
         )
 

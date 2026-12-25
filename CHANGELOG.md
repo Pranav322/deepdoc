@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
-## Unreleased
+## [0.7.8] - 2026-12-25
 
 **After upgrading:** `deepdoc update` corrects endpoints on the pages it rewrites, and keeps the existing outline. Run `deepdoc generate --clean` to get the new outline. It regenerates every page.
 

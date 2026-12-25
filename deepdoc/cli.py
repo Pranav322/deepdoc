@@ -527,8 +527,8 @@ def generate(
     key_env = (llm.get("api_key_env") or "").strip()
     if (
         key_env
-        and llm.get("provider")
-        and llm.get("model")
+        and (llm.get("provider") or "").strip()
+        and (llm.get("model") or "").strip()
         and not os.environ.get(key_env)
     ):
         raise click.ClickException(

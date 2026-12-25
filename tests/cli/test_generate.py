@@ -63,7 +63,13 @@ def test_generate_reports_missing_api_key_before_starting(monkeypatch, tmp_path,
         cli.main, ["init", "--provider", "openai", "--model", "gpt-4o-mini"]
     )
     assert initialized.exit_code == 0, initialized.output
-    before = {p.name for p in tmp_path.iterdir()}
+    output = tmp_path / "deepdoc-docs"
+    output.mkdir()
+    (output / "page.md").write_text(
+        "---\ndeepdoc_generated_at: 2026-01-01T00:00:00Z\n---\n\nkept\n",
+        encoding="utf-8",
+    )
+    before = {p.relative_to(tmp_path) for p in tmp_path.rglob("*")}
 
     result = runner.invoke(cli.main, ["generate", *args], catch_exceptions=False)
 
@@ -74,7 +80,7 @@ def test_generate_reports_missing_api_key_before_starting(monkeypatch, tmp_path,
     assert ".env" in result.output
     assert "Generating docs" not in result.output
     assert "Traceback" not in result.output
-    assert {p.name for p in tmp_path.iterdir()} == before
+    assert {p.relative_to(tmp_path) for p in tmp_path.rglob("*")} == before
 
 
 @pytest.mark.parametrize(

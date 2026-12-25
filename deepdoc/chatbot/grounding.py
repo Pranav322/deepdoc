@@ -6,6 +6,7 @@ by ":" and details. ``explain`` turns it into an instruction for the correction 
 
 from __future__ import annotations
 
+import builtins
 from dataclasses import dataclass
 from http import HTTPStatus
 import re
@@ -56,6 +57,13 @@ _ABSTAINS = re.compile(
 )
 # Values that a correct answer uses although the code writes them in another way.
 _CONSTANTS = {"true", "false", "none", "null", "nil", "undefined", "self", "this"}
+_BUILTINS = {name.lower() for name in dir(builtins) if not name.startswith("_")}
+_ILLUSTRATES = re.compile(
+    r"\b(?:for example|for instance|e\.g\.|imagine|suppose)", re.I
+)
+_VERSION = re.compile(
+    r"\b(?:python|node(?:\.js)?|java|php|go|version)\s+v?\d[\d.]*", re.I
+)
 _KEYWORDS = {"and", "or", "not", "is", "in", "if", "else", "return", "new", "bool"}
 _UNITS = {
     "60": r"minute|second|hour",
@@ -133,6 +141,37 @@ def cited_ids(text: str) -> set[str]:
             end = min(int(last or first), int(first) + 30)
             found.update(f"{kind.upper()}{n}" for n in range(int(first), end + 1))
     return found
+
+
+def standard_ids(answer: str, known: set[str]) -> str:
+    """Write "Sources: E1", "【E1】", "[1]" or "(source 1)" as "[E1]".
+
+    Only in an answer without any other ID, and only for IDs that exist, because "E11"
+    can also be an error code and "[1]" a footnote.
+    """
+    if cited_ids(answer):
+        return answer
+
+    def rewrite(match: re.Match[str]) -> str:
+        if match[0].startswith(("`", "~")):
+            return match[0]
+        kind = next((match[g] for g in ("wide", "bare") if match[g]), "E")[0].upper()
+        label = kind + re.sub(r"\D", "", match[0])
+        return f"[{label}]" if label in known else match[0]
+
+    return re.sub(
+        r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`"
+        r"|【\s*(?P<wide>[ED]?\d+)[^】\n]{0,40}】"
+        r"|(?<![\w\])])[\[(]\s*(?:(?:source|evidence|ref(?:erence)?)\s*)?\d+\s*[\])](?!\()"
+        r"|(?<![\w/.\[(-])(?P<bare>[ED]\d+)(?![\w/\])-]|\.\w)",
+        lambda m: (
+            rewrite(m)
+            if not (m["wide"] or "").isdigit()
+            else (f"[E{m['wide']}]" if f"E{m['wide']}" in known else m[0])
+        ),
+        answer,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
 
 
 @dataclass(frozen=True)
@@ -256,6 +295,10 @@ def needs_sources(question: str, answer: str) -> bool:
     """False for small talk, a question back, and an answer that declines."""
     # "The limit is 9000. Would you like to see the code?" does state something.
     stated = re.sub(r"[^.!?\n]*\?\s*", "", answer).strip()
+    if re.match(
+        r"(?:no\b(?! doubt)|there (?:is|are) no\b|none\b|nothing\b)", stated, re.I
+    ):
+        return False  # No passage proves that something is absent.
     return bool(stated) and not is_small_talk(question) and not abstains(answer)
 
 
@@ -290,7 +333,8 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
             continue
         text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", block)
         text = re.sub(_LOCATION, " ", text, flags=re.IGNORECASE)
-        example = False
+        # Numbers that explain something are not taken from the code.
+        example = bool(_ILLUSTRATES.search(text))
         for name in re.findall(r"`([^`\n]+)`", text):
             plain = name.strip().lower().replace(",", "")
             called, bracket, arguments = plain.partition("(")
@@ -311,8 +355,13 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
             ):
                 found[name] = None
         text = re.sub(r"`[^`\n]*`", " ", text)
-        for number in re.findall(r"(?<![\w.#])\d[\d,]*(?:\.\d+)?", text):
+        text = _VERSION.sub(" ", text)
+        for number, thousand in re.findall(
+            r"(?<![\w.#])(\d[\d,]*(?:\.\d+)?)(k\b)?", text, re.IGNORECASE
+        ):
             plain = number.replace(",", "")
+            if thousand:
+                plain = f"{float(plain) * 1000:g}"
             if (
                 len(plain) > 1
                 and not example
@@ -324,7 +373,7 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
 
 def _known_expression(code: str, known: str, numbers: set[float]) -> bool:
     """True for "price = 100 > limit" when each name and value in it is known."""
-    if not re.search(r"[=<>+*/%\s-]", code):
+    if not re.search(r"[=<>+*/%()\[\]\s-]", code):
         return False
     parts = re.findall(r"\d+(?:\.\d+)?|[a-z_][\w.]*", code)
     return bool(parts) and all(
@@ -353,7 +402,7 @@ def _results_in(text: str) -> set[float]:
 
 
 def _known_value(value: str, known: str, numbers: set[float]) -> bool:
-    if value in _CONSTANTS:
+    if value in _CONSTANTS or value in _BUILTINS:
         return True
     if not re.fullmatch(r"\d+(?:\.\d+)?", value):
         return False
@@ -383,5 +432,6 @@ __all__ = [
     "needs_sources",
     "opens_with_refusal",
     "same_file",
+    "standard_ids",
     "unsupported_values",
 ]

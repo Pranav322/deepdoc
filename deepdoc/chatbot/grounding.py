@@ -29,6 +29,7 @@ _CITED_AFTER = re.compile(
 _CITED_BEFORE = re.compile(
     rf"(?P<ids>{_GROUP})[ \t]?[(:][ \t]?[`*]{{0,3}}{_LOCATION}(?![\w/])", re.IGNORECASE
 )
+_ID_ON_THE_LEFT = re.compile(rf"({_GROUP})[ \t]?[`*]{{0,3}}$", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*(?:```|~~~).*?^\s*(?:```|~~~)\s*$", re.MULTILINE | re.DOTALL)
 # The whole message, so that "Hey, what is the limit?" is still a question.
 _SMALL_TALK = re.compile(
@@ -233,12 +234,16 @@ def citations(answer: str) -> list[Citation]:
             path_at = match.span(1) if pattern is _CITED_AFTER else match.span(2)
             if any(c.span[0] < path_at[1] and path_at[0] < c.span[1] for c in found):
                 continue  # "`a.py` [E1] (`b.py` [E2])": b.py has its own ID.
+            # "[E2] `a.py:3`, [E1] `b.py:6`": some answers put the ID first, and between
+            # two IDs either one can be meant.
+            left = _ID_ON_THE_LEFT.search(answer[: path_at[0]])
+            before = cited_ids(left[1]) if left else set()
             start = int(match["start"] or 0)
             end = int(match["end"] or start)
             last = match.end("end") if match["end"] else match.end("start")
             found.append(
                 Citation(
-                    ids=tuple(sorted(cited_ids(match["ids"]))),
+                    ids=tuple(sorted(cited_ids(match["ids"]) | before)),
                     path=answer[slice(*path_at)],
                     start=start,
                     end=end,

@@ -35,6 +35,11 @@ EVIDENCE = [
         ("Limit is 5 [E1] - `shop/tax.py` sets the rate [E2].", ""),
         ("1. Limit is 5 [E1]\n2. `shop/tax.py`\n[E1] is the cart", ""),
         ("The limit is 5 [E1]: `shop/tax.py:6`", "E1=shop/tax.py:6-6"),
+        ("Set in [E2] `shop/tax.py:6`, [E1] `shop/cart.py:3`.", ""),
+        (
+            "Set in [E3] `shop/tax.py:6`, [E1] `shop/cart.py:3`.",
+            "E1/E3=shop/tax.py:6-6",
+        ),
         ("The limit is 5 [E1] (`shop/tax.py:99999`).", "E1=shop/tax.py:99999-99999"),
         ("The limit is 5 `shop/tax.py` [E1].", "E1=shop/tax.py"),
         ("The limit is 5 `shop/cart.py:45` [E1].", "E1=shop/cart.py:45-45"),

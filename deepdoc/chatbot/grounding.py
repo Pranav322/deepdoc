@@ -9,6 +9,7 @@ from __future__ import annotations
 import builtins
 from dataclasses import dataclass
 from http import HTTPStatus
+from math import prod
 import re
 from typing import Any
 
@@ -186,17 +187,30 @@ class Citation:
     span: tuple[int, int]
 
 
+def _blank_code(text: str) -> str:
+    return _FENCE.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+
+
 def citations(answer: str) -> list[Citation]:
     """File locations that stand next to an ID."""
+    # Sample code is not a citation. Blanks keep the positions of the rest.
+    answer = _blank_code(answer)
     found: list[Citation] = []
     for group in re.finditer(_IDS, answer, re.IGNORECASE):
         for match in re.finditer(_LOCATION, group[0], re.IGNORECASE):
             offset = group.start()
+            # "[E1: a.py:3; E2: b.py:6]": each file goes with the ID in its own part.
+            part = next(
+                p[0]
+                for p in re.finditer(r"[^;,\[\]]+", group[0])
+                if p.start() <= match.start() < p.end()
+            )
+            own_ids = cited_ids(f"[{part}]") or cited_ids(group[0])
             start = int(match["start"] or 0)
             last = match.end("end") if match["end"] else match.end("start")
             found.append(
                 Citation(
-                    ids=tuple(sorted(cited_ids(group[0]))),
+                    ids=tuple(sorted(own_ids)),
                     path=match[1],
                     start=start,
                     end=int(match["end"] or start),
@@ -254,6 +268,8 @@ def correct_line_numbers(answer: str, evidence: list[dict[str, Any]]) -> str:
 
 
 def _within(citation: Citation, item: dict[str, Any]) -> bool:
+    if item.get("is_document"):
+        return True  # Documents have no line numbers in the prompt.
     first, last = int(item.get("start_line") or 0), int(item.get("end_line") or 0)
     return first <= citation.start <= citation.end <= last
 
@@ -275,7 +291,7 @@ def citation_errors(
         ):
             lines = f":{citation.start}-{citation.end}" if citation.start else ""
             mismatched.append(f"{'/'.join(citation.ids)}={citation.path}{lines}")
-    for match in re.finditer(_LOCATION, answer, re.IGNORECASE):
+    for match in re.finditer(_LOCATION, _blank_code(answer), re.IGNORECASE):
         total = line_counts.get(match[1].removeprefix("./"), 0)
         last = int(match["end"] or match["start"] or 0)
         if total and last > total:
@@ -359,9 +375,6 @@ def unsupported_values(answer: str, shown: str) -> list[str]:
                 or bool(last and last in known)
                 or _known_expression(plain, known, numbers | _results_in(block))
             )
-            if bracket and is_known:
-                # "`total([10, 20])` gives 30" is worked out from the cited code.
-                example |= bool(cited) and bool(re.search(r"\d", arguments))
             if (
                 len(plain) > 2
                 and not is_known
@@ -412,6 +425,11 @@ def _results_in(text: str) -> set[float]:
             results.add(round(a * b, 6))
         elif b:
             results.add(round(a / b, 6))
+    # "`total([10, 20])` gives 30"
+    for arguments in re.findall(r"\w\(([^()]*)\)", text):
+        values = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", arguments)]
+        if len(values) > 1:
+            results |= {round(sum(values), 6), round(prod(values), 6)}
     return results
 
 

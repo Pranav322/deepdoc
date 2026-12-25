@@ -488,7 +488,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             evidence=evidence,
         )
         if self._answer_is_abstention(response["answer"]):
-            return self._abstained(question, response["answer"], mode)
+            return self._abstained(question, response["answer"], mode, response)
         return response
 
     def _is_prose(self, hit: RetrievedChunk) -> bool:
@@ -498,11 +498,21 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             and not self._citation_is_code_workspace(self._citation_payload(hit))
         )
 
-    def _abstained(self, question: str, answer: str, mode: str) -> dict[str, Any]:
+    def _abstained(
+        self,
+        question: str,
+        answer: str,
+        mode: str,
+        checked: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """An answer that declines comes without source cards."""
         result = self._ood_result(question)
         result.update({"answer": answer, "response_mode": mode})
-        return self._apply_evidence_contract(result, mode=mode)
+        result = self._apply_evidence_contract(result, mode=mode)
+        for name, value in ((checked or {}).get("diagnostics") or {}).items():
+            if name.startswith("validation_"):
+                result["diagnostics"][name] = value
+        return result
 
     def _no_context_result(self, question: str) -> dict[str, Any]:
         answer = (
@@ -615,7 +625,9 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
                 evidence=evidence,
             )
             if self._answer_is_abstention(response["answer"]):
-                response = self._abstained(question, response["answer"], "deep")
+                response = self._abstained(
+                    question, response["answer"], "deep", response
+                )
         response.update(
             {
                 "used_chunks": sum(step.chunks_used for step in result.steps),

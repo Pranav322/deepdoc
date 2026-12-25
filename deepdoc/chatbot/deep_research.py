@@ -25,6 +25,7 @@ from time import time
 from typing import Any, Callable
 
 from ..llm import ModelCapabilityError
+from . import ranking
 from .answer_prompts import STEPS_FIRST, asks_for_result
 from .local_models import score_bands
 from .research_log import ResearchLog
@@ -353,7 +354,7 @@ class DeepResearcher:
                     original_question=original_question,
                 )
 
-            all_hits = _context_hits(context)
+            contexts = [context]
             if question.strip() != original_question.strip():
                 try:
                     try:
@@ -369,35 +370,28 @@ class DeepResearcher:
                             history,
                             original_question=original_question,
                         )
-                    all_hits.extend(_context_hits(root_context))
+                    contexts.append(root_context)
                 except Exception as e:
                     logger.warning(
                         f"[deep_research] Original-question retrieval failed: {e}"
                     )
 
-            best_hits: dict[str, Any] = {}
-            for hit in all_hits:
-                chunk_id = getattr(hit.record, "chunk_id", "")
-                if chunk_id and (
-                    chunk_id not in best_hits or hit.score > best_hits[chunk_id].score
-                ):
-                    best_hits[chunk_id] = hit
+            hits = _in_order(contexts)
 
             self._emit_trace(
                 "retrieve",
                 "Retrieved indexed evidence",
                 step=step,
                 question=question,
-                retrieved=len(best_hits),
+                retrieved=len(hits),
             )
 
             fallback = getattr(self.service, "live_research_fallback", None)
             should_fallback = getattr(self.service, "should_use_live_fallback", None)
             if callable(fallback) and callable(should_fallback):
-                ranked_hits = sorted(
-                    best_hits.values(), key=lambda hit: hit.score, reverse=True
-                )
-                if should_fallback(question, ranked_hits[: self.top_k]):
+                # Weak evidence is about similarity, so this check needs the scores.
+                strongest = sorted(hits, key=lambda hit: hit.score, reverse=True)
+                if should_fallback(question, strongest[: self.top_k]):
                     self._emit_trace(
                         "fallback_start",
                         "Indexed evidence was weak, checking archived source",
@@ -408,15 +402,9 @@ class DeepResearcher:
                         question,
                         history,
                         original_question=original_question,
-                        exclude_ids=set(best_hits.keys()),
+                        exclude_ids={h.record.chunk_id for h in hits},
                     )
-                    for hit in fallback_hits:
-                        chunk_id = getattr(hit.record, "chunk_id", "")
-                        if chunk_id and (
-                            chunk_id not in best_hits
-                            or hit.score > best_hits[chunk_id].score
-                        ):
-                            best_hits[chunk_id] = hit
+                    hits = ranking.fuse_hits(fallback_hits, hits)
                     self._emit_trace(
                         "fallback_done",
                         "Added archived-source fallback evidence",
@@ -424,9 +412,7 @@ class DeepResearcher:
                         question=question,
                         fallback_hits=len(fallback_hits),
                     )
-            return sorted(best_hits.values(), key=lambda hit: hit.score, reverse=True)[
-                : self.top_k
-            ]
+            return hits[: self.top_k]
         except Exception as e:
             logger.warning(f"[deep_research] Retrieval failed: {e}")
             self._emit_trace(
@@ -549,6 +535,7 @@ class DeepResearcher:
             ],
             step_name="deep research initial evidence",
         )
+        self.log.mark_shown(user_msg)
 
         turn_history: list[dict[str, str]] = [{"role": "user", "content": user_msg}]
 
@@ -598,6 +585,7 @@ class DeepResearcher:
                 except Exception as e:
                     logger.warning(f"[deep_research] Tool execution failed: {e}")
                     output = f"Error: Tool execution failed - {e}"
+                self.log.mark_shown(output)
                 turn_history.append({"role": "tool", "content": output})
                 self._emit_trace(
                     "tool_result",
@@ -891,15 +879,26 @@ def _extract_json_array(text: str) -> list[Any] | None:
     return None
 
 
-def _context_hits(context: dict[str, list[Any]] | None) -> list[Any]:
-    if not isinstance(context, dict):
-        return []
-    return (
-        list(context.get("code_hits", []))
-        + list(context.get("artifact_hits", []))
-        + list(context.get("doc_hits", []))
-        + list(context.get("relationship_hits", []))
-    )
+_KINDS = ("code_hits", "artifact_hits", "doc_hits", "relationship_hits")
+# Code comes most often. A kind that runs out leaves its turn to the others.
+_TURNS = (0, 0, 2, 0, 1, 0, 3)
+
+
+def _in_order(contexts: list[Any]) -> list[Any]:
+    """Results of one or two searches in the order that the search gave them.
+
+    Scores of different kinds and searches cannot be compared, so kinds take turns.
+    """
+    lists = []
+    for kind in _KINDS:
+        found = [c.get(kind, []) for c in contexts if isinstance(c, dict)]
+        lists.append([h for h in ranking.fuse_hits(*found) if h.record.chunk_id])
+    ordered = []
+    while any(lists):
+        for turn in _TURNS:
+            if lists[turn]:
+                ordered.append(lists[turn].pop(0))
+    return ordered
 
 
 def _extract_json_object(text: str) -> dict[str, Any] | None:

@@ -22,6 +22,7 @@ from .types import (
 _MATCHES_FIRST = 8
 _CALLED_CHUNKS = 4
 _CHUNKS_PER_FILE = 3
+_LATER_CHUNKS = 2
 _ABOUT_TESTS = re.compile(
     r"\b(?:tests?|tested|testing|fixtures?|examples?|generated|mocks?|mocked|specs?|"
     r"playwright|cypress)\b|(?:^|[\W_])test_"
@@ -189,6 +190,7 @@ class RetrievalMixin:
             relationship_hits,
             retrieval_cfg,
         )
+        found_later: list[RetrievedChunk] = []
         if followup_queries:
             followup_code, followup_artifact, followup_doc, followup_relationship, _ = (
                 self._search_query_batch(
@@ -197,11 +199,15 @@ class RetrievalMixin:
                     retrieval_cfg,
                 )
             )
-            code_hits = ranking.append_hits(
-                code_hits,
-                followup_code,
-                limit=self._candidate_top_k("code", retrieval_cfg),
-            )
+            # The list is full already, so the best new code gets places of its own.
+            known = {hit.record.chunk_id for hit in code_hits}
+            found_later = [
+                hit
+                for hit in ranking.order_code(
+                    followup_code, self._question_support_profile(search_question)
+                )
+                if hit.record.chunk_id not in known
+            ][:_LATER_CHUNKS]
             artifact_hits = ranking.append_hits(
                 artifact_hits,
                 followup_artifact,
@@ -239,7 +245,9 @@ class RetrievalMixin:
             relationship_hits,
             retrieval_cfg,
         )
-        code_hits = self._place_code_hits(search_question, code_hits, retrieval_cfg)
+        code_hits = self._place_code_hits(
+            search_question, code_hits, retrieval_cfg, found_later
+        )
         return {
             "code_hits": code_hits[: retrieval_cfg["top_k_code"]],
             "artifact_hits": artifact_hits[: retrieval_cfg["top_k_artifact"]],
@@ -346,7 +354,8 @@ class RetrievalMixin:
         terms: dict[str, None] = {}
         for term in [
             *query_signals.get("exact_terms", ()),
-            *query_signals.get("tokens", ()),
+            # Long words say more, and only so many fit.
+            *sorted(query_signals.get("tokens", ()), key=len, reverse=True),
         ]:
             cleaned = re.sub(r"[^A-Za-z0-9_./-]+", " ", str(term)).strip()
             for part in cleaned.replace('"', "").split():
@@ -1245,11 +1254,13 @@ class RetrievalMixin:
         question: str,
         code_hits: list[RetrievedChunk],
         retrieval_cfg: dict[str, Any],
+        found_later: list[RetrievedChunk] | None = None,
     ) -> list[RetrievedChunk]:
         """Best matches first, then the code they depend on, then the other matches."""
         matches = ranking.spread_over_files(code_hits, _CHUNKS_PER_FILE)
         count = _MATCHES_FIRST
         linked = self._called_code_hits(question, matches[:4], _CALLED_CHUNKS)
+        linked += found_later or []
         linked += self._stitch_code_hits(question, matches, retrieval_cfg)[:3]
         placed = ranking.append_hits(matches[:count], linked)
         return ranking.append_hits(placed, matches[count:])
@@ -1317,7 +1328,24 @@ class RetrievalMixin:
         if not found:
             return None
         if owner in _SELF:
-            found = [i for i in found if records[i].file_path == caller.file_path]
+            # The method of the class around the call. Inherited ones stay open.
+            around = [
+                c
+                for group in self._classes.values()
+                for c in group
+                if c.file_path == caller.file_path
+                and c.start_line <= caller.start_line
+                and caller.end_line <= c.end_line
+            ]
+            if not around:
+                return None
+            own = min(around, key=lambda c: c.end_line - c.start_line)
+            found = [
+                i
+                for i in found
+                if records[i].file_path == own.file_path
+                and own.start_line <= records[i].start_line <= own.end_line
+            ]
             return found[0] if len(found) == 1 else None
         # A bare call is never a method.
         plain_functions = [

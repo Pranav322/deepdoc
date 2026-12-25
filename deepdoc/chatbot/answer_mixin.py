@@ -306,7 +306,13 @@ class AnswerMixin:
             )
             if evidence is not None:
                 errors += self._unsupported_claims(
-                    question, answer, response["answer"], items, shown_text
+                    question,
+                    answer,
+                    response["answer"],
+                    items,
+                    shown_text,
+                    # Setup steps are proven by documents, so those count too.
+                    has_sources=bool(items or known_ids),
                 )
             if self._answer_is_abstention(answer):
                 # It can name what it looked at, but it cannot slip in a value.
@@ -382,12 +388,13 @@ class AnswerMixin:
         answer_with_sources: str,
         items: list[dict[str, Any]],
         shown_text: str,
+        has_sources: bool,
     ) -> list[str]:
         if grounding.is_small_talk(question):
             return []
         errors = []
         if (
-            items
+            has_sources
             and grounding.needs_sources(question, answer)
             and not grounding.cited_ids(answer_with_sources)
         ):
@@ -624,14 +631,14 @@ class AnswerMixin:
                 for citation in response.get(key, []) or []:
                     add(citation, reason=reason)
 
-        for reference in self._mentioned_workspace_references(
-            str(response.get("answer", "") or "")
-        ):
-            if prompt_evidence is not None and any(
-                grounding.same_file(row["file_path"], reference["file_path"])
-                for row in rows
-            ):
-                continue
+        # An answer cannot bring its own proof: a file that the model only names was
+        # never read, so it gets no ID and no card.
+        named = (
+            self._mentioned_workspace_references(str(response.get("answer", "") or ""))
+            if prompt_evidence is None
+            else []
+        )
+        for reference in named:
             add(
                 {
                     "kind": "code",
@@ -1030,7 +1037,6 @@ class AnswerMixin:
         if re.search(r"\bline\s+unknown\b", answer, re.IGNORECASE):
             errors.append("answer_contains_line_unknown")
         all_ids = grounding.cited_ids(answer)
-        cited_ids = {i for i in all_ids if i.startswith("E")}
         shown_documents = dict(response.get("document_ids") or {})
         document_ids = set(shown_documents.values())
         reference_paths |= set(shown_documents)
@@ -1044,7 +1050,11 @@ class AnswerMixin:
         for path in self._answer_file_references(answer):
             if path in archive and path not in line_counts:
                 line_counts[path] = len(archive[path].splitlines())
-        errors += grounding.citation_errors(answer, evidence, line_counts)
+        documents = [
+            {"id": label, "file_path": path, "is_document": True}
+            for path, label in shown_documents.items()
+        ]
+        errors += grounding.citation_errors(answer, evidence + documents, line_counts)
         source_refs: set[str] = set()
         doc_refs: set[str] = set()
         for path in self._answer_file_references(answer):
@@ -1071,7 +1081,7 @@ class AnswerMixin:
         docs_as_proof = sorted(
             path
             for path in doc_refs
-            if cited_ids
+            if path not in shown_text
             and not (
                 path in reference_paths
                 or any(

@@ -35,7 +35,7 @@ The automated release workflow reads the section that matches the version in
 
 - The Ask page shows the checked answer. It kept the first draft on screen when the check had corrected it, sent that draft along with follow-up questions, and could load forever when no text was streamed.
 - A source ID such as `[E3]` means the same passage in the answer and on its source card, and the card shows the ID. IDs could move to another file.
-- An answer is corrected or withheld when an ID, file and line numbers do not belong together, when it cites nothing, or when it states an uncited value that no source contains. If the correction fails, the wrong draft is never shown.
+- An answer is corrected once when an ID, file and line numbers do not belong together, when it cites nothing, or when it states an uncited value that no source contains. If the sources are still wrong or missing, the answer is withheld. A value that is still open is named in a note below the answer.
 - Answers can cite documents, such as a README, as `[D1]`. Setup steps no longer need a source file to back them up.
 - Deep mode shows the passages its research read. It showed the results of a second, separate search. It no longer refuses answers over small citation mistakes, and is faster.
 - `Dockerfile` and variants such as `Dockerfile_worker` count as sources, and config files keep their place next to many code results.

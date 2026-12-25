@@ -380,6 +380,7 @@ def test_expressions_of_known_names_and_values(answer, values) -> None:
 
 
 def test_a_part_of_a_number_is_not_the_number() -> None:
+    assert grounding.unsupported_values("It is about 9k.", "LIMIT = 1500") == ["9"]
     assert grounding.unsupported_values("The limit is 15.", "LIMIT = 1500") == ["15"]
 
 
@@ -502,3 +503,57 @@ def test_deep_mode_shows_what_the_research_read(tmp_path) -> None:
 )
 def test_results_are_worked_out_before_they_are_stated(question, expected) -> None:
     assert asks_for_result(question) is expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("It is 5. Sources: E1", "It is 5. Sources: [E1]"),
+        ("It is 5 【E1】", "It is 5 [E1]"),
+        ("It is 5 【1】", "It is 5 [E1]"),
+        ("It is 5 [2].", "It is 5 [E2]."),
+        ("It is 5 (source 1).", "It is 5 [E1]."),
+        ("It is 5 [Evidence 1] (E2).", "It is 5 [Evidence 1] (E2)."),
+        ("It is 5 [Evidence 2].", "It is 5 [E2]."),
+        ("Error E11 and [7] and (3).", "Error E11 and [7] and (3)."),
+        ("`x[1]` and items[1] and [1](a.md).", "`x[1]` and items[1] and [1](a.md)."),
+        ("```\nE1 = [1]\n```", "```\nE1 = [1]\n```"),
+        ("It is 5 [E2], see [1].", "It is 5 [E2], see [1]."),
+    ],
+)
+def test_other_ways_to_write_an_id(answer, expected) -> None:
+    assert grounding.standard_ids(answer, {"E1", "E2"}) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Roughly 1.5k items fit.",
+        "For example, items 10, 20 and 30 give 60.",
+        "See `items[0]`.",
+        "So `len(items) > LIMIT`.",
+        "It raises `ValueError`.",
+        "In Python 3.12 it works.",
+    ],
+)
+def test_ordinary_explanation_needs_no_second_call(tmp_path, text) -> None:
+    chat = _Chat(f"`total` sums the items [E1].\n\n{text}")
+    result = _service(tmp_path, chat, [_hit("shop/cart.py")]).query("How is it summed?")
+    assert result["answer"].endswith(text)
+
+
+def test_an_open_value_is_named_and_the_answer_stays(tmp_path) -> None:
+    answer = "`total` sums the items [E1].\n\nThe limit is 9000."
+    service = _service(tmp_path, _Chat(answer, answer), [_hit("shop/cart.py")])
+    result = service.query("How is it summed?")
+    assert result["answer"] == f"{answer}\n\n_Not confirmed by the sources: `9000`._"
+    assert result["diagnostics"]["validation_failed_closed"] is False
+
+
+def test_a_no_without_a_source_is_an_answer(tmp_path) -> None:
+    answer = "No, the cart has no discounts; `total` just sums the items."
+    service = _service(tmp_path, _Chat(answer), [_hit("shop/cart.py")])
+    assert service.query("Are there discounts?")["answer"] == answer
+    wrong = "No, the limit is 9000."
+    service = _service(tmp_path, _Chat(wrong, wrong), [_hit("shop/cart.py")])
+    assert "9000" not in service.query("Is the limit 5?")["answer"]

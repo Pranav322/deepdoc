@@ -284,7 +284,11 @@ class AnswerMixin:
         """
         shown_text = f"{question}\n{shown_text or original_prompt or ''}"
 
+        known_ids = {item.id for item in evidence or []}
+        known_ids |= set((response.get("document_ids") or {}).values())
+
         def check(answer: str) -> list[str]:
+            answer = grounding.standard_ids(answer, known_ids)
             response["answer"] = answer
             if evidence is not None:
                 response["prompt_evidence"] = evidence
@@ -323,7 +327,15 @@ class AnswerMixin:
                 errors = check(corrected)
         response["diagnostics"]["validation_retried"] = retried
         response["diagnostics"]["validation_errors"] = errors
-        if errors:
+        only_values = all("unsupported_values" in error for error in errors)
+        if errors and only_values and grounding.cited_ids(response["answer"]):
+            # The sources are right. A pattern cannot tell a made-up value from an
+            # explanation, so say which ones are open instead of dropping the answer.
+            values = errors[0].partition(":")[2].split(",")
+            response["answer"] += "\n\n_Not confirmed by the sources: {}._".format(
+                ", ".join(f"`{value.strip()}`" for value in values)
+            )
+        elif errors:
             response["diagnostics"]["validation_failed_closed"] = True
             response["answer"] = self._conservative_grounded_answer(
                 question, response, errors

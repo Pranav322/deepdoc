@@ -7,6 +7,7 @@ by ":" and details. ``explain`` turns it into an instruction for the correction 
 from __future__ import annotations
 
 import builtins
+from collections.abc import Container
 from dataclasses import dataclass
 from http import HTTPStatus
 from math import prod
@@ -115,10 +116,42 @@ def same_file(left: str, right: str) -> bool:
     return left == right or left.endswith(f"/{right}") or right.endswith(f"/{left}")
 
 
-def names_file(text: Any, path: str) -> bool:
-    """True when a text contains the name of a file, with or without its folder."""
-    name = re.escape(path.replace("\\", "/").rsplit("/", 1)[-1])
-    return bool(re.search(rf"(?<![\w.-]){name}(?![\w-])", str(text or ""), re.I))
+def names_file(text: Any, path: str, existing: Container[str] = ()) -> bool:
+    """True when a text names this file.
+
+    An answer that gives a folder needs that folder in the text. Where the text only has
+    "cart.py", any "payments/cart.py" could be made up, so then the file has to exist, or
+    the text has to name the folder on its own, as in ``Path(".state") / "ledger.json"``.
+    """
+    text = str(text or "")
+    path = path.replace("\\", "/").removeprefix("./")
+    folder, _, name = path.rpartition("/")
+    written = re.findall(
+        rf"[\w.@$/-]*(?<![\w.-]){re.escape(name)}(?![\w-])", text, re.IGNORECASE
+    )
+    if not folder:
+        return bool(written)
+    if any("/" in w.strip("/") and same_file(w.lower(), path.lower()) for w in written):
+        return True
+    only_name = any("/" not in w.strip("/") for w in written)
+    return only_name and (
+        path in existing
+        or bool(re.search(rf"[\"']{re.escape(folder)}/?[\"']", text, re.IGNORECASE))
+    )
+
+
+def without_commands(text: str) -> str:
+    """Blank out code blocks and inline commands, but keep file names in backticks.
+
+    "`python manage.py migrate`" is something to type, "`shop/cart.py:3`" is a place.
+    """
+
+    def blank(span: re.Match[str]) -> str:
+        rest = re.sub(_IDS, "", re.sub(_LOCATION, "", span[1], flags=re.I), flags=re.I)
+        is_command = re.search(r"\s", span[1].strip()) and re.search(r"\w", rest)
+        return " " * len(span[0]) if is_command else span[0]
+
+    return re.sub(r"`([^`\n]*)`", blank, _blank_code(text))
 
 
 def cited_ids(text: str) -> set[str]:
@@ -200,8 +233,8 @@ def _blank_code(text: str) -> str:
 
 def citations(answer: str) -> list[Citation]:
     """File locations that stand next to an ID."""
-    # Sample code is not a citation. Blanks keep the positions of the rest.
-    answer = _blank_code(answer)
+    # Code and commands are not citations. Blanks keep the positions of the rest.
+    answer = without_commands(answer)
     found: list[Citation] = []
     for group in re.finditer(_IDS, answer, re.IGNORECASE):
         for match in re.finditer(_LOCATION, group[0], re.IGNORECASE):
@@ -301,7 +334,10 @@ def citation_errors(
                 and (not citation.start or _within(citation, item))
             )
             # "`mkdocs.yml` lists `license.md` [E9]": the passage names the file.
-            or (not citation.start and names_file(item.get("snippet"), citation.path))
+            or (
+                not citation.start
+                and names_file(item.get("snippet"), citation.path, line_counts)
+            )
             for item in items
         ):
             lines = f":{citation.start}-{citation.end}" if citation.start else ""
@@ -482,4 +518,5 @@ __all__ = [
     "same_file",
     "standard_ids",
     "unsupported_values",
+    "without_commands",
 ]

@@ -375,6 +375,8 @@ def test_ids_are_read_in_every_usual_format(text, ids) -> None:
         ("5 [shop/tax.py:6 E1].", "E1=shop/tax.py:6-6"),
         ("5 [E1: shop/tax.py:6; E2: shop/tax.py:6].", "E1=shop/tax.py:6-6"),
         ("```\nshop/tax.py:6 [E1]\n```", ""),
+        ("Start it with `run -- python foo.py` [E1].", ""),
+        ("It is in `shop/tax.py:6 [E1]`.", "E1=shop/tax.py:6-6"),
         ("5 `shop/tax.py:6` [E1 and E3].", "E1/E3=shop/tax.py:6-6"),
     ],
 )
@@ -466,9 +468,7 @@ def test_deep_mode_forgets_what_did_not_fit(tmp_path) -> None:
 
 
 def test_a_file_that_a_passage_names_can_be_named(tmp_path) -> None:
-    answer = (
-        "`total` [E2]. CI is `.github/workflows/test.yml`, also `ci/test.yml` [E1]."
-    )
+    answer = "`total` [E2]. CI is `.github/workflows/test.yml`, also `test.yml` [E1]."
     hits = [_hit("Makefile"), _hit("shop/cart.py")]
     hits[0].record.text = "test: # see .github/workflows/test.yml"
     service = _service(tmp_path, _Chat(answer), hits)
@@ -476,6 +476,58 @@ def test_a_file_that_a_passage_names_can_be_named(tmp_path) -> None:
     result = service.query("How is it tested?")
     assert result["answer"] == answer
     assert not grounding.names_file("see mytax.py and tax.pyc", "shop/tax.py")
+    assert not grounding.names_file("shop/cart.py:1-9", "legacy/cart.py")
+    state = 'Path(".state") / "ledger.json"'
+    assert grounding.names_file(state, ".state/ledger.json")
+    assert not grounding.names_file(state, "other/ledger.json")
+    assert not grounding.names_file("uses cart.py", "payments/cart.py")
+    assert grounding.names_file(
+        "uses cart.py", "payments/cart.py", {"payments/cart.py"}
+    )
+    assert grounding.names_file("in /repo/shop/cart.py", "cart.py")
+
+
+def test_an_unread_file_with_a_common_name_is_no_source(tmp_path) -> None:
+    draft = "`total` sums the items [E1]. A copy in `legacy/cart.py` returns 0."
+    result = _service(tmp_path, _Chat(draft, draft), [_hit("shop/cart.py")]).query(
+        "How?"
+    )
+    assert draft not in result["answer"]
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Refunds live in `payments/cart.py`.",
+        "Refunds live in `payments/cart.py` [E2].",
+        "Refunds are explained in `guides/README.md`.",
+        "Refunds are explained in `guides/README.md` [E2].",
+    ],
+)
+def test_a_made_up_folder_is_not_accepted(tmp_path, claim) -> None:
+    hits = [_hit("shop/cart.py"), _hit("shop/mail.py")]
+    hits[1].record.text = "# see cart.py and README.md\ndef send(order): ..."
+    draft = f"The cart sums its items [E1]. {claim}"
+    service = _service(tmp_path, _Chat(draft, draft), hits)
+    service.source_archive = {}
+    assert claim not in service.query("Where are refunds?")["answer"]
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        ("Then run `python manage.py migrate`.", True),
+        ("```bash\npython scripts/migrate.py\n```", True),
+        ("It is in `scripts/migrate.py`.", False),
+        ("It is in `scripts/migrate.py:3 [E1]`.", False),
+    ],
+)
+def test_a_command_is_not_a_source(tmp_path, command, shown) -> None:
+    draft = f"`total` sums the items [E1].\n\n{command}"
+    result = _service(tmp_path, _Chat(draft, draft), [_hit("shop/cart.py")]).query(
+        "How?"
+    )
+    assert (command in result["answer"]) is shown
 
 
 def test_a_refusal_after_correction_keeps_its_diagnostics(tmp_path) -> None:

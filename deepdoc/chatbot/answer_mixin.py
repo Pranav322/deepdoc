@@ -1068,7 +1068,7 @@ class AnswerMixin:
             for path in source_refs
             if path not in evidence_paths
             # A passage can name another file, and so can an answer about it.
-            and not grounding.names_file(shown_text, path)
+            and not grounding.names_file(shown_text, path, archive)
             and not any(
                 item.endswith(f"/{path}") or path.endswith(f"/{item}")
                 for item in evidence_paths
@@ -1081,7 +1081,7 @@ class AnswerMixin:
         docs_as_proof = sorted(
             path
             for path in doc_refs
-            if not grounding.names_file(shown_text, path)
+            if not grounding.names_file(shown_text, path, archive)
             and not (
                 path in reference_paths
                 or any(
@@ -1104,7 +1104,7 @@ class AnswerMixin:
         )
         return {
             match.lstrip("`'\",:;()[]{}").rstrip("`'\".,:;()[]{}").removeprefix("./")
-            for match in pattern.findall(answer)
+            for match in pattern.findall(grounding.without_commands(answer))
         }
 
     def _build_evidence_correction_prompt(

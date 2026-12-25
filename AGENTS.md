@@ -193,7 +193,7 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   (called functions, neighbours, follow-ups) are appended and never displace a match.
 - `_prompt_evidence()` numbers the passages once, before the prompt. Never renumber or
   filter them afterwards; hiding a card must keep the other IDs. Deep mode does the same
-  in `research_log.py`. Answer checks live in `grounding.py`: try changes on real answers,
+  in `research_log.py`. Never add a source because an answer names it. Answer checks live in `grounding.py`: try changes on real answers,
   because refusing a good answer is a failure too.
 - The chatbot is opt-in. With `chatbot.enabled: false` nothing chatbot-related
   is scaffolded.

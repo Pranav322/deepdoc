@@ -331,9 +331,9 @@ class AnswerMixin:
         if errors and only_values and grounding.cited_ids(response["answer"]):
             # The sources are right. A pattern cannot tell a made-up value from an
             # explanation, so say which ones are open instead of dropping the answer.
-            values = errors[0].partition(":")[2].split(",")
+            values = errors[0].partition(":")[2].split("\n")
             response["answer"] += "\n\n_Not confirmed by the sources: {}._".format(
-                ", ".join(f"`{value.strip()}`" for value in values)
+                ", ".join(f"`{value}`" for value in values)
             )
         elif errors:
             response["diagnostics"]["validation_failed_closed"] = True
@@ -395,7 +395,8 @@ class AnswerMixin:
         snippets = "\n".join(str(item.get("snippet", "")) for item in items)
         values = grounding.unsupported_values(answer, f"{shown_text}\n{snippets}")
         if values:
-            errors.append("answer_states_unsupported_values:" + ",".join(values[:8]))
+            # One per line, because "total(1, 2)" has a comma of its own.
+            errors.append("answer_states_unsupported_values:" + "\n".join(values[:8]))
         return errors
 
     def _attach_evidence_sources(

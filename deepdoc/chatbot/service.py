@@ -478,6 +478,14 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             + len(selected_relationships),
             "response_mode": mode,
             "document_ids": documents,
+            "document_texts": {
+                documents[path]: "\n".join(
+                    hit.record.text
+                    for hit in selected_docs
+                    if document_path(hit) == path and hit.record.text in prompt
+                )
+                for path in documents
+            },
         }
         response = self._finalize_answer_response(
             question,
@@ -618,6 +626,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
                         documents, code_hits + by_kind.get("artifact", [])
                     ),
                     "document_ids": log.documents,
+                    "document_texts": log.document_texts,
                 },
                 mode="deep",
                 system_prompt=result.synthesis_system,

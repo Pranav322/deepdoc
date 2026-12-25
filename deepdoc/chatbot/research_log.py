@@ -25,6 +25,8 @@ class ResearchLog:
         )
         self._passages: list[dict[str, Any]] = []
         self._documents: dict[str, str] = {}
+        # What was shown of each document, by its ID.
+        self.document_texts: dict[str, str] = {}
         self._hits: list[tuple[Any, str]] = []
         self._shown: set[str] = set()
         self._ids: dict[tuple[str, int, int], str] = {}
@@ -84,6 +86,9 @@ class ResearchLog:
 
     def _show_document(self, path: str, text: str) -> str:
         label = self._documents.setdefault(path, f"D{len(self._documents) + 1}")
+        before = self.document_texts.get(label, "")
+        if text not in before:
+            self.document_texts[label] = f"{before}\n{text}".strip()
         return f"[{label}] document {path}\n{text}"
 
     def show_lines(

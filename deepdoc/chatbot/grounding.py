@@ -154,6 +154,19 @@ def without_commands(text: str) -> str:
     return re.sub(r"`([^`\n]*)`", blank, _blank_code(text))
 
 
+def scripts_to_run(text: str) -> list[str]:
+    """Files in a folder that an answer tells the reader to run.
+
+    Other paths in commands can be anything, such as a file that the command creates.
+    """
+    found = re.findall(
+        r"\b(?:python3?|node|bash|sh|ruby|php|go run|deno run)\s+(?:\./)?"
+        r"((?:[\w.-]+/)+[\w.-]+\.\w+)",
+        text,
+    )
+    return [path for path in dict.fromkeys(found) if not path.startswith("path/to/")]
+
+
 def cited_ids(text: str) -> set[str]:
     """IDs in brackets, with whatever else a model writes between them.
 
@@ -516,6 +529,7 @@ __all__ = [
     "needs_sources",
     "opens_with_refusal",
     "same_file",
+    "scripts_to_run",
     "standard_ids",
     "unsupported_values",
     "without_commands",

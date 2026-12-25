@@ -450,6 +450,32 @@ def test_documents_are_checked_like_code(tmp_path, draft, code) -> None:
     assert draft not in service.query("How do I start it?")["answer"]
 
 
+_GUIDE = "Run `python -m unittest tests.test_mail` for `tests/test_mail.py`."
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        ("The tests in `tests/test_mail.py` [D1] run with unittest.", True),
+        ("The tests in `tests/test_mail.py` run with unittest [D1].", True),
+        ("The tests in `tests/test_fake.py` [D1] run with unittest.", False),
+        # The other document names it, so this ID is wrong.
+        ("The tests in `tests/test_mail.py` [D2] run with unittest.", False),
+    ],
+)
+@pytest.mark.parametrize("mode", ["fast", "deep"])
+def test_a_document_can_name_a_file(tmp_path, mode, answer, shown) -> None:
+    docs = [_readme(), _readme()]
+    docs[0].record.text = _GUIDE
+    docs[1].record.doc_path, docs[1].record.chunk_id = "NOTES.md", "n"
+    replies = [answer] * 2 if mode == "fast" else ["[]", *[answer] * 3]
+    service = _service(tmp_path, _Chat(*replies), [_hit("shop/cart.py")], docs=docs)
+    question = "How do I run the mail tests?"
+    result = service.query(question) if mode == "fast" else service.deep(question)
+    assert (result["answer"] == answer) is shown, result["diagnostics"]
+    assert "document_texts" not in result
+
+
 def test_deep_mode_forgets_what_did_not_fit(tmp_path) -> None:
     def fit(**kwargs):
         sections = dict(kwargs["required_sections"])
@@ -517,7 +543,11 @@ def test_a_made_up_folder_is_not_accepted(tmp_path, claim) -> None:
     ("command", "shown"),
     [
         ("Then run `python manage.py migrate`.", True),
-        ("```bash\npython scripts/migrate.py\n```", True),
+        ("```bash\npython shop/mail.py\n```", True),
+        ("Run `python -m build > dist/log.json`.", True),
+        ("Run `python path/to/your_script.py`.", True),
+        ("```bash\npython scripts/refund.py\n```", False),
+        ("Run `python scripts/refund.py` to refund.", False),
         ("It is in `scripts/migrate.py`.", False),
         ("It is in `scripts/migrate.py:3 [E1]`.", False),
     ],

@@ -346,7 +346,12 @@ class AnswerMixin:
             response["answer"] = self._conservative_grounded_answer(
                 question, response, errors
             )
-        for name in ("prompt_evidence", "shown_text", "document_ids"):
+        for name in (
+            "prompt_evidence",
+            "shown_text",
+            "document_ids",
+            "document_texts",
+        ):
             response.pop(name, None)
         return response
 
@@ -1050,8 +1055,15 @@ class AnswerMixin:
         for path in self._answer_file_references(answer):
             if path in archive and path not in line_counts:
                 line_counts[path] = len(archive[path].splitlines())
+        # Only its own text, because another passage does not prove this ID.
+        document_texts = response.get("document_texts") or {}
         documents = [
-            {"id": label, "file_path": path, "is_document": True}
+            {
+                "id": label,
+                "file_path": path,
+                "is_document": True,
+                "snippet": document_texts.get(label, ""),
+            }
             for path, label in shown_documents.items()
         ]
         errors += grounding.citation_errors(answer, evidence + documents, line_counts)
@@ -1074,6 +1086,12 @@ class AnswerMixin:
                 for item in evidence_paths
             )
         )
+        missing_paths += [
+            path
+            for path in grounding.scripts_to_run(answer)
+            if path not in archive
+            and not grounding.names_file(shown_text, path, archive)
+        ]
         if missing_paths:
             errors.append(
                 "answer_mentions_unbacked_source_path:" + ",".join(missing_paths[:8])

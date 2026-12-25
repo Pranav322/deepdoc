@@ -523,6 +523,19 @@ def generate(
         rate_limit_pause=rate_limit_pause,
         strict_quality=strict_quality,
     )
+    llm = cfg["llm"]
+    key_env = (llm.get("api_key_env") or "").strip()
+    if (
+        key_env
+        and llm.get("provider")
+        and llm.get("model")
+        and not os.environ.get(key_env)
+    ):
+        raise click.ClickException(
+            f"Set {key_env} for the {llm['provider']} provider in your shell or "
+            "in the repository's .env file, then run `deepdoc generate` again."
+        )
+
     repo_root = _find_repo_root()
     effective_force = force or clean
 

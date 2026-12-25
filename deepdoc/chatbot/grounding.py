@@ -103,7 +103,7 @@ _EXPLANATIONS = {
 def explain(error: str) -> str:
     code, _, details = error.partition(":")
     return _EXPLANATIONS.get(code, code.replace("_", " ")).format(
-        details.replace(",", ", ")
+        details.replace("\n", ", ") if "values" in code else details.replace(",", ", ")
     )
 
 
@@ -143,35 +143,36 @@ def cited_ids(text: str) -> set[str]:
     return found
 
 
-def standard_ids(answer: str, known: set[str]) -> str:
-    """Write "Sources: E1", "【E1】", "[1]" or "(source 1)" as "[E1]".
+# Only forms that say what they are. "(1)", "[1]" and "E2" alone can be a list, an array
+# or an error code, and reading them as an ID would invent a source.
+_NAMED_SOURCE = re.compile(
+    r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`"
+    r"|【\s*(?P<wide>[ED]\d+)[^】\n]{0,40}】"
+    r"|[\[(]\s*(?:source|evidence)\s+(?P<number>[ED]?\d+)\s*[\])]"
+    r"|\b(?P<name>(?:sources?|evidence)\s*:\s*)"
+    r"(?P<listed>[ED]\d+(?:\s*(?:,|;|&|and)\s*[ED]\d+)*)\b",
+    re.DOTALL | re.IGNORECASE,
+)
 
-    Only in an answer without any other ID, and only for IDs that exist, because "E11"
-    can also be an error code and "[1]" a footnote.
-    """
+
+def standard_ids(answer: str, known: set[str]) -> str:
+    """Write "Sources: E1", "【E1】" or "(source 1)" as "[E1]" when that ID exists."""
     if cited_ids(answer):
         return answer
 
     def rewrite(match: re.Match[str]) -> str:
-        if match[0].startswith(("`", "~")):
+        written = match["wide"] or match["number"] or match["listed"]
+        if not written:
+            return match[0]  # Code.
+        labels = [
+            label if label[0] in "ED" else f"E{label}"
+            for label in re.findall(r"[ED]?\d+", written.upper())
+        ]
+        if not known.issuperset(labels):
             return match[0]
-        kind = next((match[g] for g in ("wide", "bare") if match[g]), "E")[0].upper()
-        label = kind + re.sub(r"\D", "", match[0])
-        return f"[{label}]" if label in known else match[0]
+        return (match["name"] or "") + f"[{', '.join(labels)}]"
 
-    return re.sub(
-        r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`"
-        r"|【\s*(?P<wide>[ED]?\d+)[^】\n]{0,40}】"
-        r"|(?<![\w\])])[\[(]\s*(?:(?:source|evidence|ref(?:erence)?)\s*)?\d+\s*[\])](?!\()"
-        r"|(?<![\w/.\[(-])(?P<bare>[ED]\d+)(?![\w/\])-]|\.\w)",
-        lambda m: (
-            rewrite(m)
-            if not (m["wide"] or "").isdigit()
-            else (f"[E{m['wide']}]" if f"E{m['wide']}" in known else m[0])
-        ),
-        answer,
-        flags=re.DOTALL | re.IGNORECASE,
-    )
+    return _NAMED_SOURCE.sub(rewrite, answer)
 
 
 @dataclass(frozen=True)
@@ -291,13 +292,26 @@ def is_small_talk(question: str) -> bool:
     return bool(_SMALL_TALK.fullmatch(question.strip()))
 
 
+def _only_denies(text: str) -> bool:
+    """True for "No, the cart has no discounts.", not for "No. It is cached in Redis."."""
+    if len(re.split(r"(?<=[.!?])\s+", text.strip())) > 1:
+        return False
+    if re.match(r"(?:there (?:is|are) no|none|nothing)\b", text, re.IGNORECASE):
+        return True
+    denial = re.match(r"no\b\W*(.*)", text, re.IGNORECASE | re.DOTALL)
+    return bool(denial) and bool(
+        not denial[1]
+        or re.search(
+            r"\b(?:not?|never|none|nothing|without|nor)\b|n['’]t\b", denial[1], re.I
+        )
+    )
+
+
 def needs_sources(question: str, answer: str) -> bool:
     """False for small talk, a question back, and an answer that declines."""
     # "The limit is 9000. Would you like to see the code?" does state something.
     stated = re.sub(r"[^.!?\n]*\?\s*", "", answer).strip()
-    if re.match(
-        r"(?:no\b(?! doubt)|there (?:is|are) no\b|none\b|nothing\b)", stated, re.I
-    ):
+    if _only_denies(stated):
         return False  # No passage proves that something is absent.
     return bool(stated) and not is_small_talk(question) and not abstains(answer)
 

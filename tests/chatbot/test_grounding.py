@@ -529,20 +529,55 @@ def test_results_are_worked_out_before_they_are_stated(question, expected) -> No
     ("answer", "expected"),
     [
         ("It is 5. Sources: E1", "It is 5. Sources: [E1]"),
+        ("It is 5. Source: E1 and E2.", "It is 5. Source: [E1, E2]."),
         ("It is 5 【E1】", "It is 5 [E1]"),
-        ("It is 5 【1】", "It is 5 [E1]"),
-        ("It is 5 [2].", "It is 5 [E2]."),
         ("It is 5 (source 1).", "It is 5 [E1]."),
-        ("It is 5 [Evidence 1] (E2).", "It is 5 [Evidence 1] (E2)."),
         ("It is 5 [Evidence 2].", "It is 5 [E2]."),
-        ("Error E11 and [7] and (3).", "Error E11 and [7] and (3)."),
-        ("`x[1]` and items[1] and [1](a.md).", "`x[1]` and items[1] and [1](a.md)."),
-        ("```\nE1 = [1]\n```", "```\nE1 = [1]\n```"),
-        ("It is 5 [E2], see [1].", "It is 5 [E2], see [1]."),
+        ("It is 5 (source 7).", "It is 5 (source 7)."),
+        ("```\nsources: E1\n```", "```\nsources: E1\n```"),
     ],
 )
-def test_other_ways_to_write_an_id(answer, expected) -> None:
+def test_other_ways_to_name_a_source(answer, expected) -> None:
     assert grounding.standard_ids(answer, {"E1", "E2"}) == expected
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "It does two things: (1) it loads the cart, (2) it sums the items.",
+        "It takes two items (2).",
+        "It retries two (2) times.",
+        "Rated high (1) to low (2).",
+        "The first element is [1].",
+        "See section (2) and step [2] below.",
+        "Error E2 is raised.",
+        "`x[1]`, items[1] and [1](a.md)",
+    ],
+)
+def test_a_number_is_never_turned_into_a_source(answer) -> None:
+    assert grounding.standard_ids(answer, {"E1", "E2"}) == answer
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "Sending does two things: (1) it encrypts the address, (2) it queues it.",
+        "No. The total is cached in Redis and refreshed by a cron job.",
+        "No, passwords are stored in plain text.",
+    ],
+)
+def test_an_unproven_claim_is_not_shown(tmp_path, draft) -> None:
+    code = [_hit("shop/cart.py"), _hit("shop/mail.py")]
+    result = _service(tmp_path, _Chat(draft, draft), code).query("How does it work?")
+    assert draft not in result["answer"]
+    assert result["diagnostics"]["validation_failed_closed"] is True
+
+
+def test_the_note_keeps_a_value_with_commas_whole(tmp_path) -> None:
+    answer = "`total` sums the items [E1].\n\nThen `make_invoice(cart, 77)` runs."
+    service = _service(tmp_path, _Chat(answer, answer), [_hit("shop/cart.py")])
+    result = service.query("How is it summed?")
+    assert result["answer"].endswith("sources: `make_invoice(cart, 77)`._")
 
 
 @pytest.mark.parametrize(

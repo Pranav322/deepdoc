@@ -926,6 +926,19 @@ class AnswerMixin:
             or normalized.startswith(".deepdoc")
             or Path(normalized).name.startswith(".deepdoc")
             or Path(normalized).suffix in {".md", ".mdx", ".rst", ".adoc", ".ipynb"}
+            or (
+                not Path(normalized).suffix
+                and Path(normalized).name.startswith(
+                    (
+                        "readme",
+                        "license",
+                        "changelog",
+                        "contributing",
+                        "authors",
+                        "notice",
+                    )
+                )
+            )
         )
 
     @staticmethod
@@ -949,6 +962,8 @@ class AnswerMixin:
         name = Path(normalized).name.lower()
         return (
             is_dockerfile(name)
+            # "Makefile", "Procfile" and scripts without a suffix
+            or (not suffix and bool(kind))
             or name in CODE_WORKSPACE_CONFIG_NAMES
             or suffix in CODE_WORKSPACE_CONFIG_SUFFIXES
         )

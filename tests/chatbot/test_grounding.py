@@ -154,6 +154,9 @@ FILES = {
     "shop/mail.py": "def send(order):\n    return order.address\n",
     "shop/tax.py": "RATE = 19\n",
     ".github/workflows/test.yml": "run: pytest\n",
+    "Makefile": "test:\n\tpytest\n",
+    "requirements-dev.txt": "pytest\n",
+    "LICENSE": "MIT\n",
     "README.md": "Run `make dev`. CI is in .github/workflows/test.yml.\n",
     "Dockerfile_worker": "FROM python\nHEALTHCHECK --timeout=30s CMD true\n",
 }
@@ -290,6 +293,23 @@ def test_shown_files_are_not_reported_as_missing(tmp_path) -> None:
     assert "[D1] document README.md\nRun `make dev`" in chat.prompts[0]
     assert len(chat.prompts) == 1 and result["diagnostics"]["validation_errors"] == []
     assert [(r["id"], r["path"]) for r in result["references"]] == [("D1", "README.md")]
+
+
+def test_every_file_in_the_prompt_can_be_cited(tmp_path) -> None:
+    paths = {"Makefile": "E2", "requirements-dev.txt": "D1", "LICENSE": "D2"}
+    chat = _Chat("Run `make test` [E2]. It needs pytest [D1] and is MIT [D2].")
+    artifacts = [_hit(path, kind="artifact") for path in paths]
+    service = _service(tmp_path, chat, [_hit("shop/cart.py")], artifacts)
+    result = service.query("How are tests run?")
+    for path, label in paths.items():
+        assert f"[{label}] " in chat.prompts[0] and path in chat.prompts[0]
+    assert "[E2] Makefile:1-2" in chat.prompts[0]
+    assert result["diagnostics"]["validation_errors"] == []
+    assert "Makefile" in [e["file_path"] for e in result["evidence"]]
+    assert {r["path"] for r in result["references"]} == {
+        "requirements-dev.txt",
+        "LICENSE",
+    }
 
 
 def test_declining_shows_no_sources(tmp_path) -> None:

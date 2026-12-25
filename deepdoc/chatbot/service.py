@@ -375,9 +375,13 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             return self._apply_evidence_contract(result, mode=mode)
 
         # README files and other prose are indexed as code too. They are documents.
-        prose = [h for h in selected_code if self._is_prose(h)]
+        # So is all that cannot be evidence: what the model sees has to have an ID.
+        prose = [h for h in selected_code + selected_artifacts if self._is_prose(h)]
         if prose:
             selected_code = [h for h in selected_code if not self._is_prose(h)]
+            selected_artifacts = [
+                h for h in selected_artifacts if not self._is_prose(h)
+            ]
             known = {h.record.text for h in selected_docs}
             selected_docs = selected_docs + [
                 h for h in prose if h.record.text not in known
@@ -445,7 +449,7 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
             "repo_doc_citations": [
                 self._citation_payload(hit)
                 for hit in selected_docs
-                if hit.record.kind in {"repo_doc", "code"}
+                if hit.record.kind not in {"doc_summary", "doc_full"}
                 and (
                     hit.score >= min_score
                     or self._is_graph_expanded_hit(hit)
@@ -488,7 +492,11 @@ class ChatbotQueryService(RetrievalMixin, AnswerMixin, LiveFallbackMixin):
         return response
 
     def _is_prose(self, hit: RetrievedChunk) -> bool:
-        return self._is_reference_doc_path(hit.record.file_path)
+        path = hit.record.file_path
+        return bool(path) and (
+            classify_source_kind(path) != "generated"
+            and not self._citation_is_code_workspace(self._citation_payload(hit))
+        )
 
     def _abstained(self, question: str, answer: str, mode: str) -> dict[str, Any]:
         """An answer that declines comes without source cards."""

@@ -9,7 +9,7 @@ import pytest
 
 from deepdoc.chatbot import ranking
 from deepdoc.chatbot.persistence import save_corpus, save_source_archive
-from deepdoc.chatbot.retrieval_mixin import _calls_in
+from deepdoc.chatbot.retrieval_mixin import _calls_in, _imported_names
 from deepdoc.chatbot.service import ChatbotQueryService
 from deepdoc.chatbot.types import ChunkRecord, RetrievedChunk
 
@@ -151,9 +151,45 @@ def test_called_functions_are_added_by_qualified_name(service) -> None:
 )
 def test_a_call_is_followed_only_when_certain(service, call, path) -> None:
     caller = service.symbol_records[0]
+    service._imports[caller.file_path] = {
+        "stock": "shop",
+        "mail": "shop",
+        "check": "shop.stock",
+    }
     found = [service._definition_of(*c, caller) for c in _calls_in(call)]
     paths = [service.symbol_records[i].file_path for i in found if i is not None]
     assert paths == ([path] if path else [])
+
+
+def test_imports_decide_which_function_is_meant(service) -> None:
+    caller = _hit("x", path="shop/app.py").record
+    caller.language = "python"
+
+    def found(source, owner, name):
+        service._imports["shop/app.py"] = _imported_names(source)
+        return service._definition_of(owner, name, caller)
+
+    assert (
+        found("from shop.mail import (\n    send_mail,\n)", "", "send_mail") is not None
+    )
+    assert found("from shop import mail", "mail", "send_mail") is not None
+    assert found("import shop.mail as mail", "mail", "send_mail") is not None
+    assert found("from . import mail", "mail", "send_mail") is not None
+    assert found("from other import send_mail", "", "send_mail") is None
+    assert found("cart = []", "cart", "add") is None
+
+
+def test_web_imports_are_read() -> None:
+    names = _imported_names(
+        "import React, { a as b } from './lib/tools.ts';\n"
+        "const { c, d: e } = require('../util/index.js');"
+    )
+    assert names == {
+        "React": "./lib/tools",
+        "b": "./lib/tools",
+        "c": "../util",
+        "e": "../util",
+    }
 
 
 def test_a_call_stays_in_its_language(service) -> None:
@@ -173,7 +209,16 @@ def test_a_short_follow_up_searches_the_previous_topic(service) -> None:
     export = _names(service, follow_up, history("How do we export orders?"))
     assert mail[0] == "shop/mail.py:send_mail"
     assert export[0] == "shop/export.py:export_orders"
-    # A question that stands on its own is not mixed with the last one.
+    # One that names its own topic is not led by the last one.
+    past = history("How do we send mail for an order?")
+    for question, first in {
+        "Explain the cart module": "shop/cart.py",
+        "Is there a cart?": "shop/cart.py",
+        "Then how are orders exported?": "shop/export.py",
+        "How is export done?": "shop/export.py",
+    }.items():
+        assert _names(service, question, past)[0].startswith(first), question
+    assert _names(service, "Which calls it?", past)[0] == "shop/mail.py:send_mail"
     assert not service._previous_topic(
         "How does build_price treat the special price?", history("Who sends mail?")
     )

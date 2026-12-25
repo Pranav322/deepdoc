@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 import re
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,14 @@ _REFERS_BACK = {
     "then",
 }
 
+_GENERAL_WORDS = set(
+    "about again another any anything are call called calls change changed code configured "
+    "defined did different do does done else ever example exactly explain file files find "
+    "function functions give happen happened happens has have how long many mean means "
+    "more much next not now other please run runs say see should show something tell "
+    "test tested tests thing things used uses using was were what when where which who "
+    "why will work works would you your".split()
+)
 _SELF = {"self", "cls", "this", "static"}
 _CALL = re.compile(r"(?<![\w$])(\w+)\s*\(")
 _OWNER = re.compile(r"(?:(\w+)\s*|[)\]\"'`?]\s*)(?:\.|->|::)\s*$")
@@ -64,6 +73,37 @@ def _calls_in(text: str) -> list[tuple[str, str]]:
             continue
         calls[(owner[1] if owner else "", match[1])] = None
     return list(calls)
+
+
+_PYTHON_IMPORT = re.compile(
+    r"^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n#]+)"
+    r"|^[ \t]*import[ \t]+([\w., \t]+)",
+    re.MULTILINE,
+)
+_WEB_IMPORT = re.compile(
+    r"\bimport\s+([^;'\"]+?)\s+from\s+['\"]([^'\"]+)['\"]"
+    r"|\b(?:const|let|var)\s+([^=;]+?)\s*=\s*(?:await\s+)?(?:require|import)\(['\"]([^'\"]+)"
+)
+
+
+def _imported_names(text: str) -> dict[str, str]:
+    """Names a Python or web file imports, with where each one comes from."""
+    names: dict[str, str] = {}
+    for match in _PYTHON_IMPORT.finditer(text):
+        for item in re.split(r",", (match[2] or match[3] or "").strip("() \n")):
+            original, _, alias = item.partition(" as ")
+            original, alias = original.strip(), alias.strip()
+            if match[1]:
+                names[alias or original] = match[1]
+            elif original:
+                names[alias or original.split(".")[-1]] = original
+    for match in _WEB_IMPORT.finditer(text):
+        source = re.sub(r"(?:/index)?\.\w{2,3}$", "", match[2] or match[4])
+        for item in re.findall(
+            r"[\w$]+(?:\s*(?::|\bas\b)\s*[\w$]+)?", match[1] or match[3]
+        ):
+            names[re.split(r"\s*(?::|\bas\b)\s*", item)[-1]] = source
+    return names
 
 
 def _symbol_kind(record: Any) -> str:
@@ -91,6 +131,14 @@ class RetrievalMixin:
     # Symbol name to positions in ``symbol_records``, built on first use.
     _definitions: dict[str, list[int]] | None = None
 
+    @cached_property
+    def _classes(self) -> dict[str, list[Any]]:
+        return {}
+
+    @cached_property
+    def _imports(self) -> dict[str, dict[str, str]]:
+        return {}
+
     def retrieve_context(
         self,
         question: str,
@@ -104,8 +152,6 @@ class RetrievalMixin:
 
         queries = self._expand_query(question, retrieval_cfg)
         topic = self._previous_topic(question, history or [])
-        if topic:
-            queries.append(f"{topic}\n{question}")
         (
             code_hits,
             artifact_hits,
@@ -117,6 +163,23 @@ class RetrievalMixin:
             search_question,
             retrieval_cfg,
         )
+
+        if topic:
+            earlier = self._search_query_batch(
+                [f"{topic}\n{question}"], f"{topic} {search_question}", retrieval_cfg
+            )
+            has_topic = bool(self._topic_words(question))
+            code_hits, artifact_hits, doc_hits, relationship_hits = (
+                # The new question decides, and what fits both moves up.
+                ranking.fuse_hits(own, before, limit=len(own) or None, weights=(1, 0.5))
+                if has_topic
+                # "And what happens then?" finds nothing useful on its own.
+                else ranking.append_hits(before, own, limit=len(before) or None)
+                for own, before in zip(
+                    (code_hits, artifact_hits, doc_hits, relationship_hits), earlier
+                )
+            )
+            max_raw_semantic_score = max(max_raw_semantic_score, earlier[4])
 
         followup_queries = self._derive_followup_queries(
             question,
@@ -197,6 +260,11 @@ class RetrievalMixin:
             return ""
         asked = [m.get("content", "") for m in history if m.get("role") == "user"]
         return asked[-1].strip()[:500] if asked else ""
+
+    def _topic_words(self, question: str) -> set[str]:
+        """Words that say what a question is about, unlike "how is it done"."""
+        tokens = self._query_signals([question])["tokens"]
+        return {w for w in tokens if w not in _REFERS_BACK and w not in _GENERAL_WORDS}
 
     def _multi_query_search(
         self,
@@ -1237,40 +1305,66 @@ class RetrievalMixin:
                 if record.symbol_names and not ranking.is_low_trust(record):
                     symbol = record.symbol_names[0]
                     self._definitions.setdefault(symbol, []).append(index)
+                    if _symbol_kind(record) not in {"method", "function"}:
+                        plain = symbol.replace("_", "").lower()
+                        self._classes.setdefault(plain, []).append(record)
         records = self.symbol_records
         found = [
             index
             for index in self._definitions.get(name, [])
             if _same_language(records[index], caller)
         ]
-        if not owner:
-            # A bare call is never a method.
-            found = [i for i in found if _symbol_kind(records[i]) != "method"]
-        elif owner in _SELF:
+        if not found:
+            return None
+        if owner in _SELF:
             found = [i for i in found if records[i].file_path == caller.file_path]
+            return found[0] if len(found) == 1 else None
+        # A bare call is never a method.
+        plain_functions = [
+            i
+            for i in found
+            if _symbol_kind(records[i]) != "method"
+            and (not owner or owner in _module_names(records[i].file_path))
+            and self._can_reach(caller, owner or name, records[i])
+        ]
+        if not owner:
+            found = plain_functions
         else:
-            plain = owner.replace("_", "").lower()
-            classes = [
-                records[i]
-                for symbol, indexes in self._definitions.items()
-                if symbol.replace("_", "").lower() == plain
-                for i in indexes
-                if _symbol_kind(records[i]) not in {"method", "function"}
-            ]
+            classes = self._classes.get(owner.replace("_", "").lower(), [])
             found = [
                 i
                 for i in found
-                if any(
+                if i in plain_functions
+                or any(
                     c.file_path == records[i].file_path
                     and c.start_line < records[i].start_line <= c.end_line
                     for c in classes
                 )
-                or (
-                    _symbol_kind(records[i]) != "method"
-                    and owner in _module_names(records[i].file_path)
-                )
             ]
         return found[0] if len(found) == 1 else None
+
+    def _can_reach(self, caller: Any, name: str, definition: Any) -> bool:
+        """True when a file defines a name itself or imports it from the right place.
+
+        "run()" after "from subprocess import run" is not the "run" of this repository.
+        """
+        if caller.file_path == definition.file_path:
+            return True
+        if caller.language not in {"python", *_WEB}:
+            return True  # Other languages see their package without an import.
+        if caller.file_path not in self._imports:
+            text = getattr(self, "source_archive", {}).get(caller.file_path, "")
+            self._imports[caller.file_path] = _imported_names(text)
+        source = self._imports[caller.file_path].get(name)
+        if source is None:
+            return False
+        target = Path(definition.file_path)
+        places = {target.stem, *target.parts[:-1]}
+        last = re.split(r"[./]", source.rstrip("./"))[-1]
+        # "from . import ranking" names the folder of the file itself.
+        return (
+            last in places if last else target.parent == Path(caller.file_path).parent
+        )
 
     def _adjacent_code_hits(
         self,

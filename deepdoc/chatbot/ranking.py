@@ -83,7 +83,9 @@ def is_low_trust(record: Any) -> bool:
 
 
 def fuse_hits(
-    *hit_groups: list[RetrievedChunk], limit: int | None = None
+    *hit_groups: list[RetrievedChunk],
+    limit: int | None = None,
+    weights: tuple[float, ...] = (),
 ) -> list[RetrievedChunk]:
     """Combine ranked lists by position.
 
@@ -92,10 +94,13 @@ def fuse_hits(
     """
     places: dict[str, float] = {}
     best: dict[str, RetrievedChunk] = {}
-    for hits in hit_groups:
+    for group, hits in enumerate(hit_groups):
+        weight = weights[group] if weights else 1.0
         for place, hit in enumerate(hits, 1):
             chunk_id = hit.record.chunk_id
-            places[chunk_id] = places.get(chunk_id, 0.0) + 1 / (_RANK_CONSTANT + place)
+            places[chunk_id] = places.get(chunk_id, 0.0) + weight / (
+                _RANK_CONSTANT + place
+            )
             if chunk_id not in best or hit.score > best[chunk_id].score:
                 best[chunk_id] = hit
     # Stable, so equal places keep the order of the lists.
@@ -308,7 +313,8 @@ def rerank(
         scored_hits = sorted(
             zip(scores, candidates, strict=False),
             key=lambda item: (
-                # The model has read the chunk. Its kind only decides between equals.
+                # The model has read the chunk, so its score counts most. Its kind
+                # moves it by up to two of ten points.
                 item[0] + 0.3 * priority(item[1].record, profile),
                 item[1].score,
             ),

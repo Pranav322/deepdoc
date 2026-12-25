@@ -50,7 +50,7 @@ class _RecordingChatClient:
 
     def complete(self, system: str, user: str) -> str:
         self.calls.append((system, user))
-        return "Grounded answer"
+        return "Grounded answer [E1]"
 
 
 class _ContinuationAnswerChatClient:
@@ -131,7 +131,10 @@ def test_query_continues_abrupt_answer_and_adds_missing_summary(
                 chunk_id="c1",
                 kind="code",
                 source_key="src/orders.py",
-                text="def create_reshipping_order(payload): return payload",
+                text=(
+                    "def create_reshipping_order(payload):  # reshipping-order-creation\n"
+                    "    return ReshippingOrderLog(payload)"
+                ),
                 chunk_hash="h1",
                 file_path="src/orders.py",
                 start_line=1,

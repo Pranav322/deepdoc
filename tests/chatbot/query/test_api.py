@@ -280,7 +280,7 @@ def test_fastapi_deep_research_endpoint_uses_shared_history(tmp_path: Path) -> N
                 return "Auth is handled in `src/auth.py`."
             if "synthesising research findings" in system:
                 return "Deep answer grounded in `src/auth.py` and `auth.mdx`."
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     cfg = {
         "chatbot": {

@@ -688,3 +688,12 @@ def test_template_exports_pages_in_subfolders(tmp_path):
     build_next_from_plan(tmp_path, docs, {"site_dir": "site"}, _make_plan(), False)
     source = (tmp_path / "site" / "lib" / "docs.ts").read_text()
     assert "walk(path.join(dir, entry.name)" in source
+
+
+def test_ask_page_replaces_the_draft_with_the_checked_answer():
+    from deepdoc.site.builder import next_builder
+
+    template = Path(next_builder.__file__).parent / "next_template"
+    page = (template / "app" / "ask" / "page.tsx").read_text(encoding="utf-8")
+    result = page.split("type === 'result'")[1].split("type === 'error'")[0]
+    assert "answer: evt.answer" in result

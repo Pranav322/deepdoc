@@ -27,7 +27,7 @@ class _FastModeNoLlmRetrievalChatClient:
             raise AssertionError("fast mode should not run query expansion")
         if "relevance scorer" in system.lower() or "Rate each chunk" in user:
             raise AssertionError("fast mode should not run reranking")
-        return "Grounded answer"
+        return "Grounded answer [E1]"
 
 
 def test_query_expansion_generates_multiple_queries(tmp_path: Path) -> None:
@@ -92,7 +92,7 @@ def test_query_expansion_generates_multiple_queries(tmp_path: Path) -> None:
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     # Expansion should have embedded more than just the original query
     assert len(embed_calls) == 1  # single batch call
     assert len(embed_calls[0]) > 1  # original + expanded queries
@@ -212,7 +212,7 @@ def test_fast_mode_skips_llm_retrieval_steps_and_uses_single_embedding_call(
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?", mode="fast")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert result["response_mode"] == "fast"
     assert len(chat_client.calls) == 1
     assert len(embed_client.calls) == 1
@@ -269,7 +269,7 @@ def test_default_query_mode_keeps_query_expansion_and_rerank(tmp_path: Path) -> 
                     if line.strip() and line.strip()[0].isdigit()
                 ]
                 return "\n".join("8" for _ in lines) if lines else "8"
-            return "Grounded answer"
+            return "Grounded answer [E1]"
 
     chat_client = _TrackingRetrievalStepChatClient()
     cfg = {
@@ -296,7 +296,7 @@ def test_default_query_mode_keeps_query_expansion_and_rerank(tmp_path: Path) -> 
         service = ChatbotQueryService(repo_root, cfg)
         result = service.query("Where is auth handled?")
 
-    assert result["answer"] == "Grounded answer"
+    assert result["answer"] == "Grounded answer [E1]"
     assert result["response_mode"] == "default"
     assert chat_client.saw_expansion
     assert chat_client.saw_rerank

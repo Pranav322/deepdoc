@@ -17,6 +17,7 @@ interface Evidence {
 }
 
 interface Reference {
+  id?: string;
   title: string;
   path: string;
   url: string;
@@ -99,7 +100,7 @@ export default function AskPage() {
       trace: [], file_inventory: [], done: false,
     }]);
 
-    const history = turns.flatMap(t => [
+    const history = turns.filter(t => !t.error).flatMap(t => [
       { role: 'user', content: t.question },
       { role: 'assistant', content: t.answer },
     ]);
@@ -179,6 +180,9 @@ export default function AskPage() {
                 const next = [...prev];
                 next[turnIdx] = {
                   ...next[turnIdx],
+                  // The stream is a draft. This is the checked answer that belongs to
+                  // the evidence, and follow-up questions send it as history.
+                  answer: evt.answer?.trim() ? evt.answer : next[turnIdx].answer,
                   evidence: evt.evidence ?? [],
                   references: evt.references ?? [],
                   file_inventory: evt.file_inventory ?? [],
@@ -204,6 +208,10 @@ export default function AskPage() {
         return next;
       });
     } finally {
+      // Without a result the text is an unchecked draft, so do not present it as an answer.
+      setTurns(prev => prev.map((t, i) => (i !== turnIdx || t.done ? t : {
+        ...t, done: true, error: 'The connection ended before the answer was checked. Please try again.',
+      })));
       setStreaming(false);
     }
   }, [turns]);
@@ -270,6 +278,8 @@ export default function AskPage() {
                     <div className="dda-error">{t.error}</div>
                   ) : t.answer ? (
                     <div className="dda-answer" dangerouslySetInnerHTML={{ __html: renderMarkdown(t.answer) }} />
+                  ) : t.done ? (
+                    <div className="dda-error">No answer came back. Please try again.</div>
                   ) : (
                     <Skeleton />
                   )}
@@ -1036,7 +1046,7 @@ function SourcePanel({ turn, onOpenFile }: {
                     </svg>
                   </span>
                   <span className="dda-file-row-info">
-                    <div className="dda-file-row-name">{name}</div>
+                    <div className="dda-file-row-name">{e.id ? `[${e.id}] ` : ''}{name}</div>
                     {dir && <div className="dda-file-row-sub">{dir}</div>}
                   </span>
                   {e.start_line > 0 && (
@@ -1086,8 +1096,8 @@ function SourcePanel({ turn, onOpenFile }: {
                 <polyline points="14 2 14 8 20 8" />
               </svg>
               {r.url
-                ? <a href={r.url} target="_blank" rel="noopener">{r.title || r.path}</a>
-                : <span>{r.title || r.path}</span>
+                ? <a href={r.url} target="_blank" rel="noopener">{r.id ? `[${r.id}] ` : ''}{r.title || r.path}</a>
+                : <span>{r.id ? `[${r.id}] ` : ''}{r.title || r.path}</span>
               }
             </div>
           ))}

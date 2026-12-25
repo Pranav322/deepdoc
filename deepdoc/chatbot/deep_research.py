@@ -25,7 +25,9 @@ from time import time
 from typing import Any, Callable
 
 from ..llm import ModelCapabilityError
+from .answer_prompts import STEPS_FIRST, asks_for_result
 from .local_models import score_bands
+from .research_log import ResearchLog
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,9 @@ class ResearchResult:
     confidence: str = "medium"  # "high" | "medium" | "low" | "out_of_scope_confidence"
     max_semantic_score: float = 0.0  # max raw semantic score seen across all steps
     mean_semantic_score: float = 0.0  # mean raw semantic score across research steps
+    # The prompt the final answer was written from, to correct the answer if needed.
+    synthesis_system: str = ""
+    synthesis_prompt: str = ""
 
 
 class DeepResearcher:
@@ -99,6 +104,13 @@ class DeepResearcher:
         self.score_bands = score_bands(embeddings or {})
         self.OOD_THRESHOLD = self.score_bands.out_of_scope
         self.synthesis_token_callback: "Callable[[str], None] | None" = None
+        is_source = getattr(service, "_citation_is_code_workspace", None)
+        archive = getattr(service, "source_archive", None)
+        self.log = ResearchLog(
+            archive if isinstance(archive, dict) else {},
+            is_source if callable(is_source) else None,
+        )
+        self._synthesis = ("", "")
 
     def _emit_trace(self, phase: str, message: str, **data: Any) -> None:
         callback = self.trace_callback
@@ -308,6 +320,8 @@ class DeepResearcher:
             confidence=confidence,
             max_semantic_score=max_score,
             mean_semantic_score=mean_score,
+            synthesis_system=self._synthesis[0],
+            synthesis_prompt=self._synthesis[1],
         )
 
     # ── Internal methods ───────────────────────────────────────────────────────
@@ -493,16 +507,7 @@ class DeepResearcher:
         max_chunk_score = max((getattr(c, "score", 0.0) for c in chunks), default=0.0)
         mean_chunk_score = _mean_score(getattr(c, "score", 0.0) for c in chunks)
 
-        evidence_parts = []
-        for i, c in enumerate(chunks[: self.top_k], 1):
-            record = getattr(c, "record", c)
-            source = (
-                getattr(record, "file_path", None)
-                or getattr(record, "doc_path", None)
-                or "unknown"
-            )
-            text = getattr(record, "text", "")
-            evidence_parts.append(f"[{i}] From `{source}`:\n{text}")
+        evidence_parts = [self.log.show_hit(c) for c in chunks[: self.top_k]]
 
         system = (
             "You are a software engineering agent answering a specific sub-question. "
@@ -512,7 +517,12 @@ class DeepResearcher:
             '1. search: `{"action": "search", "query": "what you want to find"}`  — semantic search over the code index\n'
             '2. read_file: `{"action": "read_file", "path": "file/path.py", "start": 10, "end": 50}`\n'
             '3. grep: `{"action": "grep", "pattern": "def main"}`\n\n'
-            "Answer ONLY based on evidence. Prefer a detailed, implementation-level walkthrough.\n\n"
+            "Answer ONLY based on evidence. Prefer a detailed, implementation-level walkthrough.\n"
+            "Every passage and tool result starts with an ID such as [E3]. Put the ID next to each "
+            "fact you take from it: `file.py:10-20` [E3]. [D1] is a document: it explains, but does "
+            "not prove what the code does.\n"
+            "Before you give an exact result, read every function it passes through. Look up the ones "
+            "you have not seen with grep or read_file.\n\n"
             "## STRICT GROUNDING RULES\n"
             "- Do NOT invent, fabricate, or hallucinate any code, function names, class names, "
             "file paths, or variable names that do not appear verbatim in the evidence chunks above.\n"
@@ -527,7 +537,8 @@ class DeepResearcher:
         required_user_msg = (
             f"Recent conversation:\n{history_context}\n\n"
             f"Original Goal: {original_question}\n"
-            f"Current Sub-question: {question}\n\nWhat is your answer or next action?"
+            f"Current Sub-question: {question}\n\n{_how_to_answer(original_question)}"
+            "What is your answer or next action?"
         )
         user_msg = self._fit_prompt(
             system,
@@ -660,9 +671,9 @@ class DeepResearcher:
                 return f"Error: File '{path}' not found in source archive."
             if path not in sources_used:
                 sources_used.append(path)
-            lines = content.splitlines()
-            snippet = "\n".join(lines[max(0, start - 1) : end])
-            return f"--- {path} (lines {start}-{end}) ---\n{snippet}"
+            if start > len(content.splitlines()):
+                return f"Error: '{path}' has only {len(content.splitlines())} lines."
+            return self.log.show_lines(path, start, end)
 
         elif action == "grep":
             pattern = str(tool_call.get("pattern", ""))
@@ -681,7 +692,7 @@ class DeepResearcher:
                 for i, line in enumerate(lines, 1):
                     if rx.search(line):
                         matched_in_file = True
-                        results.append(f"{path}:{i}: {line.strip()}")
+                        results.append(self.log.show_lines(path, i, i))
                         if len(results) >= 30:
                             break
                 if matched_in_file and path not in sources_used:
@@ -708,16 +719,14 @@ class DeepResearcher:
                 if not code_hits:
                     return f"No code matches found for '{query}'."
                 parts = []
-                for i, hit in enumerate(code_hits, 1):
+                for hit in code_hits:
                     record = getattr(hit, "record", hit)
                     source = (
                         getattr(record, "file_path", None)
                         or getattr(record, "doc_path", None)
                         or "unknown"
                     )
-                    text = getattr(record, "text", "")[:1600]
-                    score = round(float(getattr(hit, "score", 0.0)), 3)
-                    parts.append(f"[{i}] {source} (score={score}):\n{text}")
+                    parts.append(self.log.show_hit(hit, max_chars=1600))
                     if source not in sources_used:
                         sources_used.append(source)
                 return "\n\n".join(parts)
@@ -752,7 +761,9 @@ class DeepResearcher:
             "Write a comprehensive answer to the original question by combining the sub-answers. "
             "Be specific, cite file paths in backticks, and highlight any gaps where evidence "
             "was insufficient. Do not invent information. Prefer complete, end-to-end "
-            "explanations over brief summaries.\n\n"
+            "explanations over brief summaries.\n"
+            "The findings cite passages by ID, such as `file.py:10-20` [E3]. Keep the ID, file and "
+            "lines together, unchanged, next to each fact you use.\n\n"
             "## STRICT GROUNDING RULES — NON-NEGOTIABLE\n"
             "- NEVER fabricate code examples, function names, class names, variable names, "
             "or file paths that do not appear verbatim in the research findings below.\n"
@@ -770,6 +781,7 @@ class DeepResearcher:
             "original question. Ground every claim in the research findings above — only "
             "quote code that appears verbatim in those findings. Cover the main implementation "
             "path, important related files, configuration, and any notable gaps in evidence."
+            f"\n\n{_how_to_answer(original_question)}"
         )
         try:
             user_msg = self._fit_prompt(
@@ -781,6 +793,7 @@ class DeepResearcher:
                 ],
                 step_name="deep research synthesis",
             )
+            self._synthesis = (system, user_msg)
             return self._complete_sub_question(
                 system, user_msg, token_callback=self.synthesis_token_callback
             )
@@ -842,6 +855,10 @@ class DeepResearcher:
         elif max_score >= bands.out_of_scope:
             return "low"
         return "out_of_scope_confidence"
+
+
+def _how_to_answer(question: str) -> str:
+    return f"{STEPS_FIRST}\n\n" if asks_for_result(question) else ""
 
 
 def _history_context(history: list[dict[str, str]]) -> str:

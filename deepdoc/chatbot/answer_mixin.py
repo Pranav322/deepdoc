@@ -9,8 +9,8 @@ from typing import Any, Callable
 
 from ..llm import LLMOutputTruncatedError
 from ..parser.registry import language_for_extension
-from ..source_metadata import classify_source_kind
-from . import answer_prompts
+from ..source_metadata import classify_source_kind, is_dockerfile
+from . import answer_prompts, grounding
 from .constants import (
     CODE_WORKSPACE_CONFIG_NAMES,
     CODE_WORKSPACE_CONFIG_SUFFIXES,
@@ -215,18 +215,22 @@ class AnswerMixin:
 
     @staticmethod
     def _answer_is_abstention(answer: str) -> bool:
-        lower = answer.lower()
-        markers = (
-            "not answerable from",
-            "doesn't appear to be related",
-            "does not appear to be related",
-            "no relevant code",
-            "no relevant sources",
-            "context does not contain",
-            "retrieved context does not contain",
-            "codebase does not contain information",
+        return grounding.abstains(answer)
+
+    def _prompt_evidence(
+        self, code_hits: list[RetrievedChunk], artifact_hits: list[RetrievedChunk]
+    ) -> list[EvidenceItem]:
+        """Number the passages for one answer. These IDs never change afterwards."""
+        rows = self._code_workspace_citations(
+            {
+                "code_citations": [self._citation_payload(hit) for hit in code_hits],
+                "artifact_citations": [
+                    self._citation_payload(hit) for hit in artifact_hits
+                ],
+            },
+            limit=None,
         )
-        return any(marker in lower for marker in markers)
+        return self._evidence_from_workspace_rows(rows, mode="fast")[0]
 
     def _build_prompt(
         self,
@@ -237,29 +241,13 @@ class AnswerMixin:
         doc_hits: list[RetrievedChunk],
         relationship_hits: list[RetrievedChunk] | None = None,
         retrieval_cfg: dict[str, Any] | None = None,
+        evidence: list[EvidenceItem] | None = None,
     ) -> str:
         retrieval_settings = retrieval_cfg or self.chat_cfg["retrieval"]
         max_chars = retrieval_settings.get("max_prompt_chars", 120000)
         profile = self._question_support_profile(question)
-        evidence, _ = self._evidence_from_workspace_rows(
-            self._code_workspace_citations(
-                {
-                    "code_citations": [
-                        self._citation_payload(hit) for hit in code_hits
-                    ],
-                    "artifact_citations": [
-                        self._citation_payload(hit) for hit in artifact_hits
-                    ],
-                    "live_fallback_citations": [
-                        self._citation_payload(hit)
-                        for hit in code_hits
-                        if (hit.record.metadata or {}).get("chunk_subtype")
-                        == "live_repo_fallback"
-                    ],
-                }
-            ),
-            mode="fast",
-        )
+        if evidence is None:
+            evidence = self._prompt_evidence(code_hits, artifact_hits)
 
         return answer_prompts.build_prompt(
             question,
@@ -286,66 +274,130 @@ class AnswerMixin:
         mode: str,
         system_prompt: str | None = None,
         original_prompt: str | None = None,
+        evidence: list[EvidenceItem] | None = None,
+        shown_text: str = "",
     ) -> dict[str, Any]:
-        response.update(self._workspace_payload(question, response, mode=mode))
-        response = self._apply_evidence_contract(response, mode=mode)
-        response["answer"] = self._attach_evidence_sources(
-            str(response.get("answer", "") or ""),
-            response,
-        )
-        errors, warnings = self._validate_answer_grounding(response)
-        self._merge_validation_diagnostics(response, errors=errors, warnings=warnings)
-        if (
-            errors
-            and system_prompt
-            and original_prompt
-            and not self._answer_is_abstention(str(response.get("answer", "") or ""))
-        ):
-            correction_prompt = self._build_evidence_correction_prompt(
-                question,
-                original_prompt,
-                response,
-                errors,
-                system_prompt=system_prompt,
+        """Check the answer, correct it once, and never return one that still fails.
+
+        ``evidence`` is what the model was shown. Its IDs stay as they are, so [E3]
+        means the same passage in the prompt, the answer and the source cards.
+        """
+        shown_text = f"{question}\n{shown_text or original_prompt or ''}"
+
+        known_ids = {item.id for item in evidence or []}
+        known_ids |= set((response.get("document_ids") or {}).values())
+
+        def check(answer: str) -> list[str]:
+            answer = grounding.standard_ids(answer, known_ids)
+            response["answer"] = answer
+            if evidence is not None:
+                response["prompt_evidence"] = evidence
+                response["shown_text"] = shown_text
+            response.update(self._workspace_payload(question, response, mode=mode))
+            self._apply_evidence_contract(response, mode=mode)
+            items = list(response["evidence"])
+            if evidence is not None:
+                ids = {item["id"] for item in items}
+                items += [e.to_dict() for e in evidence if e.id not in ids]
+            answer = grounding.correct_line_numbers(answer, items)
+            response["answer"] = self._attach_evidence_sources(answer, response)
+            errors, warnings = self._validate_answer_grounding(
+                {**response, "evidence": items}
             )
-            corrected, corrected_truncated = self._complete_or_partial(
-                system_prompt, correction_prompt
+            if evidence is not None:
+                errors += self._unsupported_claims(
+                    question, answer, response["answer"], items, shown_text
+                )
+            if self._answer_is_abstention(answer):
+                # It can name what it looked at, but it cannot slip in a value.
+                errors = [e for e in errors if "unsupported_values" in e]
+            self._merge_validation_diagnostics(
+                response, errors=errors, warnings=warnings
             )
-            if corrected and corrected.strip():
-                response["answer"] = corrected.strip()
-                if corrected_truncated:
-                    response["answer"] += TRUNCATED_ANSWER_NOTICE
-                response.update(self._workspace_payload(question, response, mode=mode))
-                response = self._apply_evidence_contract(response, mode=mode)
-                retry_errors, retry_warnings = self._validate_answer_grounding(response)
-                diagnostics = dict(response.get("diagnostics", {}) or {})
-                diagnostics["validation_retried"] = True
-                diagnostics["validation_errors"] = retry_errors
-                diagnostics["warnings"] = sorted(
-                    set(list(diagnostics.get("warnings", []) or []) + retry_warnings)
-                )
-                if retry_errors:
-                    diagnostics["validation_failed_closed"] = True
-                    response["answer"] = self._conservative_grounded_answer(
-                        question,
-                        response,
-                        retry_errors,
-                    )
-                response["diagnostics"] = diagnostics
-        else:
-            diagnostics = dict(response.get("diagnostics", {}) or {})
-            remaining_errors = list(diagnostics.get("validation_errors", []) or [])
-            if remaining_errors and not self._answer_is_abstention(
-                str(response.get("answer", "") or "")
-            ):
-                diagnostics["validation_failed_closed"] = True
-                response["answer"] = self._conservative_grounded_answer(
-                    question,
-                    response,
-                    remaining_errors,
-                )
-                response["diagnostics"] = diagnostics
+            return errors
+
+        errors = check(str(response.get("answer", "") or ""))
+        retried = False
+        if errors and system_prompt and original_prompt:
+            retried = True
+            corrected = self._corrected_answer(
+                question, response, errors, system_prompt, original_prompt, evidence
+            )
+            if corrected:
+                errors = check(corrected)
+        response["diagnostics"]["validation_retried"] = retried
+        response["diagnostics"]["validation_errors"] = errors
+        only_values = all("unsupported_values" in error for error in errors)
+        if errors and only_values and grounding.cited_ids(response["answer"]):
+            # The sources are right. A pattern cannot tell a made-up value from an
+            # explanation, so say which ones are open instead of dropping the answer.
+            values = errors[0].partition(":")[2].split("\n")
+            response["answer"] += "\n\n_Not confirmed by the sources: {}._".format(
+                ", ".join(f"`{value}`" for value in values)
+            )
+        elif errors:
+            response["diagnostics"]["validation_failed_closed"] = True
+            response["answer"] = self._conservative_grounded_answer(
+                question, response, errors
+            )
+        for name in ("prompt_evidence", "shown_text", "document_ids"):
+            response.pop(name, None)
         return response
+
+    def _corrected_answer(
+        self,
+        question: str,
+        response: dict[str, Any],
+        errors: list[str],
+        system_prompt: str,
+        original_prompt: str,
+        evidence: list[EvidenceItem] | None,
+    ) -> str:
+        """Ask once for a corrected answer. Returns "" when there is none."""
+        context = response
+        if evidence is not None:
+            # The rest is in the original prompt, which is added when it fits.
+            cited = grounding.cited_ids(response["answer"])
+            first = [e for n, e in enumerate(evidence) if n < 8 or e.id in cited]
+            context = {**response, "evidence": [e.to_dict() for e in first]}
+        try:
+            prompt = self._build_evidence_correction_prompt(
+                question, original_prompt, context, errors, system_prompt=system_prompt
+            )
+            corrected, truncated = self._complete_or_partial(system_prompt, prompt)
+        except Exception as exc:
+            logger.warning("Chatbot answer correction failed: %s", exc)
+            return ""
+        corrected = (corrected or "").strip()
+        return (
+            corrected + TRUNCATED_ANSWER_NOTICE
+            if corrected and truncated
+            else corrected
+        )
+
+    @staticmethod
+    def _unsupported_claims(
+        question: str,
+        answer: str,
+        answer_with_sources: str,
+        items: list[dict[str, Any]],
+        shown_text: str,
+    ) -> list[str]:
+        if grounding.is_small_talk(question):
+            return []
+        errors = []
+        if (
+            items
+            and grounding.needs_sources(question, answer)
+            and not grounding.cited_ids(answer_with_sources)
+        ):
+            errors.append("answer_has_no_sources")
+        snippets = "\n".join(str(item.get("snippet", "")) for item in items)
+        values = grounding.unsupported_values(answer, f"{shown_text}\n{snippets}")
+        if values:
+            # One per line, because "total(1, 2)" has a comma of its own.
+            errors.append("answer_states_unsupported_values:" + "\n".join(values[:8]))
+        return errors
 
     def _attach_evidence_sources(
         self,
@@ -353,7 +405,7 @@ class AnswerMixin:
         response: dict[str, Any],
     ) -> str:
         """Add a compact evidence list when a research answer omitted IDs."""
-        if self._answer_evidence_ids(answer):
+        if grounding.cited_ids(answer):
             return answer
         evidence = list(response.get("evidence", []) or [])
         if not evidence:
@@ -489,8 +541,31 @@ class AnswerMixin:
             {"kind": mode, "label": "Prepared a grounded answer workspace", "count": 0}
         ]
 
+    def _visible_evidence(self, response: dict[str, Any]) -> list[EvidenceItem]:
+        """Passages worth showing: cited, named in the answer, or a good match."""
+        answer = str(response.get("answer", "") or "")
+        cited = grounding.cited_ids(answer)
+        named = self._answer_file_references(answer)
+        strong = {
+            (row.get("file_path"), row.get("start_line"), row.get("end_line"))
+            for key in ("code_citations", "artifact_citations")
+            for row in response.get(key, []) or []
+        }
+        shown, extra = [], 0
+        only_cited = grounding.opens_with_refusal(answer)
+        for item in response["prompt_evidence"]:
+            wanted = item.id in cited or any(
+                grounding.same_file(item.file_path, path) for path in named
+            )
+            if not wanted and not only_cited and extra < 8:
+                wanted = (item.file_path, item.start_line, item.end_line) in strong
+                extra += wanted
+            if wanted:
+                shown.append(item)
+        return shown
+
     def _code_workspace_citations(
-        self, response: dict[str, Any]
+        self, response: dict[str, Any], limit: int | None = 8
     ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         seen: set[tuple[str, int, int, str]] = set()
@@ -533,17 +608,30 @@ class AnswerMixin:
                 }
             )
 
-        for key, reason in (
-            ("code_citations", "retrieved_code"),
-            ("artifact_citations", "retrieved_artifact"),
-            ("live_fallback_citations", "live_fallback"),
-        ):
-            for citation in response.get(key, []) or []:
-                add(citation, reason=reason)
+        prompt_evidence = response.get("prompt_evidence")
+        if prompt_evidence is not None:
+            limit = None
+            rows.extend(
+                self._legacy_workspace_citation(item)
+                for item in self._visible_evidence(response)
+            )
+        else:
+            for key, reason in (
+                ("code_citations", "retrieved_code"),
+                ("artifact_citations", "retrieved_artifact"),
+                ("live_fallback_citations", "live_fallback"),
+            ):
+                for citation in response.get(key, []) or []:
+                    add(citation, reason=reason)
 
         for reference in self._mentioned_workspace_references(
             str(response.get("answer", "") or "")
         ):
+            if prompt_evidence is not None and any(
+                grounding.same_file(row["file_path"], reference["file_path"])
+                for row in rows
+            ):
+                continue
             add(
                 {
                     "kind": "code",
@@ -562,7 +650,7 @@ class AnswerMixin:
             if key not in seen_ranges:
                 seen_ranges.add(key)
                 result.append(row)
-        return result[:8]
+        return result[:limit]
 
     def _apply_evidence_contract(
         self,
@@ -573,6 +661,12 @@ class AnswerMixin:
         evidence, diagnostics = self._evidence_from_workspace_rows(
             list(response.get("code_workspace_citations", []) or []),
             mode=mode,
+            first_free_id=1
+            + max(
+                # Not the count: a passage that did not fit leaves a gap.
+                (int(e.id[1:]) for e in response.get("prompt_evidence") or []),
+                default=0,
+            ),
         )
         references = self._reference_items(response)
         diagnostics.evidence_count = len(evidence)
@@ -595,6 +689,7 @@ class AnswerMixin:
         rows: list[dict[str, Any]],
         *,
         mode: str,
+        first_free_id: int = 1,
     ) -> tuple[list[EvidenceItem], RetrievalDiagnostics]:
         diagnostics = RetrievalDiagnostics()
         evidence: list[EvidenceItem] = []
@@ -645,10 +740,12 @@ class AnswerMixin:
             source_kind = str(row.get("source_kind", "") or "") or classify_source_kind(
                 path
             )
+            if is_dockerfile(path):
+                source_kind = "config"
             role = self._evidence_role(row, source_kind=source_kind, mode=mode)
             evidence.append(
                 EvidenceItem(
-                    id=f"E{len(evidence) + 1}",
+                    id=row.get("evidence_id") or f"E{first_free_id}",
                     kind="config"
                     if role == "config" or source_kind == "config"
                     else "source",
@@ -667,6 +764,7 @@ class AnswerMixin:
                     reason=str(row.get("reason", "") or ""),
                 )
             )
+            first_free_id += not row.get("evidence_id")
         if mode == "deep" and not evidence:
             diagnostics.warnings.append(
                 "No source/config evidence was available for deep mode."
@@ -725,9 +823,11 @@ class AnswerMixin:
                     path=normalized,
                     title=title or Path(normalized).name or normalized,
                     url=url,
+                    id=document_ids.get(normalized, ""),
                 )
             )
 
+        document_ids = response.get("document_ids") or {}
         for link in response.get("doc_links", []) or []:
             add(
                 "generated_doc",
@@ -753,6 +853,12 @@ class AnswerMixin:
                 str(citation.get("title", "") or ""),
                 str(citation.get("doc_url", "") or citation.get("url", "") or ""),
             )
+        # Last, because the links and citations above know the title and URL.
+        cited = grounding.cited_ids(str(response.get("answer", "") or ""))
+        known = {item.path for item in references}
+        for path, label in document_ids.items():
+            if label in cited and path not in known:
+                add("repo_doc", path)
         return references
 
     def _snippet_for_workspace_path(
@@ -795,7 +901,7 @@ class AnswerMixin:
         )
         for text in texts:
             for raw_path, raw_start, raw_end in pattern.findall(str(text or "")):
-                path = raw_path.strip("`'\".,:;()[]{}")
+                path = raw_path.lstrip("`'\",:;()[]{}").rstrip("`'\".,:;()[]{}")
                 path = re.sub(r"^\./", "", path)
                 if self._is_reference_doc_path(path):
                     continue
@@ -821,6 +927,19 @@ class AnswerMixin:
             or normalized.startswith(".deepdoc")
             or Path(normalized).name.startswith(".deepdoc")
             or Path(normalized).suffix in {".md", ".mdx", ".rst", ".adoc", ".ipynb"}
+            or (
+                not Path(normalized).suffix
+                and Path(normalized).name.startswith(
+                    (
+                        "readme",
+                        "license",
+                        "changelog",
+                        "contributing",
+                        "authors",
+                        "notice",
+                    )
+                )
+            )
         )
 
     @staticmethod
@@ -843,7 +962,10 @@ class AnswerMixin:
             return False
         name = Path(normalized).name.lower()
         return (
-            name in CODE_WORKSPACE_CONFIG_NAMES
+            is_dockerfile(name)
+            # "Makefile", "Procfile" and scripts without a suffix
+            or (not suffix and bool(kind))
+            or name in CODE_WORKSPACE_CONFIG_NAMES
             or suffix in CODE_WORKSPACE_CONFIG_SUFFIXES
         )
 
@@ -907,10 +1029,22 @@ class AnswerMixin:
         warnings: list[str] = []
         if re.search(r"\bline\s+unknown\b", answer, re.IGNORECASE):
             errors.append("answer_contains_line_unknown")
-        cited_ids = self._answer_evidence_ids(answer)
-        unknown_ids = sorted(cited_ids - evidence_ids)
+        all_ids = grounding.cited_ids(answer)
+        cited_ids = {i for i in all_ids if i.startswith("E")}
+        shown_documents = dict(response.get("document_ids") or {})
+        document_ids = set(shown_documents.values())
+        reference_paths |= set(shown_documents)
+        shown_text = str(response.get("shown_text", "") or "")
+        unknown_ids = sorted(all_ids - evidence_ids - document_ids)
         if unknown_ids:
             errors.append("answer_cites_unknown_evidence:" + ",".join(unknown_ids))
+        catalog = getattr(self, "_source_catalog_by_path", None) or {}
+        archive = getattr(self, "source_archive", None) or {}
+        line_counts = {path: entry.total_lines for path, entry in catalog.items()}
+        for path in self._answer_file_references(answer):
+            if path in archive and path not in line_counts:
+                line_counts[path] = len(archive[path].splitlines())
+        errors += grounding.citation_errors(answer, evidence, line_counts)
         source_refs: set[str] = set()
         doc_refs: set[str] = set()
         for path in self._answer_file_references(answer):
@@ -923,6 +1057,8 @@ class AnswerMixin:
             path
             for path in source_refs
             if path not in evidence_paths
+            # A passage can name another file, and so can an answer about it.
+            and path not in shown_text
             and not any(
                 item.endswith(f"/{path}") or path.endswith(f"/{item}")
                 for item in evidence_paths
@@ -946,20 +1082,9 @@ class AnswerMixin:
         )
         if docs_as_proof:
             errors.append("answer_uses_docs_as_evidence:" + ",".join(docs_as_proof[:8]))
-        if source_refs and evidence_ids and not cited_ids:
+        if source_refs and evidence_ids and not all_ids:
             errors.append("answer_mentions_source_paths_without_evidence_ids")
         return errors, warnings
-
-    @staticmethod
-    def _answer_evidence_ids(answer: str) -> set[str]:
-        ids: set[str] = set()
-        for bracketed, bare in re.findall(
-            r"\[(E\d+)\]|\b(E\d+)\b", answer, re.IGNORECASE
-        ):
-            value = bracketed or bare
-            if value:
-                ids.add(value.upper())
-        return ids
 
     @staticmethod
     def _answer_file_references(answer: str) -> set[str]:
@@ -967,7 +1092,10 @@ class AnswerMixin:
             REFERENCE_PATH_PATTERN + r"(?::\d+(?:-\d+)?)?(?![\w/-])",
             re.IGNORECASE,
         )
-        return {match.strip("`'\".,:;()[]{}") for match in pattern.findall(answer)}
+        return {
+            match.lstrip("`'\",:;()[]{}").rstrip("`'\".,:;()[]{}").removeprefix("./")
+            for match in pattern.findall(answer)
+        }
 
     def _build_evidence_correction_prompt(
         self,
@@ -995,27 +1123,19 @@ class AnswerMixin:
         response: dict[str, Any],
         errors: list[str],
     ) -> str:
+        del question, errors  # In the diagnostics. A reader cannot use them.
         evidence = list(response.get("evidence", []) or [])
+        text = (
+            "I could not back up an answer to this question with the sources I found, "
+            "so I am not giving one."
+        )
         if not evidence:
-            return (
-                f"I could not produce a validated answer for `{question}` because no source/config evidence "
-                "was available after validation."
-            )
-        lines = [
-            f"I could not safely keep the generated answer for `{question}` because it failed evidence validation.",
-            "",
-            "Validated source evidence available:",
-        ]
-        for item in evidence[:8]:
-            lines.append(
-                f"- [{item.get('id')}] `{item.get('file_path')}:{item.get('start_line')}-{item.get('end_line')}`"
-            )
+            return text + " Try naming a file, function, route or setting."
+        lines = [text + " These sources are the closest matches:", ""]
         lines.extend(
-            [
-                "",
-                "Validation gaps:",
-                *[f"- {error.split(':', 1)[0]}" for error in errors],
-            ]
+            f"- `{item.get('file_path')}:{item.get('start_line')}-{item.get('end_line')}` "
+            f"[{item.get('id')}]"
+            for item in evidence[:5]
         )
         return "\n".join(lines)
 

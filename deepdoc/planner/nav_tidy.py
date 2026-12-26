@@ -37,7 +37,16 @@ _VAGUE = {
 }
 _PLATFORM_WORDS = {"platform", "infrastructure", "operation", "architecture", "system"}
 _TECHNICAL_WORDS = _PLATFORM_WORDS | {
-    *("api", "background", "bootstrap", "cache", "config", "configuration", "data"),
+    *(
+        "api",
+        "background",
+        "bootstrap",
+        "cache",
+        "caching",
+        "config",
+        "configuration",
+        "data",
+    ),
     *("database", "debugging", "integration", "job", "logging", "monitoring"),
     *("observability", "queue", "redi", "runtime", "schema", "security", "storage"),
     *("utilitie", "utility", "worker"),
@@ -132,10 +141,11 @@ def _place_single_pages(pages: list[DocBucket]) -> None:
 
 
 def _is_technical(bucket: DocBucket) -> bool:
+    """Judged by the section, because "Job Board" and "Data Export" can be features."""
     hints = bucket.generation_hints or {}
     return (
         section_key(bucket.section) in {section_key(name) for name in _VAGUE}
-        or bool(_words(bucket.title, bucket.section) & _TECHNICAL_WORDS)
+        or bool(_words(bucket.section) & _TECHNICAL_WORDS)
         or (is_reference(bucket) and not hints.get("is_endpoint_family"))
     )
 

@@ -85,6 +85,11 @@ def test_a_product_topic_is_not_hidden_in_the_platform_section() -> None:
     assert pages[-2].section == "Gift Cards"
     assert pages[-1].section == "Platform and Operations"
 
+    features = {"Data Export": "Reports", "Job Board": "Careers", "Security": "Account"}
+    pages = [*_shop(), *(_page(title, name) for title, name in features.items())]
+    tidy_sections(pages)
+    assert [page.section for page in pages[-3:]] == list(features.values())
+
 
 def test_tests_and_tools_share_a_section() -> None:
     pages = _shop()

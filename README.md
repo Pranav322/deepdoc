@@ -157,6 +157,12 @@ upgrade, run `deepdoc generate --clean`, which regenerates every page.
 
 [`examples/deepdoc-refresh.yml`](./examples/deepdoc-refresh.yml) is a complete workflow. Commit `.deepdoc.yaml` and `.deepdoc/`: the saved plan is what makes theming and updates cheap.
 
+Keep the local per-run performance logs out of Git while retaining the plan files by adding this to your project's `.gitignore`:
+
+```gitignore
+.deepdoc/performance/
+```
+
 ## Repository layout
 
 | Path | What it is |

@@ -150,7 +150,11 @@ code, pre, kbd, samp {
 .dd-code:hover .dd-copy,
 .dd-copy:focus-visible { opacity: 1; }
 .dd-copy:hover { color: var(--color-fd-foreground); }
-@media (hover: none) { .dd-copy { opacity: 1; } }
+/* Without a pointer the button is always there, so it needs a line of its own. */
+@media (hover: none) {
+  .dd-copy { opacity: 1; }
+  .dd-prose .dd-code > pre { padding-top: 2.5rem; }
+}
 .dd-prose table {
   width: 100%;
   border-collapse: collapse;

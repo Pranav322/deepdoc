@@ -88,18 +88,20 @@ def _shape_plan_nav(
 
     # First what a new reader does, then what they look up.
     # With several services their addresses start with the name of one, so go by kind.
-    by_kind = {
-        kind: [b.slug for b in plan.buckets if extra_kind(b) == kind]
-        for kind in ("setup", "glossary")
-    }
+    setup = [b.slug for b in plan.buckets if extra_kind(b) == "setup"]
+    glossary = [
+        b.slug
+        for b in plan.buckets
+        if b.bucket_type == "glossary" or b.slug.endswith("/domain-glossary")
+    ]
     fixed_start_here = list(
         dict.fromkeys(
             [
                 "start-here",
                 "local-development-setup",
-                *by_kind["setup"],
+                *setup,
                 "domain-glossary",
-                *by_kind["glossary"],
+                *glossary,
             ]
         )
     )

@@ -52,7 +52,12 @@ from .nav_shaping import (
     _section_top,
     _default_section_for_primary as _nav_default_section,
 )
-from .page_groups import group_files_into_pages, page_slug
+from .page_groups import (
+    GENERIC_FOLDER_NAMES,
+    descriptive_title,
+    group_files_into_pages,
+    page_slug,
+)
 from .endpoint_refs import _auto_generate_endpoint_refs, _stable_specialized_slug
 
 
@@ -473,6 +478,14 @@ def _validate_coverage(plan: DocPlan, scan: RepoScan) -> DocPlan:
 
     all_source = set(scan.file_summaries.keys())
     orphaned = all_source - all_assigned - skipped
+    # Settings of editors and coding assistants, such as ".claude/". They are not part
+    # of the product, so nobody misses a page about them.
+    settings = {
+        f for f in orphaned if f.startswith(".") and "/" in f and f[:8] != ".github/"
+    }
+    if settings:
+        plan.skipped_files = sorted({*plan.skipped_files, *settings})
+        orphaned -= settings
 
     if orphaned:
         orphan_groups: dict[str, list[str]] = defaultdict(list)
@@ -524,7 +537,9 @@ def _validate_coverage(plan: DocPlan, scan: RepoScan) -> DocPlan:
                                 for s in pf.symbols[:3]
                                 if s.kind in ("class", "function")
                             )
-                    if representative_symbols:
+                    if group_name.lower() in GENERIC_FOLDER_NAMES:
+                        title = descriptive_title(files, "")
+                    elif representative_symbols:
                         title = f"{', '.join(representative_symbols[:3])} and Related"
                     else:
                         title = f"{group_name.replace('_', ' ').replace('-', ' ').title()} Module"

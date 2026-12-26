@@ -100,11 +100,57 @@ code, pre, kbd, samp {
   font-size: 0.875em;
 }
 .dd-prose pre {
-  border-radius: 8px;
+  position: relative;
+  /* Fumadocs indents every line by these. The block has its own padding. */
+  --padding-left: 0px;
+  --padding-right: 0px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 10px;
   overflow-x: auto;
   margin: 1.25rem 0;
-  padding: 1rem 1.25rem;
+  padding: 0.875rem 1.125rem;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  tab-size: 2;
 }
+/* Fumadocs draws every <code> as a small box, for code inside a sentence. In a block
+   that box would repeat on each line, so take all of it off again. */
+.dd-prose pre code {
+  display: block;
+  width: fit-content;
+  min-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.dd-prose .dd-code { position: relative; margin: 1.25rem 0; }
+.dd-prose .dd-code > pre { margin: 0; }
+.dd-copy {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 1.625rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 6px;
+  background: var(--color-fd-background);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s, color 0.12s;
+}
+.dd-code:hover .dd-copy,
+.dd-copy:focus-visible { opacity: 1; }
+.dd-copy:hover { color: var(--color-fd-foreground); }
+@media (hover: none) { .dd-copy { opacity: 1; } }
 .dd-prose table {
   width: 100%;
   border-collapse: collapse;

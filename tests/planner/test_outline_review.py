@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from deepdoc.planner.heuristics import _validate_coverage
 from deepdoc.planner.nav_shaping import _shape_plan_nav
 from deepdoc.planner.outline_review import review_outline
 from deepdoc.planner.page_budget import cover_product_code
@@ -55,7 +56,7 @@ def test_titles_sections_and_repeated_topics() -> None:
     assert by_slug["coupon-rules"].section == "Orders and Payments"
     assert "topic-2" not in by_slug and "topic-3" not in by_slug
     assert by_slug["topic-4"].owned_files == ["src/t4.py", "src/t2.py", "src/t3.py"]
-    assert by_slug["topic-8"].section == "Src"
+    assert by_slug["topic-8"].section == "Orders and Payments"
 
 
 @pytest.mark.parametrize(
@@ -99,6 +100,38 @@ def test_pages_of_different_services_stay_apart() -> None:
 def test_a_title_never_takes_the_address_of_a_system_page(title) -> None:
     plan = review_outline(_plan(), _make_scan(), _llm({"titles": {"1": title}}))
     assert {b.title: b.slug for b in plan.buckets}[title] == "couponvalidation"
+
+
+def test_long_titles_are_shortened() -> None:
+    plan = _plan()
+    plan.buckets[2].title = "Refund Request Orchestration and Follow-Up Workflows"
+    plan.buckets[3].title = "Refund Handling for All Returned Orders"
+    longer = "Refund Handling and Money Flow for All Returned Orders"
+    answer = {"titles": {"2": "Refund Requests", "3": longer}}
+    review_outline(plan, _make_scan(), _llm(answer))
+    assert plan.buckets[2].title == "Refund Requests"
+    assert plan.buckets[2].slug == "topic-2"
+    assert plan.buckets[3].title == "Refund Handling for All Returned Orders"
+
+
+def test_debugging_pages_get_clear_names_but_stay_separate() -> None:
+    plan = _plan()
+    page = make_bucket("Logging, Errors, and API Error Types", "logging", ["src/l.py"])
+    page.bucket_type = "debugging"
+    plan.buckets.append(page)
+    answer = {"titles": {"9": "Error Logging"}, "merge": [{"page": 9, "into": 2}]}
+    review_outline(plan, _make_scan(), _llm(answer))
+    assert page in plan.buckets and page.title == "Error Logging"
+
+
+def test_assistant_settings_get_no_page() -> None:
+    files = [".claude/skills/style/SKILL.md", ".github/workflows/ci.yml", "app/a.py"]
+    scan = _make_scan(file_summaries=dict.fromkeys(files, "s"))
+    plan = make_plan([make_bucket("App", "app", ["app/a.py"])])
+    plan = _validate_coverage(plan, scan)
+    owned = {f for b in plan.buckets for f in b.owned_files}
+    assert owned == {".github/workflows/ci.yml", "app/a.py"}
+    assert plan.skipped_files == [".claude/skills/style/SKILL.md"]
 
 
 def test_small_outlines_need_no_review() -> None:

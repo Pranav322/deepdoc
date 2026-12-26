@@ -495,7 +495,8 @@ def _build_nav(plan: DocPlan, has_openapi: bool) -> list[dict]:
                 children = [
                     {
                         "type": "page",
-                        "title": slug_to_title.get(parent_slug, parent_title),
+                        # The folder above it has the name already.
+                        "title": "Overview",
                         "slug": parent_slug,
                     }
                 ]
@@ -859,6 +860,8 @@ def _write_docs_env(site_dir: Path, output_dir: Path) -> Path:
 
 
 def _slug_to_title(slug: str) -> str:
+    if slug == "whats-changed":
+        return "What's Changed"
     return slug.replace("-", " ").title()
 
 

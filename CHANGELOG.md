@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The automated release workflow reads the section that matches the version in
 `pyproject.toml` and uses it as the GitHub Release notes.
 
+## Unreleased
+
+### Sidebar
+
+- Page titles are short. The step that looks at the whole outline can shorten long ones now, such as "Refund Request Orchestration and Follow-Up Workflows".
+- Each topic has one section with several pages. "Shipping & Returns" and "Shipping and Returns" are joined, names such as "Orders > Refunds" are gone, and a technical page is no longer alone in a section of the same name.
+- Sections are in reading order: what the product does first, technical foundations last.
+- Small sections list their pages directly. "Orders Overview" was a folder with a page of the same name in it.
+- A page such as "Stock Release" is no longer sorted under "CI/CD and Release" because of the word "release".
+- Settings of coding assistants, such as `.claude/`, get no page.
+
+**To get these on an existing site:** run `deepdoc generate --clean`. It regenerates every page. The new code blocks come with every rebuild of the site, also by `deepdoc update`.
+
+### Site
+
+- Code blocks are plain blocks with a copy button. Every line had a small box of its own.
+
 ## [0.7.8] - 2026-12-25
 
 **After upgrading:** `deepdoc update` corrects endpoints on the pages it rewrites, and keeps the existing outline. Run `deepdoc generate --clean` to get the new outline. It regenerates every page.

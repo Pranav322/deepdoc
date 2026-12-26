@@ -621,7 +621,11 @@ def _apply_global_plan_stage(
     # Validate coverage
     console.print("[dim]Validating file coverage...[/dim]")
     step_start = time.perf_counter()
+    known = {bucket.slug for bucket in plan.buckets}
     plan = _validate_coverage(plan, scan)
+    if any(bucket.slug not in known for bucket in plan.buckets):
+        # Pages for files that no other page covers get their place like all others.
+        plan = _shape_plan_nav(plan, classification, scan)
     scan.planner_timings["validate_coverage"] = time.perf_counter() - step_start
     if plan.orphaned_files:
         console.print(

@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 
+import copy
+from pathlib import Path
+
+from deepdoc.config import DEFAULT_CONFIG
+from deepdoc.scanner.repository import scan_repo
+
 from .detection import _routes
 
 
@@ -27,3 +33,24 @@ def test_express_mounts_chains_and_aliases_still_work():
     )
     routes = _routes("app.js", src, "javascript")
     assert {("GET", "/users/:id"), ("POST", "/users/:id")} <= routes
+
+
+def test_express_scan_repo_preserves_literal_camelcase_paths_and_ignores_map_get(
+    tmp_path: Path,
+):
+    (tmp_path / "app.js").write_text(
+        "const express = require('express');\n"
+        "const app = express();\n"
+        "const cache = new Map();\n"
+        "cache.get('/cachedUser');\n"
+        "const routes = new Map();\n"
+        "routes.get('/mapLookup');\n"
+        "app.get('/getUserProfile', (req, res) => {});\n"
+        "app.get('/profile', (req, res) => {});\n",
+        encoding="utf-8",
+    )
+
+    scan = scan_repo(tmp_path, copy.deepcopy(DEFAULT_CONFIG))
+
+    published = [(ep["method"], ep["path"]) for ep in scan.published_api_endpoints]
+    assert published == [("GET", "/getUserProfile"), ("GET", "/profile")]

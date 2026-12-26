@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+import re
+
+_CAMEL_CASE_LITERAL_SEGMENT = re.compile(r"^[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+$")
 
 SOURCE_KIND_CORE = "product"
 SOURCE_KIND_SUPPORTING = {
@@ -233,6 +236,21 @@ def classify_integration_party(name: str, repo_root: Path) -> str:
     return "third_party"
 
 
+def _is_unexpected_uppercase_segment(part: str) -> bool:
+    """Return True when a literal path segment has non-camelCase uppercase letters.
+
+    Path parameters/wildcards and lowerCamelCase literal segments (e.g.
+    ``/getUserProfile``) are allowed; leading-uppercase, screaming-case, or
+    header-style segments (e.g. ``/Users``, ``/API_KEY``, ``/X-Custom``) are
+    rejected.
+    """
+    if part.startswith(("{", ":", "<", "*", "[")):
+        return False
+    if not any(ch.isupper() for ch in part):
+        return False
+    return _CAMEL_CASE_LITERAL_SEGMENT.fullmatch(part) is None
+
+
 def endpoint_publication_decision(
     path: str,
     *,
@@ -241,7 +259,13 @@ def endpoint_publication_decision(
     framework: str = "",
     source_kind_by_file: dict[str, str] | None = None,
 ) -> tuple[bool, float, str]:
-    """Return (publishable, confidence, reason) for an endpoint candidate."""
+    """Return (publishable, confidence, reason) for an endpoint candidate.
+
+    Literal lowerCamelCase path segments (such as ``/getUserProfile``) and
+    parameter placeholders (such as ``:userId``) are publishable; segments with
+    leading-uppercase or non-camelCase uppercase characters (such as ``/Users``
+    or header-like names) are rejected.
+    """
     source_kind_by_file = source_kind_by_file or {}
     route_kind = (
         source_kind_by_file.get(route_file, classify_source_kind(route_file))
@@ -264,11 +288,7 @@ def endpoint_publication_decision(
     parts = [part for part in path.strip("/").split("/") if part]
     if any(part.lower() in HEADER_LIKE_SEGMENTS for part in parts):
         return False, 0.05, "header_like_segment"
-    if any(
-        any(ch.isupper() for ch in part)
-        for part in parts
-        if not part.startswith(("{", ":", "<", "*", "["))
-    ):
+    if any(_is_unexpected_uppercase_segment(part) for part in parts):
         return False, 0.1, "unexpected_uppercase_segment"
 
     confidence = 0.9

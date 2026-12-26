@@ -9,5 +9,16 @@ def test_camel_case_path_parameters_publishable():
         assert endpoint_publication_decision(path, framework="express")[0], path
 
 
+def test_camel_case_literal_segments_publishable():
+    for path in (
+        "/getUserProfile",
+        "/api/v1/getUserProfile",
+        "/users/getUserID",
+        "/api/getUserProfile/:userId",
+    ):
+        assert endpoint_publication_decision(path, framework="express")[0], path
+
+
 def test_uppercase_literal_segment_still_rejected():
-    assert not endpoint_publication_decision("/Users/list")[0]
+    for path in ("/Users/list", "/Content-Type", "/API_KEY", "/x-Api-Key"):
+        assert not endpoint_publication_decision(path, framework="express")[0], path

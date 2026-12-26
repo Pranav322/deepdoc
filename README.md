@@ -58,6 +58,10 @@ Every flag is documented in [Commands](https://deepdoc.tech/docs/commands).
 
 `--provider` accepts `anthropic`, `openai`, `azure`, `ollama`, or any [LiteLLM](https://docs.litellm.ai/docs/providers) alias such as `gemini` or `groq`. Ollama runs fully local with no API key. See [Providers](https://deepdoc.tech/docs/providers) for each provider's key, model and Azure requirements.
 
+If a configured API key is missing, `deepdoc generate` names the environment
+variable to set. Export it in your shell or put it in the repository's `.env`,
+which the CLI loads automatically.
+
 ## Supported stacks
 
 Endpoint, runtime and call-graph analysis cover:

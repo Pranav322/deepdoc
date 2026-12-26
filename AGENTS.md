@@ -122,6 +122,8 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   ASP.NET and Rust routing.
 
 ### Generation and quality
+- `generate` reports a missing configured API key before starting the pipeline or
+  deleting output for `--clean`. The CLI loads the repository's `.env` first.
 - `setup_wizard.py` turns a model name into settings with LiteLLM lookups. Do not add
   provider tables elsewhere, and never write a model to the config that nobody chose.
 - `llm/token_budget.py` owns model capabilities and token counting. An unknown

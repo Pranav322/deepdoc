@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 
 from click.testing import CliRunner
+import pytest
 
 from deepdoc import cli
 
@@ -50,6 +51,72 @@ def test_cli_repo_env_does_not_override_existing_exports(
 
     assert result.exit_code == 0, result.output
     assert cli.os.environ["DEEPDOC_SAMPLE_KEY"] == "from-shell"
+
+
+@pytest.mark.parametrize("args", [[], ["--clean", "--yes"]])
+def test_generate_reports_missing_api_key_before_starting(monkeypatch, tmp_path, args):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    (tmp_path / "app.py").write_text("print('fixture')\n", encoding="utf-8")
+    runner = CliRunner()
+    initialized = runner.invoke(
+        cli.main, ["init", "--provider", "openai", "--model", "gpt-4o-mini"]
+    )
+    assert initialized.exit_code == 0, initialized.output
+    output = tmp_path / "deepdoc-docs"
+    output.mkdir()
+    (output / "page.md").write_text(
+        "---\ndeepdoc_generated_at: 2026-01-01T00:00:00Z\n---\n\nkept\n",
+        encoding="utf-8",
+    )
+    before = {p.relative_to(tmp_path) for p in tmp_path.rglob("*")}
+
+    result = runner.invoke(cli.main, ["generate", *args], catch_exceptions=False)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.startswith("Error:")
+    assert "OPENAI_API_KEY" in result.output
+    assert "openai" in result.output
+    assert ".env" in result.output
+    assert "Generating docs" not in result.output
+    assert "Traceback" not in result.output
+    assert {p.relative_to(tmp_path) for p in tmp_path.rglob("*")} == before
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "dotenv", "api_key"),
+    [
+        ("ollama", "ollama/llama3.2", None, None),
+        ("openai", "gpt-4o-mini", "OPENAI_API_KEY=test-key\n", "test-key"),
+    ],
+)
+def test_generate_accepts_keyless_provider_or_dotenv(
+    monkeypatch, tmp_path, provider, model, dotenv, api_key
+):
+    from deepdoc.pipeline_v2 import PipelineV2
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    (tmp_path / "app.py").write_text("print('fixture')\n", encoding="utf-8")
+    runner = CliRunner()
+    initialized = runner.invoke(
+        cli.main, ["init", "--provider", provider, "--model", model]
+    )
+    assert initialized.exit_code == 0, initialized.output
+    if dotenv:
+        (tmp_path / ".env").write_text(dotenv, encoding="utf-8")
+
+    resolved_keys = []
+
+    def run_locally(self, **kwargs):
+        resolved_keys.append(self.llm.api_key)
+        return {}
+
+    monkeypatch.setattr(PipelineV2, "run", run_locally)
+    result = runner.invoke(cli.main, ["generate"], env={"OPENAI_API_KEY": None})
+
+    assert result.exit_code == 0, result.output
+    assert resolved_keys == [api_key]
 
 
 def test_init_uses_safe_output_defaults(monkeypatch, tmp_path: Path) -> None:

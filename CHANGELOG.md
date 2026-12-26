@@ -26,6 +26,10 @@ The automated release workflow reads the section that matches the version in
 
 **After upgrading:** `deepdoc update` corrects endpoints on the pages it rewrites, and keeps the existing outline. Run `deepdoc generate --clean` to get the new outline. It regenerates every page.
 
+### CLI
+
+- `deepdoc generate` names the missing provider key and how to set it before starting generation or cleaning old output.
+
 ### API endpoints
 
 - Pages no longer name endpoints that do not exist. Pages about a feature were asked to list endpoints without being given them, so some paths were made up from class names. They now get the real routes, and an endpoint that the code does not have, by its path or its method, is corrected or removed before the page is saved. Endpoints of other products, such as Stripe, stay.

@@ -7,6 +7,7 @@ under two names, as a path such as "Orders > Refunds", or alone in its section.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 import re
 
 from ..v2_models import DocBucket, DocPlan
@@ -17,6 +18,7 @@ from .plan_edits import is_introduction
 _MIN_PAGES = 8
 # A section of this size stays readable without folders in it.
 _MAX_FLAT = 10
+_MAX_ROUNDS = 8
 _START = "Start Here"
 _DEVELOPMENT = "Development"
 _PLATFORM = "Platform"
@@ -73,8 +75,13 @@ def _words(*texts: str) -> set[str]:
     return set(section_key(" ".join(texts)).split()) - _FILLER
 
 
-def tidy_sections(buckets: list[DocBucket]) -> None:
-    """Rename and join sections in place. Pages, titles and addresses stay."""
+def tidy_sections(
+    buckets: list[DocBucket], standard_name: Callable[[str], str] = str
+) -> None:
+    """Rename and join sections in place. Pages, titles and addresses stay.
+
+    ``standard_name`` gives the usual name of a section, "Background Jobs" for "Jobs".
+    """
     pages = [
         b
         for b in buckets
@@ -85,10 +92,18 @@ def tidy_sections(buckets: list[DocBucket]) -> None:
     ]
     if len(pages) < _MIN_PAGES:
         return
-    _flatten_paths(pages)
-    _join_same_names(pages)
-    _gather_supporting(pages)
-    _place_single_pages(pages)
+    # A section that one round creates can take in a page in the next. Repeat, so that
+    # the next update finds nothing left to move.
+    for _ in range(_MAX_ROUNDS):
+        before = [bucket.section for bucket in pages]
+        _flatten_paths(pages)
+        for bucket in pages:
+            bucket.section = standard_name(bucket.section)
+        _join_same_names(pages)
+        _gather_supporting(pages)
+        _place_single_pages(pages)
+        if [bucket.section for bucket in pages] == before:
+            break
 
 
 def _flatten_paths(pages: list[DocBucket]) -> None:

@@ -74,7 +74,7 @@ def _shape_plan_nav(
         )
         new_buckets.append(merged)
 
-    tidy_sections(new_buckets)
+    tidy_sections(new_buckets, lambda name: _normalize_nav_section(name, primary))
     plan.buckets = sorted(new_buckets, key=lambda bucket: bucket.priority)
     plan.buckets = _merge_duplicate_setup_bucket(plan.buckets)
 
@@ -87,10 +87,20 @@ def _shape_plan_nav(
     slug_to_bucket = {bucket.slug: bucket for bucket in plan.buckets}
 
     # First what a new reader does, then what they look up.
-    setup = [b.slug for b in plan.buckets if extra_kind(b) == "setup"]
+    # With several services their addresses start with the name of one, so go by kind.
+    by_kind = {
+        kind: [b.slug for b in plan.buckets if extra_kind(b) == kind]
+        for kind in ("setup", "glossary")
+    }
     fixed_start_here = list(
         dict.fromkeys(
-            ["start-here", "local-development-setup", *setup, "domain-glossary"]
+            [
+                "start-here",
+                "local-development-setup",
+                *by_kind["setup"],
+                "domain-glossary",
+                *by_kind["glossary"],
+            ]
         )
     )
     for slug in fixed_start_here:
@@ -98,9 +108,12 @@ def _shape_plan_nav(
             _append_nav_slug(nav, "Start Here", slug)
 
     endpoint_grouped: set[str] = set()
+    # These get a section of their own below, so they are not listed by topic as well.
+    endpoint_nav = _build_endpoint_reference_nav(plan.buckets)
+    with_references = {slug for slugs in endpoint_nav.values() for slug in slugs}
 
     for bucket in plan.buckets:
-        if bucket.slug in fixed_start_here:
+        if bucket.slug in fixed_start_here or bucket.slug in with_references:
             continue
         hints = bucket.generation_hints or {}
         # Pure endpoint-ref pages are handled by _build_endpoint_reference_nav below.
@@ -122,7 +135,6 @@ def _shape_plan_nav(
         section = bucket.section or "Architecture"
         _append_nav_slug(nav, section, bucket.slug)
 
-    endpoint_nav = _build_endpoint_reference_nav(plan.buckets)
     for section_name, slugs in endpoint_nav.items():
         for slug in slugs:
             _append_nav_slug(nav, section_name, slug)
@@ -213,8 +225,8 @@ def _build_nav_items(
         if not bucket:
             continue
         display_titles[slug] = _short_display_title(slug, bucket)
-        parent = bucket.parent_slug
-        if parent and parent in slug_to_bucket and parent in slugs:
+        parent = _top_parent(slug, slug_to_bucket, slugs)
+        if parent:
             parent_of.setdefault(parent, []).append(slug)
             is_child.add(slug)
 
@@ -246,6 +258,19 @@ def _build_nav_items(
     if not any(isinstance(i, dict) for i in items):
         return slugs
     return items
+
+
+def _top_parent(
+    slug: str, slug_to_bucket: dict[str, DocBucket], slugs: list[str]
+) -> str | None:
+    """The page above all others in the same list. A folder has one level only."""
+    top, seen = None, {slug}
+    parent = slug_to_bucket[slug].parent_slug
+    while parent in slug_to_bucket and parent in slugs and parent not in seen:
+        top = parent
+        seen.add(parent)
+        parent = slug_to_bucket[parent].parent_slug
+    return None if parent in seen else top
 
 
 def _short_display_title(slug: str, bucket: DocBucket) -> str:

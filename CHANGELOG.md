@@ -16,7 +16,7 @@ The automated release workflow reads the section that matches the version in
 - A page such as "Stock Release" is no longer sorted under "CI/CD and Release" because of the word "release".
 - Settings of coding assistants, such as `.claude/`, get no page.
 
-**To get these on an existing site:** run `deepdoc generate --clean`. It regenerates every page. The new code blocks come with every rebuild of the site, also by `deepdoc update`.
+**To get all of this on an existing site:** run `deepdoc generate --clean`. It regenerates every page. An update that plans pages for new files can move some pages to another section; their addresses and titles stay. The new code blocks come with every rebuild of the site, also by `deepdoc update`.
 
 ### Site
 

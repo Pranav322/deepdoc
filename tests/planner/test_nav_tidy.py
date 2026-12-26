@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from deepdoc.planner.nav_shaping import _shape_plan_nav, _slug_to_title
+import random
+
+from deepdoc.plan_contract import validate_plan_contract
+from deepdoc.planner.nav_shaping import (
+    _iter_nav_slugs,
+    _shape_plan_nav,
+    _slug_to_title,
+)
 from deepdoc.planner.nav_tidy import section_key, tidy_sections
 from tests.conftest import make_bucket, make_plan
 
@@ -116,11 +123,14 @@ def test_section_names_are_compared_by_words() -> None:
 
 def test_small_sections_have_no_folders_and_setup_comes_first() -> None:
     glossary = _page("Domain Glossary", "Start Here")
-    glossary.slug = "domain-glossary"
+    glossary.slug, glossary.section = "api/domain-glossary", "API Experience"
     setup = _page("Local Setup", "Start Here")
     setup.bucket_type = "setup"
     plan = _shape_plan_nav(make_plan([glossary, *_shop(), setup]), {})
-    assert plan.nav_structure["Start Here"] == ["local-setup", "domain-glossary"]
+    assert plan.nav_structure["Start Here"] == [
+        "local-setup",
+        "api/domain-glossary",
+    ]
     assert all(isinstance(e, str) for v in plan.nav_structure.values() for e in v)
 
 
@@ -136,6 +146,55 @@ def test_sections_follow_the_reading_order_of_the_outline() -> None:
         "Orders and Checkout",
         "Platform and Operations",
     ]
+
+
+def test_an_api_page_with_references_is_listed_once() -> None:
+    pages = [_page(f"Order Step {n}", "Orders") for n in range(9)]
+    family = _page("Orders API", "API Reference", is_endpoint_family=True)
+    endpoint = _page("Get Order", "API Reference", "orders-api", is_endpoint_ref=True)
+    for section in ("API Reference", "Orders"):
+        family.section = section
+        intro = _page("Home", "", is_introduction_page=True)
+        plan = _shape_plan_nav(make_plan([intro, *pages, family, endpoint]), {})
+        validate_plan_contract(plan)
+        assert plan.nav_structure["API Reference > Orders API"] == [
+            "orders-api",
+            "get-order",
+        ]
+
+
+def _random_plan(rng: random.Random):
+    topics = ["Orders", "Orders > Refunds", "Shipping & Returns", "Platform", "Cache"]
+    topics += ["Shipping and Returns", "API Layer", "Database", "Data Storage", ""]
+    topics += ["Reports", "Runtime & Frameworks > Jobs", "Other", "Security"]
+    pages = [_page("Home", "", is_introduction_page=True)]
+    for number in range(rng.randint(1, 30)):
+        page = _page(f"{rng.choice(topics) or 'Page'} {number}", rng.choice(topics))
+        page.slug = f"page-{number}"
+        if number and rng.random() < 0.4:
+            page.parent_slug = f"page-{rng.randrange(number)}"
+        kind = rng.random()
+        if kind < 0.15:
+            page.publication_tier = "supporting"
+        elif kind < 0.3:
+            page.generation_hints["is_endpoint_family"] = True
+        elif kind < 0.4:
+            page.generation_hints["is_endpoint_ref"] = True
+        pages.append(page)
+    return make_plan(pages)
+
+
+def test_any_outline_lists_each_page_once_and_stays_the_same() -> None:
+    for seed in range(400):
+        plan = _shape_plan_nav(_random_plan(random.Random(seed)), {})
+        validate_plan_contract(plan)
+        listed = [slug for _, slug in _iter_nav_slugs(plan.nav_structure)]
+        assert sorted(listed) == sorted(
+            b.slug for b in plan.buckets if b.slug != "home"
+        )
+        before = {bucket.slug: bucket.section for bucket in plan.buckets}
+        again = _shape_plan_nav(plan, {})
+        assert {b.slug: b.section for b in again.buckets} == before, seed
 
 
 def test_whats_changed_has_its_apostrophe() -> None:

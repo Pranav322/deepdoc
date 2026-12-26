@@ -98,7 +98,9 @@ code and run `python -m pytest --noconftest -q tests/test_architecture.py`.
   normalise to `Data Model` (database) and `Background Jobs` (runtime).
 - `planner/outline_review.py` proposes titles, sections and merges with one LLM call.
   Its checks decide what is applied, and any failure leaves the plan unchanged.
-  It never runs in an update, because published pages keep their name and section.
+  It never runs in an update, because published pages keep their name.
+- `planner/nav_tidy.py` cleans up the sections last, without a model, in updates too. It has
+  to give the same result when it runs again.
 - `generator/routes.py` judges a claimed endpoint by method and path together. Cleanup
   in `route_text.py` and `wording.py` must keep correct text: when unsure, reword or
   keep it, and never edit code other than example requests.

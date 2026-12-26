@@ -437,9 +437,9 @@ def _inject_research_context_buckets(
 
 # Whole words: "ci" is also part of "specialization" and "social".
 _SUPPORTING_TITLE_RE = re.compile(
-    r"\b(testing|tests?|examples?|fixtures?|generated|releases?|ci|build process)\b",
-    re.IGNORECASE,
+    r"\b(testing|tests?|fixtures?|ci|build process)\b", re.IGNORECASE
 )
+_AMBIGUOUS_TITLE_RE = re.compile(r"\b(examples?|generated|releases?)\b", re.IGNORECASE)
 
 
 def _assign_publication_tiers(
@@ -461,9 +461,14 @@ def _assign_publication_tiers(
             is_endpoint_family=hints.get("is_endpoint_family", False),
             is_endpoint_ref=hints.get("is_endpoint_ref", False),
         )
-        if bucket.bucket_type == "research-context" or _SUPPORTING_TITLE_RE.search(
-            bucket.title
-        ):
+        is_product = kind_counts.get(SOURCE_KIND_CORE, 0) * 2 > sum(
+            kind_counts.values()
+        )
+        named = _SUPPORTING_TITLE_RE.search(bucket.title) or (
+            # "Stock Release" is about the product when its files are.
+            _AMBIGUOUS_TITLE_RE.search(bucket.title) and not is_product
+        )
+        if bucket.bucket_type == "research-context" or named:
             bucket.publication_tier = "supporting"
         elif (
             bucket.publication_tier == "supporting"

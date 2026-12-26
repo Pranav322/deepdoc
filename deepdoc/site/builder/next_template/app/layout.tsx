@@ -4,6 +4,7 @@ import { RootProvider } from 'fumadocs-ui/provider';
 import { getConfig } from '@/lib/config';
 import { siteUrl } from '@/lib/seo';
 import MermaidRunner from '@/app/components/mermaid-runner';
+import CodeCopy from '@/app/components/code-copy';
 import './globals.css';
 
 export function generateMetadata(): Metadata {
@@ -56,6 +57,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           }}
         >
           <MermaidRunner />
+          <CodeCopy />
           {children}
         </RootProvider>
       </body>

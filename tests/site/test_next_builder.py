@@ -697,3 +697,13 @@ def test_ask_page_replaces_the_draft_with_the_checked_answer():
     page = (template / "app" / "ask" / "page.tsx").read_text(encoding="utf-8")
     result = page.split("type === 'result'")[1].split("type === 'error'")[0]
     assert "answer: evt.answer" in result
+
+
+def test_code_blocks_take_off_the_box_for_inline_code():
+    from deepdoc.site.builder import next_builder
+
+    app = Path(next_builder.__file__).parent / "next_template" / "app"
+    css = (app / "globals.css").read_text(encoding="utf-8")
+    block = css.split(".dd-prose pre code {")[1].split("}")[0]
+    assert "border: 0;" in block and "background: none;" in block
+    assert "<CodeCopy />" in (app / "layout.tsx").read_text(encoding="utf-8")

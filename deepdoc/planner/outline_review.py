@@ -19,6 +19,8 @@ from .plan_edits import fold_bucket, is_introduction, rename_slug
 
 # Set on pages whose title was made from file names.
 NAMED_AFTER_FILES = "named_after_files"
+# Key in the plan's classification.
+SECTION_ORDER = "section_order"
 _MIN_PAGES = 8
 # A page about more files than this is not improved by adding another one.
 _MAX_MERGED_FILES = 40
@@ -35,12 +37,17 @@ These are the planned pages of the documentation for one code base.
 
 Other pages, which you cannot change: {fixed}
 
-1. **Titles.** Give a page a new title when its title is a file, class or folder name, or does \
-not tell a reader what the page is about. Use plain words for the topic, at most 6, such as \
-"Coupon Rules" for `CouponValidation`. Leave every other title out of your answer.
-2. **Sections.** Put every page not marked `reference` into a sidebar section. Use 3 to 8 sections, \
-each with 2 or more pages, named after what a reader looks for, such as "Orders and Payments". \
-Never use a file name, a folder name or a layer such as "Controllers" or "Utils".
+1. **Titles.** They are shown in a narrow sidebar. Give a page a new title when its title is a \
+file, class or folder name, has more than 4 words, or does not tell a reader what the page is \
+about. Use 1 to 4 plain words for the topic, such as "Coupon Rules" for `CouponValidation` or \
+"Refund Requests" for "Refund Request Orchestration and Follow-Up Workflows". Two pages \
+never get titles that a reader could mix up. Leave every other title out of your answer.
+2. **Sections.** Put every page into a sidebar section, also the ones marked `reference`. Use 3 to \
+7 sections, each with 2 or more pages, named with 1 to 3 words after what a reader looks for, \
+such as "Orders and Payments". Never use two names for one topic, a section named like its only \
+page, a file name, a folder name or a layer such as "Controllers", "API Layer" or "Utils". \
+List them in reading order: first what the product does for its users, the most important topic \
+at the top, and the technical foundations and utilities last.
 3. **Repeated topics.** When two pages would answer the same questions, merge the narrower one \
 into the broader one. Pages about different steps or parts of a topic stay apart, and so do an API \
 reference and a guide to how a feature works. When in doubt, do not merge. A `reference` page \
@@ -62,7 +69,15 @@ def review_outline(
     units: dict[str, set[str]] | None = None,
 ) -> DocPlan:
     """Let the model fix the outline. Without a usable answer the plan stays as it is."""
-    pages = [b for b in plan.buckets if not is_introduction(b) and not extra_kind(b)]
+    for bucket in plan.buckets:
+        if extra_kind(bucket) == "setup" and _is_long(bucket.title):
+            bucket.title = "Getting Started"
+    pages = [
+        b
+        for b in plan.buckets
+        # Debugging can have several pages, and they need clear names too.
+        if not is_introduction(b) and extra_kind(b) in {"", "debugging"}
+    ]
     unclear = any(_named_after_files(b) for b in pages)
     if len(pages) < _MIN_PAGES and not unclear:
         return plan
@@ -88,7 +103,10 @@ def review_outline(
     if answer:
         numbered = {str(n): b for n, b in enumerate(pages, 1)}
         slugs = sorted(units or {}, key=len, reverse=True)
-        _apply_sections(answer.get("sections"), numbered)
+        used = _apply_sections(answer.get("sections"), numbered)
+        if used:
+            # Kept with the plan, so that an update does not reorder the sidebar.
+            plan.classification = {**(plan.classification or {}), SECTION_ORDER: used}
         _apply_titles(plan, answer.get("titles"), numbered, slugs)
         _apply_merges(plan, answer.get("merge"), numbered, slugs)
     return plan
@@ -106,6 +124,11 @@ def _is_code_name(bucket: DocBucket) -> bool:
     )
 
 
+def _is_long(title: str) -> bool:
+    """True for a title that does not fit on one line of the sidebar."""
+    return len(title.split()) > 4 or len(title) > 32
+
+
 def _line(number: int, bucket: DocBucket, scan: RepoScan) -> str:
     files = sorted(
         bucket.owned_files, key=lambda f: -file_lines(f, scan.file_line_counts)
@@ -119,9 +142,11 @@ def _line(number: int, bucket: DocBucket, scan: RepoScan) -> str:
     )
 
 
-def _apply_sections(sections: Any, pages: dict[str, DocBucket]) -> None:
+def _apply_sections(sections: Any, pages: dict[str, DocBucket]) -> list[str]:
+    """Move pages to the proposed sections and return those in the proposed order."""
+    used: list[str] = []
     if not isinstance(sections, dict):
-        return
+        return used
     for name, members in sections.items():
         name = " ".join(str(name).split())
         if (
@@ -135,8 +160,11 @@ def _apply_sections(sections: Any, pages: dict[str, DocBucket]) -> None:
             continue
         for number in members:
             bucket = pages.get(str(number))
-            if bucket is not None and not is_reference(bucket):
+            if bucket is not None:
                 bucket.section = name
+                if name not in used:
+                    used.append(name)
+    return used
 
 
 def _apply_titles(plan, titles: Any, pages: dict[str, DocBucket], units) -> None:
@@ -145,7 +173,10 @@ def _apply_titles(plan, titles: Any, pages: dict[str, DocBucket], units) -> None
     for number, title in titles.items():
         bucket = pages.get(str(number))
         title = " ".join(str(title or "").split())
-        if bucket is None or not 3 <= len(title) <= 70 or not _is_code_name(bucket):
+        if bucket is None or not 3 <= len(title) <= 70:
+            continue
+        shorter = len(title.split()) < len(bucket.title.split())
+        if not (_is_code_name(bucket) or (_is_long(bucket.title) and shorter)):
             continue
         if title.lower() in {b.title.lower() for b in plan.buckets if b is not bucket}:
             continue
@@ -183,6 +214,7 @@ def _apply_merges(plan, merges: Any, pages: dict[str, DocBucket], units) -> None
             or id(page) in into
             or is_reference(page)
             or is_reference(target)
+            or extra_kind(page) != extra_kind(target)
             or unit_of(page, units) != unit_of(target, units)
             or len({*page.owned_files, *target.owned_files}) > _MAX_MERGED_FILES
         ):
@@ -192,4 +224,4 @@ def _apply_merges(plan, merges: Any, pages: dict[str, DocBucket], units) -> None
         fold_bucket(plan, page, target)
 
 
-__all__ = ["NAMED_AFTER_FILES", "review_outline"]
+__all__ = ["NAMED_AFTER_FILES", "SECTION_ORDER", "review_outline"]

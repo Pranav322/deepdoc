@@ -446,3 +446,88 @@ def test_invoked_arrow_mutation_invalidates_later_module_calls():
         }
     )
     assert [m.model_names for m in found.model_files] == [["before"]]
+
+
+@pytest.mark.parametrize(
+    ("specifier", "import_clause", "call_expr"),
+    [
+        (
+            "../db.js",
+            "{ sequelize }",
+            "sequelize.define('Order', { total: DataTypes.INTEGER })",
+        ),
+        (
+            "../db",
+            "{ sequelize }",
+            "sequelize.define('Order', { total: DataTypes.INTEGER })",
+        ),
+        (
+            "../db.ts",
+            "{ sequelize }",
+            "sequelize.define('Order', { total: DataTypes.INTEGER })",
+        ),
+        (
+            "../db.js",
+            "{ sequelize as db }",
+            "db.define('Order', { total: DataTypes.INTEGER })",
+        ),
+        (
+            "../db.js",
+            "* as dbMod",
+            "dbMod.sequelize.define('Order', { total: DataTypes.INTEGER })",
+        ),
+    ],
+)
+def test_ts_esm_named_sequelize_import_resolves_model(
+    specifier, import_clause, call_expr
+):
+    found = scan_models(
+        {
+            "src/db.ts": (
+                "import { Sequelize } from 'sequelize';\n"
+                "export const sequelize = new Sequelize('x');"
+            ),
+            "src/models/order.ts": (
+                "import { DataTypes } from 'sequelize';\n"
+                f"import {import_clause} from '{specifier}';\n"
+                f"export const Order = {call_expr};\n"
+                "const fake = { define: () => ({}) };\n"
+                "export const Ignored = fake.define('Fake', {});"
+            ),
+        }
+    )
+    assert [
+        (m.file_path, m.orm_framework, m.model_names) for m in found.model_files
+    ] == [("src/models/order.ts", "sequelize", ["Order"])]
+
+
+def test_ts_esm_named_export_clause_and_reassignment_rules():
+    found = scan_models(
+        {
+            "src/db.ts": (
+                "import { Sequelize } from 'sequelize';\n"
+                "const client = new Sequelize('x');\n"
+                "export { client as sequelize };\n"
+                "export let mutable = new Sequelize('y');\n"
+                "mutable = { define: () => ({}) };\n"
+                "export const mutated = new Sequelize('z');\n"
+                "mutated.define = () => ({});\n"
+                "export const safe = new Sequelize('w');\n"
+                "export type Foo = { id: string };"
+            ),
+            "src/models/order.ts": (
+                "import { DataTypes } from 'sequelize';\n"
+                "import { sequelize, mutable, mutated, safe, missing } from '../db.js';\n"
+                "import defaultClient from '../db.js';\n"
+                "export const Order = sequelize.define('Order', { total: DataTypes.INTEGER });\n"
+                "export const SafeModel = safe.define('SafeModel', {});\n"
+                "export const MutableModel = mutable.define('MutableModel', {});\n"
+                "export const MutatedModel = mutated.define('MutatedModel', {});\n"
+                "export const MissingModel = missing.define('MissingModel', {});\n"
+                "export const DefaultModel = defaultClient.define('DefaultModel', {});"
+            ),
+        }
+    )
+    assert [
+        (m.file_path, m.orm_framework, m.model_names) for m in found.model_files
+    ] == [("src/models/order.ts", "sequelize", ["Order", "SafeModel"])]

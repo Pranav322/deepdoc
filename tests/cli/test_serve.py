@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from deepdoc import cli
@@ -433,3 +434,52 @@ def test_deploy_allow_invalid_still_blocks_failed_pages(
 
     assert result.exit_code != 0
     assert "2 failed page(s)" in result.output
+
+
+@pytest.mark.parametrize("site_name", ["deepdoc-site", "custom-site"])
+def test_deploy_panel_omits_redundant_run_instruction(
+    monkeypatch, tmp_path: Path, site_name: str
+) -> None:
+    repo_root = tmp_path
+    site_dir = repo_root / site_name
+    docs_dir = repo_root / "docs"
+    site_dir.mkdir()
+    docs_dir.mkdir()
+    (site_dir / "package.json").write_text(
+        f'{{"name":"{site_name}"}}\n', encoding="utf-8"
+    )
+
+    monkeypatch.setattr(
+        cli,
+        "_load_or_exit",
+        lambda: {
+            "output_dir": "docs",
+            "site_dir": site_name,
+            "chatbot": {"enabled": False},
+        },
+    )
+    monkeypatch.setattr(cli, "_find_repo_root", lambda: repo_root)
+    monkeypatch.setattr(cli, "_resync_site_from_config", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_deployment_quality_blockers", lambda *a, **k: [])
+    monkeypatch.setattr(cli, "_deployment_quality_soft_issues", lambda *a, **k: [])
+    monkeypatch.setattr(cli, "_ensure_node_installed", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_ensure_node_modules", lambda *a, **k: None)
+
+    build_calls: list[tuple[list[str], str | None]] = []
+
+    class _FakeResult:
+        returncode = 0
+
+    def _fake_run(cmd, cwd=None, **kwargs):
+        build_calls.append((list(cmd), cwd))
+        return _FakeResult()
+
+    monkeypatch.setattr(cli.subprocess, "run", _fake_run)
+
+    result = CliRunner().invoke(cli.main, ["deploy"])
+
+    assert result.exit_code == 0
+    assert "Run: deepdoc deploy" not in result.output
+    assert "Building the static site now" in result.output
+    assert f"{site_name}/out/" in result.output
+    assert build_calls == [(["npx", "next", "build"], str(site_dir))]

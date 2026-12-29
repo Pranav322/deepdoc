@@ -192,7 +192,7 @@ class _OrmBinder(js._Binder):
     def __init__(
         self,
         migration_file: bool,
-        local_clients: dict[str, js._ResolvedValue] | None = None,
+        local_clients: dict[str, dict[str, js._ResolvedValue]] | None = None,
     ) -> None:
         super().__init__(_PACKAGES)
         self._migration_file = migration_file
@@ -307,9 +307,7 @@ class _OrmBinder(js._Binder):
         if value is not None and value.module in self._local_clients:
             if value.member == _LOCAL_NAMESPACE:
                 return value
-            if value.member in {js._MODULE_EXPORT, "default"}:
-                return self._local_clients[value.module]
-            return None
+            return self._local_clients[value.module].get(value.member)
         return value
 
     def _bind_namespace_import(self, name_node, module: str) -> None:
@@ -358,39 +356,109 @@ class _OrmBinder(js._Binder):
             and js._text(args.named_children[1]) == "DataTypes"
         )
 
-    def exported_client(self, root):
-        """Prove a single unconditional default ESM or CommonJS client export."""
-        self._prepare(root)
-        definitions = []
+    def _export_definitions(self, root):
+        definitions: dict[str, list[tuple[object, object, object]]] = {}
         for node in _walk_nodes(root):
-            if node.type == "export_statement" and re.match(
-                r"export\s+default\b", js._text(node)
-            ):
-                definitions.append((node, node.child_by_field_name("value")))
+            if node.type == "export_statement":
+                if node.child_by_field_name("source") is not None:
+                    continue
+                if any(child.type == "type" for child in node.children):
+                    continue
+                if re.match(r"export\s+default\b", js._text(node)):
+                    definitions.setdefault(js._MODULE_EXPORT, []).append(
+                        (node, node.child_by_field_name("value"), None)
+                    )
+                    continue
+                declaration = node.child_by_field_name("declaration")
+                if declaration is not None and declaration.type in {
+                    "lexical_declaration",
+                    "variable_declaration",
+                }:
+                    for declarator in declaration.named_children:
+                        if declarator.type != "variable_declarator":
+                            continue
+                        name_node = declarator.child_by_field_name("name")
+                        if name_node is not None and name_node.type == "identifier":
+                            definitions.setdefault(js._text(name_node), []).append(
+                                (
+                                    node,
+                                    declarator.child_by_field_name("value"),
+                                    name_node,
+                                )
+                            )
+                    continue
+                for child in node.named_children:
+                    if child.type != "export_clause":
+                        continue
+                    for spec in child.named_children:
+                        if spec.type != "export_specifier" or any(
+                            token.type == "type" for token in spec.children
+                        ):
+                            continue
+                        local = spec.child_by_field_name("name")
+                        alias = spec.child_by_field_name("alias")
+                        if local is not None and local.type == "identifier":
+                            definitions.setdefault(js._text(alias or local), []).append(
+                                (node, local, local)
+                            )
             elif node.type == "assignment_expression" and self._is_module_exports(
                 node.child_by_field_name("left")
             ):
-                definitions.append((node, node.child_by_field_name("right")))
-        if len(definitions) != 1:
-            return None
-        statement, expression = definitions[0]
-        if expression is None or not js._is_proven_top_level_execution(statement):
-            return None
-        if statement.type == "assignment_expression":
-            owner = _member_object(statement.child_by_field_name("left"))
-            if "module" in self._nested_global_writes or any(
-                at != owner.start_byte for at in self._global_writes.get("module", ())
+                definitions.setdefault(js._MODULE_EXPORT, []).append(
+                    (node, node.child_by_field_name("right"), None)
+                )
+        return definitions
+
+    def _is_binding_reassigned(self, binding_node) -> bool:
+        if binding_node is None:
+            return False
+        declaration = self._declaration_for(binding_node)
+        if declaration is None:
+            return False
+        return (
+            declaration in self._cross_scope_invalidations
+            or any(
+                at != declaration.start for at in self._write_sites.get(declaration, ())
+            )
+            or any(
+                at != declaration.start
+                for at in self._write_positions.get(declaration, ())
+            )
+            or len(self._writes.get(declaration, ())) > 1
+        )
+
+    def exported_clients(self, root) -> dict[str, js._ResolvedValue]:
+        """Prove unconditional top-level default, CommonJS, and named client exports."""
+        self._prepare(root)
+        clients: dict[str, js._ResolvedValue] = {}
+        for export_name, entries in self._export_definitions(root).items():
+            if len(entries) != 1:
+                continue
+            statement, expression, binding_node = entries[0]
+            if expression is None or not js._is_proven_top_level_execution(statement):
+                continue
+            if self._is_binding_reassigned(binding_node):
+                continue
+            if statement.type == "assignment_expression":
+                owner = _member_object(statement.child_by_field_name("left"))
+                if "module" in self._nested_global_writes or any(
+                    at != owner.start_byte
+                    for at in self._global_writes.get("module", ())
+                ):
+                    continue
+            value = self._resolve(expression)
+            if (
+                value is not None
+                and value.member in _CLIENT_ROLES.get(value.module, ())
+                and not self._value_mutation_positions.get(value)
+                and not self._deferred_mutations.get(value)
             ):
-                return None
-        value = self._resolve(expression)
-        if (
-            value is not None
-            and value.member in _CLIENT_ROLES.get(value.module, ())
-            and not self._value_mutation_positions.get(value)
-            and not self._deferred_mutations.get(value)
-        ):
-            return value
-        return None
+                clients[export_name] = value
+        return clients
+
+    def exported_client(self, root):
+        """Prove a single unconditional default ESM or CommonJS client export."""
+        return self.exported_clients(root).get(js._MODULE_EXPORT)
 
     def _knex_migration_parameter(self, node):
         if node.type not in {
@@ -444,14 +512,16 @@ class _OrmBinder(js._Binder):
         if value is not None:
             return value
         prop = _property(node)
-        if prop not in {"default", "schema"}:
+        if not prop:
             return None
         base = self._resolve(_member_object(node))
         if base is None:
             return None
-        if prop == "default" and base.member == _LOCAL_NAMESPACE:
-            client = self._local_clients[base.module]
-            return None if self._value_was_mutated(client, node.start_byte) else client
+        if base.member == _LOCAL_NAMESPACE:
+            client = self._local_clients[base.module].get(prop)
+            if client is None or self._value_was_mutated(client, node.start_byte):
+                return None
+            return client
         if prop == "schema" and base.module == "knex" and base.member in _KNEX_CLIENT:
             return base._replace(member="schema")
         return None
@@ -617,7 +687,9 @@ def _parse_orm_source(path: Path, source: str):
     return None if root.has_error else root
 
 
-def js_orm_client_exports(files: dict[str, str]) -> dict[str, js._ResolvedValue]:
+def js_orm_client_exports(
+    files: dict[str, str],
+) -> dict[str, dict[str, js._ResolvedValue]]:
     """Index directly exported clients once, with no cross-file AST retention."""
     clients = {}
     for file, source in files.items():
@@ -630,11 +702,14 @@ def js_orm_client_exports(files: dict[str, str]) -> dict[str, js._ResolvedValue]
             continue
         try:
             root = _parse_orm_source(path, source)
-            value = (
-                _OrmBinder(False).exported_client(root) if root is not None else None
+            exported = (
+                _OrmBinder(False).exported_clients(root) if root is not None else {}
             )
-            if value is not None:
-                clients[file] = value._replace(identity=f"{file}:{value.identity}")
+            if exported:
+                clients[file] = {
+                    name: value._replace(identity=f"{file}:{name}:{value.identity}")
+                    for name, value in exported.items()
+                }
         except (ValueError, UnicodeError, RecursionError):
             continue
     return clients
@@ -645,7 +720,7 @@ def js_orm_facts(
     source: str,
     *,
     migration_file: bool = False,
-    client_exports: dict[str, js._ResolvedValue] | None = None,
+    client_exports: dict[str, dict[str, js._ResolvedValue]] | None = None,
     known_files: set[str] | None = None,
 ) -> tuple[JsOrmFact, ...]:
     local_clients = {}

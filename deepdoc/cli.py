@@ -1360,7 +1360,7 @@ def _deploy(allow_invalid):
         Panel.fit(
             "[bold]Next.js Deployment:[/bold]\n\n"
             "1. [bold cyan]Static build:[/bold cyan]\n"
-            "   Run: [bold]deepdoc deploy[/bold]\n"
+            "   Building the static site now\n"
             f"   Publish [bold]{site_dir.name}/out/[/bold] to any static host\n\n"
             "2. [bold cyan]Suggested hosts:[/bold cyan]\n"
             "   Vercel, Netlify, GitHub Pages, Cloudflare Pages, or any CDN/static server",
